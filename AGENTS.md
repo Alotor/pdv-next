@@ -35,6 +35,7 @@ section numbers.
 | `new-devenv-gateway.md` | The MCP gateway, a separate proposal off the roadmap |
 | `new-devenv-later.md` | Designs kept for later: remote control, status widget, scratch checkouts, branch-change automation, extras, seed sets |
 | `decisions.md` | The decision log: each decision with its reasons and the options left out |
+| `plan-vs-pdv.md` | The plan and `ref/pdv` compared area by area, with the decision behind each difference |
 
 How the plans work:
 

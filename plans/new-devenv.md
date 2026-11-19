@@ -2132,6 +2132,8 @@ same answer.
 
 ### 5.16 Existing tooling to merge: pdv
 
+The full comparison, area by area, is in `plan-vs-pdv.md`.
+
 A colleague has published the wrapper they use every day:
 [pdv](https://github.com/alvorithm/pdv), under the MPL 2.0 like Penpot.
 This section is based on its code, read in full on 2026-11-12 at
