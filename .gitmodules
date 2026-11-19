@@ -1,0 +1,6 @@
+[submodule "pdv"]
+	path = pdv
+	url = git@github.com:alvorithm/pdv.git
+[submodule "penpot"]
+	path = penpot
+	url = git@github.com:penpot/penpot.git
