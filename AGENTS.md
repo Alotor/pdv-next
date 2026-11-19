@@ -33,13 +33,20 @@ section numbers.
 | `new-devenv.md` | Measurements (3), problems (4), design (5), user journeys (6), roadmap of phases 0 to 4 (7), decisions and open questions (8), spikes (9) |
 | `new-devenv-release-1.md` | Execution plan for phase 2, the first release: selective startup with `--services` |
 | `new-devenv-gateway.md` | The MCP gateway, a separate proposal off the roadmap |
-| `new-devenv-later.md` | Designs kept for later: remote control, status widget, scratch checkouts, branch-change automation, extras |
+| `new-devenv-later.md` | Designs kept for later: remote control, status widget, scratch checkouts, branch-change automation, extras, seed sets |
+| `decisions.md` | The decision log: each decision with its reasons and the options left out |
 
 How the plans work:
 
-- **Decisions live in section 8 of `new-devenv.md`**, in the *Decided* table
-  or the *Open* list. Check it before proposing something that may already
-  be settled, and record a new decision there when it is taken.
+- **Decisions live in two places.** `decisions.md` logs each one with its
+  reasons and the options left out; section 8 of `new-devenv.md` holds the
+  current state of the design, in the *Decided* table and the *Open*
+  list. Check both before proposing something that may already be
+  settled. A new decision gets an entry in the log, and a design decision
+  also updates section 8.
+- **Changes in `ref/pdv` are proposals.** They enter the plan when they
+  are a net improvement; a conflict with the plan is judged by the
+  principles in section 5.1 (`decisions.md`, D4).
 - **Each phase gets its own execution plan** when it is picked up, as
   `new-devenv-release-1.md` is for phase 2. The roadmap (section 7) says
   what each phase contains; the execution plan says the tasks, files and
