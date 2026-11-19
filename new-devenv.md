@@ -1,0 +1,3393 @@
+# New devenv: research and design
+
+Date: 2026-11-11, revised 2026-11-12 after reading pdv (section 5.16),
+and 2026-11-19 after two reviews.
+Scope: `manage.sh`, `docker/devenv/`, the tmux startup
+chain, JVM settings, the frontend watch/compile pipeline, workspace disk
+usage and data, and how agents work with all of it.
+
+**What this document is.** The research (measurements, problems), the
+design, and a roadmap of phases (section 7). It is not the execution
+plan. Each phase gets a plan of its own, written when the phase is
+picked up, with the files, acceptance criteria and commands of each
+task. The first is `new-devenv-release-1.md`. Two designs live in
+documents of their own: the MCP gateway (`new-devenv-gateway.md`) and
+the designs kept for later, such as remote control, the status widget
+and scratch checkouts (`new-devenv-later.md`).
+
+## 1. Summary
+
+**The devenv should fit the work you are doing, not the other way round.**
+Today there is one devenv for everyone: every service, started every time,
+whatever the task. This plan lets each developer run only what they need,
+start the rest on demand, and see what is going on, without relearning
+anything.
+
+**What it costs today** (measured in section 3, listed in section 4)
+
+- **11 GiB of memory for one workspace**, 13 GiB at the peak of its
+  start, whether you edit SCSS, an RPC handler or Rust. No JVM has a
+  heap limit, so each sizes itself to a quarter of the host's memory.
+  A second workspace for a review or an agent costs the same again.
+- **About three minutes of compiling at every start**, because the
+  caches are deleted on purpose each time.
+- **Services you are not using keep running.** Storybook's build
+  compiles all day even with its window closed.
+- **About 23 GB of disk per workspace.** The git clone is 3% of it; the
+  rest is build output, and download caches that every workspace
+  fetches again.
+- **You find out late.** A broken build, a dead service or a stale
+  compile after a branch switch shows up only when you look at the right
+  tmux window.
+- **Agents get in the way, and improvise.** Each one needs a full
+  workspace started by hand first. Inside it they launch their own test
+  JVMs and leave their own checkouts, which in ws1 stopped Serena's
+  language servers from starting.
+
+Most of this comes from a handful of specific defaults, not from the
+bash script. They can be fixed before any rewrite (phases 0 to 2).
+
+**The first release** (phase 2): a developer can start just the
+frontend and the backend, open a file in the editor, and the services
+left out use no memory and no CPU. A default start gives the same
+workspace as today.
+
+**A day with the new devenv**
+
+| Moment | Today | With this plan |
+|---|---|---|
+| Starting the day | everything starts: 11 GiB, three minutes of compiling | only the services you list start. The cold compile stays by default; with the warm-cache setting the second start of the day is warm (target: under a minute) |
+| Frontend work | a local backend, database and exporter you may not need | the frontend alone against a deployed backend: about 5.4 GiB |
+| Backend work | the full frontend toolchain compiling beside you | the frontend compiled once and served as files: 2–3.5 GiB |
+| Storybook, the exporter, the wasm or plugins watcher | always on, or a command typed by hand in a spare window | `svc ensure storybook` when you need it, `svc stop storybook` after; also from a tmux menu |
+| Switching branch | restart everything to be safe | `svc status` names the service whose dependencies changed since it started |
+| Trying a Penpot flag | edit `config.js` by hand for the frontend and `_env` for the backend | add it to one `flags` list in your file; backend and frontend follow |
+| Something breaks | look through the tmux windows | `svc status` shows the failed service or build, and its log is a plain file |
+| Running tests | a new JVM for every run | one command, a warm test JVM |
+| Reviewing a pull request | stop your work, or start a second 11 GiB workspace | a second workspace with a compiled-once frontend, about 2 GiB, optionally with an empty database of its own |
+| A branch with a migration | it changes the database every workspace shares | it runs against a database of its own |
+| Giving an agent a task | start a workspace, then the agent, then watch the memory | `start-coding-agent claude --ws new`: you confirm the cost in your terminal, a lean workspace starts and the agent is launched in it; 6.5 GiB with a live frontend, 2 GiB without |
+| Several agents at once | four full workspaces need 44 GiB | you and three agents with live frontends: about 27 GiB at today's sizes, an estimated 19–23 GiB with the heap limits, less when a task needs no frontend; `ps` lists every workspace with branch, memory and state |
+| A 16 GB laptop | barely holds one workspace | one working workspace and a small second one, with a memory ceiling that keeps the laptop usable |
+
+**How**
+
+- **Start from pdv**, a colleague's wrapper over `manage.sh` that
+  already selects services, limits the heap, keeps the caches and
+  handles rootless Docker. Each of its workarounds becomes a small pull
+  request to Penpot, and its parity harness becomes the regression
+  check of every phase (section 5.16).
+- **Selective startup in bash first.** The first release changes
+  the start script, the watch scripts and `manage.sh`. No new tool and
+  no new language.
+- **A service command, `svc`**, to start and stop services on demand.
+  tmux stays as the UI. The same command works on the host, inside the
+  container, and for agents (`--json`). Status is computed when asked;
+  no background process watches the services.
+- **A port of the devenv half of `manage.sh` only if it pays.** Whether
+  to port, and to which language, is decided once `svc` works (section
+  5.2).
+- **Per-developer configuration** in one file: which services start,
+  memory limits, profiles, Penpot flags, per-workspace overrides.
+- **A database setting per workspace**: shared as today, or an empty
+  one of its own (section 5.14). A copy of the shared data comes later.
+- **A deployed backend for work that needs no local one**: a frontend
+  workspace can point at an environment such as `hourly.penpot.dev` and
+  run no backend or database (section 5.15).
+- **Agents in a workspace of their own**, started with
+  `start-coding-agent --ws new` after the developer confirms (section
+  5.8), and a `test` command so they stop starting their own JVMs.
+
+**What stays the same**
+
+- *Which services run* does not change unless asked: `./manage.sh
+  run-devenv` with no parameters starts the same services in the same
+  tmux session. Nobody has to change how they work.
+- *What each service costs* improves for everyone: the heap limits and
+  the shared download caches apply to whoever configures nothing.
+- The one exception is the cache clear at every start, which stays on by
+  decision (section 8): the three-minute start goes away only for a
+  developer who opts in to warm caches.
+- Everything else is opt-in.
+
+**What it asks for**
+
+- No new requirement on the host for phases 0 to 3. Whether the
+  configuration file of phase 4 brings one depends on the language
+  decision (section 5.2).
+- The work comes in phases that each ship alone. The first three need
+  no new tooling and already lower memory and let developers drop
+  services at start.
+- Phase 2 does not start from zero. pdv already does most of it outside
+  the repository, and the phase moves that into Penpot as small pull
+  requests.
+
+**Order** (section 7): phase 0, independent fixes, any time → phase 1,
+the baseline → phase 2, selective startup (the first release) → phase
+3, services on demand → phase 4, chosen by need: agent tooling,
+configuration and profiles, databases of their own, disk and git,
+browser and visual tests, deeper frontend work. One image release
+carries every image change of phases 0 to 2.
+
+This is research and design: nothing in it is in the repository yet,
+and only the pdv part runs anywhere. The sizes above are sums of what
+each service measures today (section 3.1), so they should only go down
+with the heap limits. The targets, and everything the plan has read but
+not run, are checked by spikes, each group just before the phase that
+depends on it (section 9). Section 6 shows the result in use, by kind
+of developer.
+
+## 2. How it works today
+
+```
+./manage.sh run-devenv [--ws N] [--agentic]
+  ├─ infra compose project  penpotdev-infra   postgres, valkey, rustfs, mailpit, ldap
+  ├─ instance compose       penpotdev-wsN     one "main" container (nginx + caddy)
+  └─ docker exec start-tmux.sh                creates every window up front
+       0 frontend watch   pnpm watch:app  → wasm build, sass/assets watcher,
+                                            shadow-cljs (main, worker, storybook), esbuild
+       1 storybook        storybook dev (vite) + second sass/assets watcher
+       2 exporter         shadow-cljs watch (second JVM) + node target/app.js
+       3 backend          clojure -M -m app.main (third JVM)
+       4 mcp              only with --agentic
+       5 serena           only with --agentic
+```
+
+- **ws0** is the live repository, mounted into its container.
+- **ws1+** are full copies under `~/.penpot/penpot_workspaces/wsN`: the
+  `.git` directory is rsynced, then the working files. Each has its own
+  container, its own home volume, and host ports offset by `10000·N`
+  (maximum N is 5).
+- All workspaces share one Postgres database, one object store and one
+  Valkey server (a database number each).
+
+Relevant files: `manage.sh` (1667 lines), `docker/devenv/files/start-tmux.sh`,
+`docker/devenv/defaults.env`, `docker/devenv/docker-compose.{infra,main}.yml`,
+`backend/scripts/_env`, `frontend/package.json` (`watch:*` scripts),
+`frontend/scripts/{watch,watch-storybook,_helpers,_worker}.js`.
+
+## 3. Measurements
+
+Taken on this machine (12 cores, 31 GiB RAM, disk 92% full) in two
+sessions: first with ws0 and ws1 as they happened to be running, then with
+ws1 started fresh with every service (`run-devenv --ws 1 --agentic`) and
+sampled every 10 s for 11 minutes.
+
+### 3.1 Memory
+
+**A full workspace** (ws1, `--agentic`, every service, cold start)
+
+| Service | Processes | Steady | Peak at start |
+|---|---|---|---|
+| frontend | shadow-cljs JVM (main, worker, storybook) | 4.1 GiB | 4.4 GiB |
+| frontend | esbuild, `build-libs.js`, `watch.js` | 0.75 GiB | 1.3 GiB |
+| exporter | shadow-cljs JVM | 2.2 GiB | 2.5 GiB |
+| exporter | `node target/app.js` | 1.0 GiB | 1.25 GiB |
+| backend | `app.main` JVM | 0.85–1.3 GiB | **3.2 GiB** |
+| storybook | Vite dev server, `watch-storybook.js` | 0.9 GiB | 1.3 GiB |
+| mcp | `vite build --watch`, `node dist/index.js` | 0.13 GiB | 0.17 GiB |
+| serena | Python server, rust-analyzer, TypeScript servers | 1.0 GiB | |
+| serena | clojure-lsp — **abnormal in this run, see below** | | 8.5 GiB, then killed |
+| wasm build | rustc, clang (transient) | — | 2.4 GiB |
+| other | pnpm wrappers, nginx, caddy, tmux | 0.5 GiB | 1.1 GiB |
+| **Whole container** | | **11.1 GiB** without language servers | **13.2 GiB** without Serena; 19.6 GiB with the failing clojure-lsp |
+
+- The steady column is the average between minutes 4.5 and 8.5, when the
+  language servers were down.
+- **clojure-lsp failed to start, twice.** Serena waits 235 s for it and
+  then kills it. Both times it had passed 8.4 GiB and was still working.
+  The cause is in Serena's own log: the source paths it gave clojure-lsp
+  included `tmp/wt-d/…`, `tmp/wt-c/…` and `tmp/wt-old/…`, the three
+  worktrees an agent left in this workspace (section 3.4). ws1 has 7587
+  Clojure source files against 1576 in ws0. `tmp/` is gitignored, but the
+  scan for project files does not honour that. After the second failure
+  Serena ran with no language servers at all.
+- So the 8.5 GiB is not the normal cost. The normal one is ws0's: 1.5 GiB
+  for clojure-lsp after 45 minutes, which with the other language
+  servers makes 2–2.5 GiB for Serena as a whole. How high a normal
+  indexing run peaks was not measured.
+- The backend's start is a spike: 3.2 GiB in the first 90 seconds, then
+  it releases memory.
+- No export ran, so the exporter's Chromium pool (up to 5 browsers) is not
+  in these numbers.
+- With this one workspace up, the host had 26 GiB used and 14 GiB in
+  swap.
+- A colleague's figure for their machine is 15.6 GiB with every watcher
+  running and 4.7 GiB with the frontend watchers off (section 5.16).
+
+**ws0** (`--agentic`, 45 min uptime, storybook and exporter windows
+closed by hand) — 7.4 GiB
+
+| Service | Process | RSS |
+|---|---|---|
+| frontend | shadow-cljs JVM (`watch main worker storybook`) | 3365 MB (+862 MB swapped) |
+| frontend | esbuild (libs watcher) | 336 MB |
+| frontend | `watch.js`, `build-libs.js`, `concurrently`, pnpm wrappers | ~250 MB |
+| backend | `app.main` JVM | 1205 MB (+184 MB swapped) |
+| serena | clojure-lsp | 1515 MB |
+| serena | rust-analyzer, 3 × TypeScript server, Python server | ~510 MB |
+| mcp | `vite build --watch` + `node dist/index.js` | ~300 MB |
+| base | nginx, caddy, tmux | ~80 MB |
+
+**ws1 before the restart** (6 days uptime, frontend watcher stopped) —
+2.4 GiB
+
+| Process | RSS | Note |
+|---|---|---|
+| backend JVM | 615 MB (+598 MB swapped) | |
+| kaocha test JVM #1 | 1561 MB | started with `-Xmx1536m` |
+| kaocha test JVM #2 | 694 MB → 2010 MB in seconds | no limit, max heap 7.76 GiB, 387% CPU |
+| serena | 96 MB | language servers not started yet |
+
+Two test runs were going at once, launched through `docker exec`.
+
+**JVM heap** (from `jcmd VM.flags` / `GC.heap_info`)
+
+| JVM | Max heap | Committed | Used | GC |
+|---|---|---|---|---|
+| backend | 7.76 GiB (default) | 0.4–0.6 GiB | 0.2 GiB | Shenandoah generational |
+| frontend shadow-cljs | 7.76 GiB (default) | 3.4–3.5 GiB | 1.3–2.4 GiB | G1 |
+| exporter shadow-cljs | 7.76 GiB (default) | 2.1 GiB | 1.4 GiB | G1 |
+
+- About half of the backend's memory is non-heap (classes, code cache,
+  ~90 threads, buffers).
+- Both shadow-cljs JVMs keep the heap they grew to during the cold
+  compile, about twice what they use afterwards.
+- clojure-lsp is a native binary, not one of these JVMs, and runs with no
+  memory limit set.
+
+**Shared infra**: rustfs 745 MB, postgres 142 MB, mailpit 28 MB, valkey
+12 MB, ldap 5 MB.
+
+### 3.2 Startup time (ws0 frontend window)
+
+| Step | Time |
+|---|---|
+| `cargo clean` + full render-wasm build | 1 min 05 s |
+| of which: emscripten system libraries regenerated (`/tmp/emsdk_cache`) | ~30 s |
+| shadow-cljs `:main` (1273 files, 1253 compiled) | 102.96 s |
+| shadow-cljs `:worker` (992 files, 990 compiled) | 104.14 s |
+| shadow-cljs `:storybook` (546 files, 493 compiled) | 102.25 s |
+
+The three builds run at the same time, so the frontend is usable about
+3 min after the window starts, with all 12 cores busy.
+
+The fresh ws1 start gave similar figures while everything else started
+too: the three frontend builds took 90–92 s each (1281, 992 and 547
+files), the exporter's wasm build 28 s and its shadow-cljs build 29 s
+(366 files).
+
+### 3.3 Disk (ws1)
+
+17 GB in the workspace directory plus about 6 GB in its home volume.
+
+| What | Size | Kind |
+|---|---|---|
+| `render-wasm/target` | 5.2 GB | build output; ~3 GB is in directories that look like leftovers of older build layouts (`target/debug`, `target/x86_64-…`, `target/wasm32-…`) |
+| `tmp/` | 4.0 GB | agent scratch, including three git worktrees (below) |
+| `backend/assets`, `backend/logs` | 2.1 GB | runtime data |
+| `node_modules` (frontend, plugins, mcp, …) | 1.3 GB | dependencies |
+| `.pnpm-store` | 1.0 GB | dependencies |
+| `frontend/.shadow-cljs`, `resources/public`, common caches | 1.2 GB | build output |
+| `.lsp`, `.clj-kondo` | 0.5 GB | tool caches |
+| `.git` | 0.55 GB | the clone |
+| tracked source | 0.3 GB | 6567 files |
+| home volume: cargo registry 2.2, Playwright browsers 1.3, pnpm cache 0.8, node cache 0.5, Maven 0.4, clojure-lsp 0.2 | ~6 GB | download caches |
+
+### 3.4 What agents do today
+
+ws1 holds three git worktrees that an agent created under `tmp/` to test
+other commits:
+
+```
+ws1/tmp/wt-old   1.8 GB   detached at 46b89c8abf   created 5 Nov
+ws1/tmp/wt-c     443 MB   detached at 05dc241fd3   created 7 Nov
+ws1/tmp/wt-d     303 MB   detached at 65efe6cbc2   created 6 Nov
+```
+
+Each has its own `node_modules` (frontend 671 MB, plugins 529 MB in the
+largest). They share the workspace's test database. Nothing removed them,
+and they are what stopped Serena from starting in this workspace
+(section 3.1).
+
+## 4. Problems found
+
+### Memory
+
+1. **No heap limit on any JVM.** `backend/scripts/_env` sets `JAVA_OPTS`
+   without `-Xmx`; `frontend/deps.edn` and `exporter/deps.edn` set none.
+   The containers have no memory limit either, so each JVM sizes itself
+   from host RAM. Three places assign `JAVA_OPTS` outright: the image's
+   `entrypoint.sh` (line 40, for every process the container starts),
+   its `bashrc` (line 5, for every shell) and `_env` (line 86). So a
+   limit passed in from outside is lost before the JVM starts.
+2. **The shadow-cljs JVMs never give memory back** after the cold
+   compile: each keeps about twice the heap it then uses.
+3. **`:storybook` is compiled by the app watcher.** `watch:app:main` is
+   `shadow-cljs watch main worker storybook`. Closing the storybook window
+   only stops Vite; the 546-file build still recompiles on every change.
+4. **Serena costs 2–2.5 GiB at rest**, mostly clojure-lsp, which runs
+   with no memory limit and indexes during the cold start. `--agentic`
+   turns on MCP and Serena together.
+5. **Test runs spawn unlimited JVMs.** `scripts/ci` runs
+   `clojure -M:dev:test` and `clojure -M:dev:shadow-cljs compile test` with
+   default heap, and nothing stops two runs at once.
+6. **The sass worker pool is sized to the core count**
+   (`_helpers.js: maxWorkers: getCoreCount()`) while the work is limited
+   to 4 at a time (`pLimit(4)`). The storybook watcher starts a second
+   pool of the same size.
+7. **No container limits.** A runaway compile in one workspace pushes the
+   whole host into swap.
+
+### Startup and compile time
+
+8. **`watch:app` clears the shadow-cljs cache on every start**
+   (`clear:shadow-cache`, commit `bebc189061`, Jan 2025): ~2700 file
+   compiles each time.
+9. **`watch:app` runs `cargo clean` on every start** (`clear:wasm`, commit
+   `23b268b414`, Feb 2026). Cargo is incremental; an unchanged tree would
+   build in seconds.
+10. **The emscripten cache lives in `/tmp/emsdk_cache`**, lost when the
+    container is removed. `stop-devenv` runs `compose down`, so every
+    stop/start regenerates it. The same start re-downloads a rustup
+    component.
+11. **`:main` and `:worker` are separate builds with separate caches**, so
+    most of `common/` and `app/` compiles twice (three times with
+    storybook).
+12. **The exporter also wipes its cache and `target/` on every start**, and
+    runs a full watch JVM (2.2 GiB) even when nobody edits the exporter.
+13. **The app watcher and the storybook watcher duplicate work**: both
+    copy assets, build SVG sprites and compile templates into the same
+    `resources/public`.
+
+### Disk
+
+14. **Every workspace downloads its own caches** (~6 GB): Maven, cargo
+    registry, Playwright browsers, pnpm, node.
+15. **Every workspace builds its own render-wasm** (5 GB, 65 s), even when
+    it never touches that code.
+16. **Each workspace is a full copy of `.git`**, and commits made in it
+    must be fetched back by hand.
+17. **Nothing shows or reclaims space**: stale build directories and agent
+    scratch stay until someone looks.
+
+### Agents
+
+18. **No supported way to ask for a service.** The windows are created
+    once, with the tmux session, and running `start-tmux.sh` again adds
+    nothing. An agent can still do it by hand: `docker exec` into the
+    container as `penpot` and open a tmux window with the service's
+    command, or kill a window to stop one. But it has to know each
+    service's directory and command, nothing tells it when the service is
+    ready or that it failed, nothing records what was started, and a
+    `docker exec` without the right user starts the service as root
+    (problem 24).
+19. **No sanctioned way to run tests**, so agents start their own JVMs
+    (problem 5), sometimes two at once against one test database.
+20. **No disposable checkout**, so agents build their own inside the
+    workspace (section 3.4). Tools that scan the project then pick those
+    copies up: in ws1 the Clojure language server got 4.6 times the
+    source, passed 8.5 GiB and timed out twice, so the workspace has no
+    language servers (section 3.1).
+21. **The target workspace is easy to get wrong.** An agent working in ws1
+    that forgets `--ws 1` acts on ws0.
+22. **Logs live only in tmux scrollback.** Reading the compile output
+    means capturing a pane.
+23. **One browser for all workspaces.** The generated Playwright MCP
+    config points every workspace at port 9222, and the developer starts
+    that Chrome by hand. An agent inside the container cannot reach that
+    browser at all: the container is on a bridge network, so
+    `127.0.0.1:9222` there is the container's own loopback. (Read in the
+    compose file, not run.)
+24. **`docker exec` enters the container as root.** The container's
+    default user is root (the entrypoint needs it), so an agent that runs
+    `docker exec <container> <command>` without `-u penpot` compiles or
+    tests as root and leaves root-owned build output in the mounted
+    workspace. Later, processes running as `penpot` cannot overwrite or
+    delete those files: this is why `rm -rf .shadow-cljs` failed with
+    "Permission denied" under `builds/test` in ws0. No root-owned files
+    were present in ws0, ws1 or ws2 when checked, so the damage is
+    occasional, but each time it breaks the next cache clear or build.
+
+### Maintainability and configuration
+
+25. **`manage.sh` mixes two jobs**: devenv orchestration (~1100 lines) and
+    the release build pipeline (~270 lines), plus ~220 lines of usage text
+    and dispatch. Argument parsing is hand-written per command (`--ws` is
+    parsed in five places). 27 commits since January.
+26. **Per-instance values are computed by string functions and passed
+    through `env -i`.** It works, but it is hard to test.
+27. **No per-developer configuration.** The only knobs are flags and
+    environment variables. `backend/scripts/_env.local` is gitignored, so
+    `--sync` never copies it to ws1+.
+28. **Docs, comments and code have drifted.**
+    - `_env`, `docs/technical-guide/developer/devenv.md`, `mem:devenv/core`
+      and `mem:prod-infra/core` say backend workers run only on ws0. The
+      code runs them on every workspace, and that is correct (appendix A).
+    - `mem:devenv/core` describes commands that do not exist
+      (`run-devenv-shell`, `start-devenv`) and a per-instance `redis`
+      service that is now the shared `valkey`.
+29. **Agentic mode already needs Python 3.11 on the host.**
+    `.devenv/scripts/merge-mcp-config.py` imports `tomllib` at module
+    level, so `run-devenv --agentic` fails on older Pythons.
+30. **Nothing notices a branch change.** After a switch that changes
+    dependencies or backend code, the developer must know what to restart.
+
+### Network
+
+31. **Every published port listens on all interfaces**: the app, the MCP
+    server, the MCP REPL (4403), Serena and the opencode server.
+
+### Setups
+
+32. **Rootless Docker is not handled.** The container user has no rights
+    on the mounted repository there, and watchers fail with `EACCES`
+    unless ACLs are granted first. pdv does that today; `manage.sh` does
+    not (section 5.16).
+
+### Data
+
+33. **Every workspace shares one database and one bucket, with no
+    alternative.** A branch that adds a schema migration or bumps the file
+    data version changes the data every other workspace uses, and an
+    agent's destructive test acts on everyone's files (section 5.14).
+
+### Missing services
+
+34. **Two watchers exist only as commands typed by hand**: the plugins
+    runtime (`build:watch`) and the renderer (`render-wasm/watch`).
+    Without them, a change to either reaches the application only after
+    a manual rebuild. `PENPOT_PLUGIN_DEV` is passed to the tmux start
+    script and read by nothing.
+35. **A frontend workspace always brings its own backend and infra**,
+    even for work that could run against a deployed one.
+
+### Agent start order
+
+36. **The workspace must exist before the agent starts.** MCP addresses
+    are per-workspace ports, written into the agent's configuration at
+    launch. An agent cannot decide it needs a workspace, start one and
+    then reach its tools: the client does not pick up servers that
+    appear later. The roadmap keeps this order and makes it cheaper
+    (section 5.8); reversing it needs the MCP gateway, a separate
+    proposal (`new-devenv-gateway.md`).
+
+### Start-up, image and untracked files
+
+These nine come from pdv, which works around each one (section 5.16).
+Those marked "seen here" were checked in this repository; the others
+are its author's report.
+
+37. **A container left on a removed Docker network is started again as
+    it is.** Compose reuses a container by name. When the network it was
+    attached to is gone (after `drop-devenv`, or a restart of the Docker
+    daemon), nginx fails its first name lookup and the container exits,
+    and every later start repeats it.
+38. **A start that fails says nothing.** `run-devenv` waits for the tmux
+    session only with `--attach`, and checks neither that the container
+    stays up nor that nginx answers. No command lists the instances with
+    their state. (Seen here.)
+39. **Every `manage.sh` call adds a `safe.directory` line to the global
+    git configuration**, so the file grows by one line per call. (Seen
+    here; pull request #12667 is open.)
+40. **The cargo home depends on how a command enters the container.**
+    The image's environment names `/opt/cargo`, which belongs to root.
+    The entrypoint copies it to `~/.cargo` and `bashrc` points shells
+    there, but a command run through `docker exec` does not read
+    `bashrc` and keeps `/opt/cargo`. pdv's author reports render-wasm
+    builds that fail with "Permission denied" when they need a crate
+    missing from the vendored set. (The files were read here; the
+    failure was not reproduced.)
+41. **Nothing says the image is old.** A container keeps the image it
+    was created with, and the local image can be behind the registry.
+    It shows up later as a toolchain error.
+42. **`config.js` is made by hand and easy to lose.** The frontend turns
+    MCP on only through `frontend/resources/public/js/config.js`. The
+    file is gitignored, `run-devenv --agentic` stops when it is missing,
+    a wsN gets it only in its first sync, and `frontend/scripts/build`
+    removes the directory it lives in. The backend takes its flags from
+    another place, `backend/scripts/_env`, so a flag set for one side
+    does not reach the other. (Seen here.)
+43. **clojure-lsp reports every RPC handler as an unused public var.**
+    The `sv/defmethod` hook declares a var that only the dispatch at run
+    time resolves. pdv's author found no clj-kondo setting that reaches
+    that linter. clojure-lsp documents excludes for it (`:exclude`,
+    `:exclude-when-defined-by`), read from the clj-kondo configuration,
+    which is tracked; whether one matches a var declared through the
+    hook was not tried (spike 0.27). The repository has no project
+    `.lsp/config.edn`, and `.gitignore` excludes `.lsp` whole.
+44. **The skills link exists only in copied workspaces.** Claude Code
+    reads skills from `.claude/skills`; the repository keeps them in
+    `.agents/skills` and ignores `/.claude`. `manage.sh` creates the
+    link when it copies a wsN, so ws0 and a git worktree have none.
+    (Seen here.)
+45. **tmux settings do not survive a start.** The entrypoint copies the
+    image's `tmux.conf` over `~/.tmux.conf` every time, with the mouse
+    off. (Seen here.)
+
+### Found when checking the plan against the repository
+
+46. **Dependencies are installed twice at start, and again at every
+    restart.** `start-tmux.sh` runs `frontend/scripts/setup` and
+    `exporter/scripts/setup` (`pnpm install`) before the windows open,
+    then `frontend/scripts/watch` runs `pnpm install` again in the
+    frontend window and in storybook's, and at every restart of either.
+    The exporter and frontend setup run even when nobody will use those
+    windows. (Seen here.)
+47. **The media processor has no place in the devenv.** `media-processor/`
+    is an HTTP service the backend can call
+    (`PENPOT_MEDIA_PROCESSING_SERVICE_URI=http://localhost:6065` in
+    `_env`), but no window starts it, and `_env` turns remote processing
+    off. Trying it means a spare window and a flag change by hand.
+    (Seen here.)
+48. **Workspaces share one browser session.** Every workspace serves
+    `https://localhost` on its own port, and browsers scope cookies by
+    host and path, not port. The backend's session cookie is
+    `auth-token` on path `/` (`backend/src/app/config.clj`,
+    `backend/src/app/http/session.clj`). Logging in to one workspace
+    replaces the session of another, and logging out of one clears it
+    for all. With the shared database that goes unnoticed, since the
+    users are the same; with a database of its own, or a deployed
+    backend, it does not (sections 5.14 and 5.15). (Read in the code,
+    not run.)
+49. **The image and the branch start a workspace together.**
+    `start-tmux.sh` is baked into the image
+    (`docker/devenv/Dockerfile:547`), while the scripts it calls come
+    from the branch mounted in the container. An older image with a
+    newer branch, or the reverse, can start a workspace that neither
+    side expected (section 5.4, "Who owns startup").
+
+## 5. Design
+
+### 5.1 Concepts and principles
+
+| Term | Meaning |
+|---|---|
+| **Workspace** (`wsN`) | A checkout plus its container. ws0 is the live repository. |
+| **Service** | Something the devenv runs inside a workspace that keeps running until stopped: a watcher or a server. `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`, `media-processor`, `wasm`, `plugins`, `frontend-tests`, `testjvm`, `browser`. Builds, installs and test runs are not services: they are the repository's own scripts, called directly. |
+| **Mode** | How a service in the list runs. `frontend`: `watch`, `static`. `exporter`: `watch`, `run`. `backend`: `local`, `remote`. A service outside the list does not run. |
+| **Profile** | A named set of services and settings (for example `agent`). |
+| **Status** | What `svc status` and `ps` compute when asked, from tmux, ports, log files and the container's cgroup. Nothing runs in the background to keep it. |
+
+Principles:
+
+1. **Same services by default.** No parameters, no local config: what
+   starts is what starts today, on every workspace.
+2. **Cheaper for everyone by default.** Memory limits and compile fixes
+   are not behind a flag.
+3. **One CLI, both sides.** Every command works on the host and inside the
+   container with the same output, because agents run in both places.
+4. **The CLI is the API.** The tmux menu, scripts and agents all go
+   through it; there is no second implementation to keep in step.
+5. **Nothing new on the host unless it pays for itself.** No package
+   manager, no lockfile and no new tool until a feature needs one.
+6. **Never remove data without being asked.**
+7. **The developer decides what is expensive.** A workspace for an
+   agent starts only after the developer confirms it.
+8. **Write each feature once.** Nothing is built in bash to be ported
+   and then replaced.
+
+### 5.2 The CLI and its language
+
+**Phases 0 to 2 stay in bash.** They change the start script, the watch
+scripts, `_env` and a few functions of `manage.sh`. Selective startup
+needs nothing more, and the parity harness checks it whatever the
+language.
+
+**`svc` is the first new code that is not a script** (phase 3). It runs
+inside the container, where Python 3 and Babashka are both in the image,
+so its language adds nothing to the host. The host side of `svc` is a
+`docker exec -u penpot` into that code.
+
+**The port of the rest of `manage.sh`** is decided at the end of phase 3,
+from what is left: once `svc` exists, the host commands are start,
+stop, attach, the rootless grant and the copy of a workspace. The port
+pays when the configuration file and profiles of phase 4B arrive, since
+those are data handling, which bash does poorly.
+
+**Language.** The choice was Python run through `uv`, and the only
+reason for `uv` and third-party packages was the MCP gateway, which is
+now a separate proposal (`new-devenv-gateway.md`). Without it the CLI
+needs no packages, and the decision is reopened between two options:
+
+| | Python, standard library only | Babashka |
+|---|---|---|
+| On the host | Python 3.11 or newer for `tomllib`. macOS ships 3.9 with the command-line tools, so macOS needs an install either way | `bb`, one static binary; not there today |
+| In the container | Python 3, in the image | Babashka 1.13, in the image |
+| Configuration format | TOML (`tomllib` reads it; nothing writes it, and nothing needs to) | EDN, read natively; Babashka has no built-in TOML reader |
+| nREPL calls (shadow-cljs server, test JVM) | a small bencode client to write | the built-in bencode library |
+| Already in the repository | `scripts/test_*.py`, `.devenv/scripts/merge-mcp-config.py` | `scripts/paren-repair`, `backend/scripts/prefetch-templates.clj` |
+| Fits | the most common language among contributors outside the Clojure core | the team's language; one runtime for scripts and nREPL |
+
+Either way: no lockfile, no package manager, the same code on both
+sides, and unit tests for the pure parts (instances, ports, config
+layers). The decision is recorded in section 8 when it is taken, at the
+start of phase 3 for `svc`.
+
+```
+manage.sh                  thin entry point: devenv commands → the CLI, rest unchanged
+scripts/devenv/
+  config                   config layers → one resolved configuration → config.env
+  instance                 Instance(n): ports, names, paths, db numbers (pure)
+  compose                  docker compose calls for infra and instances
+  workspace                workspace creation, sync, slot allocation
+  services                 service registry and svc
+  agents                   start-coding-agent, client settings
+tests for the pure parts
+```
+
+What stays in bash: the release build functions (`build-*-bundle`,
+`build-*-docker-image`), because CI calls them and they are simple and
+linear; and the wrappers inside the container (`_env`, `start-dev`,
+`scripts/watch`).
+
+`instance` replaces `instance-port`, `instance-env-overrides`,
+`instance-test-db-name` and friends with one value. It is the part
+most worth testing: port arithmetic, the 16-bit overflow rule, names.
+
+Tests: unit tests for the pure parts, plus a check that the compose
+command lines match what the bash version produces for ws0, ws1 and ws5.
+The parity harness that comes from pdv (section 5.16) checks the result
+and not the command: it starts a workspace and compares container
+state, published ports, mounts and tmux windows with a recorded
+reference. It does not depend on the language of what it tests.
+Anything that touches files shared between host and container is tried
+on both rootful and rootless Docker (section 5.16).
+
+If the port is done, it goes one command at a time. A ported command
+replaces its bash, the rest keeps running in bash, and the harness
+passes after each step.
+
+**Files shared between host and container.** `config.env`, the logs and
+the lock files live in the workspace mount, written from one side and
+read from the other.
+
+- Every file the CLI writes is written to a temporary name in the same
+  directory and renamed over the old one, so a reader never sees half a
+  file. Mode `0664`, so the other side can replace it on rootless Docker
+  (section 5.16).
+- Every lock is `flock` on a dedicated lock file. The kernel releases it
+  when the holder dies, so a killed process leaves no stale lock. Locks
+  for one workspace live in `<workspace>/.devenv/locks/`; locks for the
+  machine, such as slot reservation, in `~/.penpot/locks/`.
+- `config.env` carries a first line with its format version; a reader
+  that does not know the version stops with a message.
+
+### 5.3 Configuration
+
+**Before the configuration file** (phases 2 and 3), settings are
+`PENPOT_DEVENV_*` environment variables with defaults in the scripts
+that read them, plus flags of `run-devenv`. The file of this section
+comes in phase 4B and writes the same variables.
+
+**Layers**, later wins:
+
+1. `docker/devenv/defaults.env` — as today, still read by compose.
+2. `docker/devenv/devenv.toml` — committed defaults.
+3. `devenv.local.toml` at the ws0 repository root — gitignored, per
+   developer, written by hand. No program writes it.
+4. Environment variables and command-line flags.
+
+The format is TOML with a Python CLI, EDN with Babashka (section 5.2);
+the examples below are TOML. Each file is checked when it is read, so a
+misspelt key or a wrong value is an error that names the file and the
+key, not a silent default.
+
+**How settings reach the container.** A workspace's container cannot see
+ws0's `devenv.local.toml`, and the scripts inside it are bash. So the host
+resolves the layers and writes the result to
+`<workspace>/.devenv/config.env`, a plain `KEY=VALUE` file inside the
+repository mount, written atomically (section 5.2). The scripts in the
+container (`_env`, `scripts/watch`, `svc`) read that file when a service
+starts. Consequences:
+
+- The contract between configuration and scripts is a set of
+  `PENPOT_DEVENV_*` variables. Each has a default in the script that uses
+  it, so everything works with no file at all.
+- A changed setting takes effect at the next start of that service; the
+  container is not recreated. Settings that belong to the container itself
+  (`memory`, `bind`, `database`) need a stop and start.
+- `./manage.sh config --ws N` prints the resolved values and where each
+  came from.
+
+**Keys**
+
+| Section | Key | Values | Default |
+|---|---|---|---|
+| `[defaults]` | `profile` | a profile name | `full` |
+| `[defaults]` | `services` | list | from the profile: `frontend, storybook, exporter, backend` |
+| `[defaults]` | `database` | `shared`, `own` | `shared` |
+| `[defaults]` | `flags` | list of Penpot flags, `enable-…` or `disable-…`; joined across layers, not replaced | none |
+| `[backend]` | `heap` | size | to be measured (~1g) |
+| `[backend]` | `db_pool` | number | 20, as today |
+| `[backend]` | `mode` | `local`, `remote` | `local` |
+| `[backend]` | `remote_uri` | address of a deployed backend; set in `devenv.local.toml` | none |
+| `[frontend]` | `mode` | `watch`, `static` | `watch` |
+| `[frontend]` | `shadow_heap` | size | to be measured (2–3g) |
+| `[frontend]` | `clean_cache` | `always`, `auto`, `never` | `always` |
+| `[exporter]` | `mode` | `watch`, `run` | `watch` |
+| `[exporter]` | `shadow_heap` | size | to be measured (1.5–2g) |
+| `[serena]` | `languages` | list | `clojure, typescript, rust` |
+| `[serena]` | `lsp_heap` | size | to be measured |
+| `[tests]` | `heap` | size | `1536m` |
+| `[tests]` | `max_parallel` | number | 1 |
+| `[agents]` | `default_profile` | a profile name | `agent` |
+| `[container]` | `memory` | size | none |
+| `[container]` | `bind` | address | `0.0.0.0` |
+| `[ws.N]` | any key, as `section.key`; the keys of `[defaults]` are written bare | | overrides for one workspace |
+| `[profile.NAME]` | any key, written the same way | | a named set. In the developer's file, a table with a shipped profile's name adds to it key by key |
+
+**Example** of a developer's file:
+
+```toml
+# devenv.local.toml
+
+[defaults]
+services = ["frontend", "backend"]
+
+[frontend]
+clean_cache = "auto"
+
+[container]
+memory = "8g"
+
+[ws.1]
+services = ["frontend", "backend", "mcp"]
+frontend.mode = "static"
+flags = ["disable-rpc-rlimit"]
+
+# A profile of the developer's own, next to the shipped ones.
+[profile.light]
+services = ["frontend", "backend", "mcp"]
+frontend.mode = "static"
+flags = ["disable-onboarding"]
+
+# Flags added to the shipped `full` profile.
+[profile.full]
+flags = ["enable-subscriptions"]
+```
+
+**Flags of `run-devenv`**
+
+```
+./manage.sh run-devenv --services frontend,backend          # exactly these (phase 2)
+./manage.sh run-devenv --services frontend:static,backend   # with a mode (phase 3)
+./manage.sh run-devenv --clean                              # clear caches for this start
+./manage.sh run-devenv --ws 1 --profile agent               # phase 4B
+./manage.sh run-devenv --with storybook                     # phase 4B
+./manage.sh run-devenv --without storybook,exporter         # phase 4B
+```
+
+`--services` gives the whole list, like the `services` key, and is the
+flag pdv's users already type. It is the one way to choose services in
+the first release, so the combinations people use can be seen before
+any profile is named. A name may carry its mode after a colon. `--with`
+and `--without` add to or drop from the list a profile gives, and come
+with the profiles. `--agentic` keeps doing what it does today and adds
+`mcp` and `serena` to the list.
+
+**Services and modes.** The `services` list says whether a service is
+part of the workspace; its mode says how it runs. `frontend`,
+`exporter` and `backend` have two modes each, and the first is the
+default: `watch` or `static`, `watch` or `run`, `local` or `remote`. A
+service outside the list does not run, whatever its mode key says, so
+there is no `off` mode: to drop a service, leave it out of the list.
+The `backend` profile is `services = ["frontend", "backend"]` with
+`frontend.mode = "static"`: a backend, plus a frontend compiled once
+and served as files.
+
+**Profiles.** The committed file ships four: `full`, `frontend`,
+`backend` and `agent` (section 6). Everything else is a service list,
+a mode or a flag of `run-devenv`. A combination that keeps coming up
+becomes a profile later.
+
+**A profile never names something the code does not have.** A service or
+a key that does not exist is an error, in a profile as anywhere else; it
+is not skipped. A test loads every committed profile, so the file cannot
+get ahead of the code.
+
+**Penpot flags.** Today the backend and the frontend take their flags
+from two places. The backend reads `PENPOT_FLAGS`, which
+`backend/scripts/_env` builds: 35 words written in the script. The
+frontend reads `penpotFlags` from `config.js`, a file made by hand
+(problem 42). A flag set for one side does not reach the other. Here
+one list feeds both, as in the production compose file, where one
+`PENPOT_FLAGS` goes to the frontend, the backend and the exporter.
+
+- **A `flags` key**: a list of `enable-…` and `disable-…` words, valid
+  in `[defaults]`, in a profile and in `[ws.N]`, edited by hand. A
+  developer's flags live in their own file, and a profile carries the
+  flags its work needs. Unlike other keys, the layers are joined in
+  order and not replaced. Penpot reads flags from left to right and the
+  last word wins, so a workspace can `disable-` what a profile
+  `enable-`s. `--agentic` adds `enable-mcp`, as today.
+- **The `mcp` service brings its flag.** The frontend connects to the
+  MCP server only with `enable-mcp`, so the two go together. A service
+  list with `mcp` puts `enable-mcp` in the resolved flags. `svc ensure
+  mcp` in a running workspace adds it and rewrites `config.js`; the
+  page needs a reload. The other direction stays as today: a session
+  `PENPOT_FLAGS` with `enable-mcp` adds the `mcp` service.
+- **Backend flags are in the same list**: there is no key per side. The
+  words in `_env` stay where they are, as the devenv's base, and reach
+  the backend only. So a workspace with no configuration behaves as
+  today. The configured list goes after them, and a profile can turn
+  any of them off: `disable-backend-asserts`, `disable-rpc-rlimit`.
+- **The order** that decides a flag: Penpot's defaults in `flags.cljc`,
+  the devenv's base (backend only), `[defaults]`, the profile, `[ws.N]`,
+  and last a `PENPOT_FLAGS` set for the session.
+- **How the list arrives.** The resolved list goes into `config.env` as
+  `PENPOT_FLAGS`. `_env` puts it after its own words; today the incoming
+  value comes first, so the words `_env` lists override it. The
+  `penpotFlags` line of `config.js` is written from the same value when
+  the frontend service starts. The file's other lines are kept, as the
+  production image's entrypoint does. A `penpotFlags` line written by
+  hand is left alone until the configuration says something about
+  flags: with no `flags` key in any layer and no service that brings a
+  flag, the devenv does not touch it. The first time it takes the line
+  over, it keeps the old file as `config.js.bak` and prints the words
+  the configuration does not carry, to add to the `flags` key. The line
+  it writes ends with a comment that marks it as managed, which is how
+  it tells its own line from a hand-written one. The frontend reads the
+  line when the page loads, so a reload is enough; the backend needs a
+  restart.
+- **Names are not checked against `flags.cljc`.** That file is not the
+  whole list: `backend-asserts` is read only by
+  `backend/src/app/config.clj`, and `export-file-v3`,
+  `fdata-objects-map`, `feature-render-wasm` and
+  `feature-fdata-pointer-map` are in use but missing from its
+  `all-flags`. A word is passed through as written, and Penpot ignores
+  one it does not know.
+
+Phase 0 ships one step alone (item 1.21): `config.js` written from the
+`PENPOT_FLAGS` variable when it is missing. The `flags` key comes with
+the configuration file in phase 4B.
+
+**What changes for someone who configures nothing**
+
+| | Default |
+|---|---|
+| Services started | same as today |
+| Tools needed on the host | same as today, for phases 0 to 3 |
+| Rootless Docker | works with no manual step: write access is granted at start |
+| A container left on a removed network | recreated at start, volumes kept |
+| `config.js` for agentic mode | written from `PENPOT_FLAGS` when missing |
+| Heap limits on backend, shadow-cljs and test JVMs | on |
+| shadow-cljs JVM returns memory after the compile peak | on |
+| `:storybook` build runs only while the storybook service runs | on |
+| Sass worker pool limited to 4 | on |
+| Download caches shared between workspaces | on |
+| Serena analyses only the real source paths; clojure-lsp has a memory limit | on |
+| Service logs written to `.devenv/logs/` | on, from phase 3 |
+| `svc status` warns when a service's dependencies changed since it started | on, from phase 3 |
+| Cache clear on every start | **unchanged** (`clean_cache = "always"`) |
+| Ports bound to all interfaces | **unchanged** |
+| One database shared by all workspaces | **unchanged** (`database = "shared"`) |
+| How an agent is launched | **unchanged**: `start-coding-agent --ws N` keeps working; `--ws new` is added |
+
+### 5.4 Services
+
+**Registry.** Each service is described once, in the CLI's code
+(`scripts/devenv/services`). Developers choose services in the config
+file; they do not define new ones, so plain data in code needs no parser
+and is checked by the tests. Every entry is a daemon: something that
+keeps running until stopped. Builds, installs and test runs are not in
+the registry; the repository's scripts already do them, and the CLI
+calls those scripts. Abridged, in Python syntax:
+
+```python
+SERVICES = [
+    Service(
+        name="frontend",
+        cwd="frontend",
+        command="./scripts/watch app",
+        ready_port=3448,
+        shadow_builds=("main", "worker"),
+        modes=("watch", "static"),
+    ),
+    Service(
+        name="storybook",
+        cwd="frontend",
+        command="./scripts/watch storybook",
+        needs=("frontend:watch",),
+        shadow_builds=("storybook",),
+        ready_port=3451,
+        url="http://localhost:{storybook_port}",
+    ),
+    Service(
+        name="backend",
+        cwd="backend",
+        command="./scripts/start-dev",
+        ready_port=6060,
+    ),
+    Service(
+        name="media-processor",
+        cwd="media-processor",
+        command="pnpm run start:dev",
+        ready_port=6065,
+    ),
+    # Recompiles the renderer on every Rust change.
+    Service(
+        name="wasm",
+        cwd="render-wasm",
+        command="./watch frontend",
+        ready_log="DONE",
+    ),
+    # Recompiles and reruns the frontend unit tests on every change.
+    Service(
+        name="frontend-tests",
+        cwd="frontend",
+        command="nodemon -C -d 2 -w target/tests --exec 'node target/tests/test.js'",
+        needs=("frontend:watch",),
+        shadow_builds=("test",),
+        ready_log=r"Ran \d+ tests",
+    ),
+]
+```
+
+- **`wasm`** runs the script that is already in the repository
+  (`render-wasm/watch`). It has no port, so it is ready when its log
+  prints the line the script ends each build with.
+- **`frontend-tests`** replaces `pnpm run watch:test`, which starts a
+  second shadow-cljs JVM. It keeps the `:test` build in the frontend's
+  shadow-cljs server while it runs, the mechanism `storybook` uses, and
+  the only new process is the small one that reruns the tests.
+- **`media-processor`** is the HTTP service in `media-processor/`.
+  `backend/scripts/_env` already points the backend at it
+  (`PENPOT_MEDIA_PROCESSING_SERVICE_URI=http://localhost:6065`, with the
+  shared key), and turns remote processing off with
+  `disable-remote-media-processing`, so the backend processes media
+  itself unless a developer enables it. The service lets them do that
+  without a spare window; enabling it also needs
+  `enable-remote-media-processing` in the flags.
+- All three are off by default: `svc ensure wasm`, or a line in the
+  service list.
+
+The fields used here are the whole vocabulary: a command and where to
+run it; what it needs; which builds it wants from the shadow-cljs
+server; how to tell it is ready (a port, a log line, and the first
+compile of its builds).
+
+**Command**
+
+```
+svc status [--json]         name, state, mode, pid, memory, uptime, url, build
+svc start <name>...         start, return immediately
+svc ensure <name>...        start if needed, wait until ready, print url
+svc stop <name>...
+svc restart <name> [--clean]
+svc logs <name> [--since 5m] [--follow]
+svc fix-permissions         make build files writable by penpot again
+svc browser screenshot      PNG of the headless browser (section 5.13)
+```
+
+On the host, `./manage.sh svc … [--ws N]` runs the same code inside the
+container through `docker exec -u penpot`. Inside the container there is
+one workspace, so there is no `--ws`. On the host the default workspace is
+inferred from the current directory: run from
+`~/.penpot/penpot_workspaces/ws1`, the target is ws1.
+
+A service's `state` is one of `stopped`, `starting`, `ready`, `failed`.
+The `mode` is reported separately.
+
+**`svc ensure`: the contract.** It is the one call an agent needs, so
+every outcome has its exit status and its JSON:
+
+| Outcome | Exit | `--json` |
+|---|---|---|
+| Ready | 0 | `{"name", "state": "ready", "url", "build": {"status": "ok"}}` |
+| Running, but a build failed | 3 | `"state": "ready"`, `"build": {"status": "failed", "error": "<file:line message>"}`; the watcher stays alive and compiles again at the next save |
+| Did not start, or died while starting | 4 | `"state": "failed"`, the last log lines |
+| Not ready within its timeout | 5 | `"state": "starting"`, what it was waiting for; the service keeps starting |
+| Unknown service, or not allowed in this mode | 2 | the reason |
+
+- **Idempotent.** A second `ensure` on a ready service starts nothing and
+  answers at once with the same JSON.
+- **Concurrent calls start one service.** `ensure` and `start` take a
+  per-service lock (`.devenv/locks/svc-<name>.lock`, section 5.2) before
+  they look at the state, so two callers at once get one window; the
+  second waits for the first's answer.
+- **A fixed build turns ready.** After exit 3, the next `ensure` after a
+  successful compile answers 0. `ensure` does not restart a watcher
+  whose build failed.
+
+**Process host: tmux.** Each running service is one tmux window, created
+by `svc start` and removed by `svc stop`. `attach-devenv` keeps working.
+
+- `tmux pipe-pane` writes each window to
+  `<workspace>/.devenv/logs/<service>.log`. The directory is inside the
+  repository mount, so the same relative path works on the host and in the
+  container: an agent on either side reads a log as a plain file.
+- **The log is written as the pane prints it**, colours and redrawn
+  progress lines included; no filter process sits in between. `svc
+  logs`, `svc status` and the readiness check strip escape sequences
+  when they read the file. An agent that reads the file directly sees
+  the raw output.
+- **Logs do not grow without end.** A log starts again when the service
+  starts, with the previous one kept beside it as `<service>.log.1`.
+  `clean logs` removes them.
+- **What `.devenv/` holds is not tracked.** `.gitignore` gains
+  `.devenv/logs/`, `.devenv/locks/`, `.devenv/run/`, `.devenv/config.env`
+  and `.devenv/screenshots/`; only `/.devenv/mcp/` is ignored today.
+  None of it is source, and the source paths given to the language
+  servers (section 5.9) leave the directory out.
+- **Two processes, one service.** The exporter in `watch` mode is a
+  compiler and the Node process that runs its output. They stay two
+  panes of one window, as today, and the service is `failed` when
+  either ends.
+- **Ready means usable.** An open port is not enough for the frontend:
+  3448 is the shadow-cljs server, which answers as soon as the JVM is
+  up, well before the first compile ends. A service with
+  `shadow_builds` is ready when its port answers and each of those
+  builds has finished a compile since the service started, read from
+  the `Build completed` and `Build failure` lines of the log.
+- State comes from tmux plus the readiness check. `svc` starts a service
+  as the window's own command and keeps the window when it ends
+  (`remain-on-exit`), so tmux reports the exit and its status
+  (`pane_dead`, `pane_dead_status`). `start-tmux.sh` types the command
+  into a shell instead, and the shell outlives it: tmux then shows an
+  idle shell and a running watcher alike, because the watch scripts are
+  bash themselves. pdv keeps the typed form, reads the pane's process
+  tree to tell the two apart, and waits for the shell to finish loading
+  the image's `bashrc` before it types. That check is the alternative
+  if the team wants a shell left in every window.
+- A service started as a window's command does not pass through an
+  interactive shell, so `svc` loads the environment of the image's
+  `bashrc` itself (the emscripten setup, the cargo home, the paths). The
+  same holds for anything run through `docker exec` (problem 40).
+- **Arguments to the backend.** `backend/scripts/start-dev` runs
+  `shift 1` before it passes `"$@"` to `app.main`, so the first argument
+  it is given is dropped. `svc` calls it with none; a change that passes
+  arguments fixes the `shift` first.
+- **A status window** shows `svc status` for every service, running or
+  stopped, refreshed every few seconds while the window is open. Today
+  a stopped service is invisible.
+- **A service menu** on a key binding (`display-menu`, available in the
+  image's tmux 3.5a): pick a service to start, stop or restart.
+- **Personal tmux settings** go in `~/.tmux.conf.local`, in the home
+  volume. The image's `tmux.conf` loads that file last, as `bashrc`
+  already does with `~/.bashrc.local`, so the mouse or a key binding
+  survives a start (problem 45).
+
+**Who owns startup.** `start-tmux.sh` is baked into the image
+(`docker/devenv/Dockerfile:547`), while the watch scripts, `_env` and
+`manage.sh` come from the branch mounted in the container. The two are
+updated apart: a developer can run a new image on an old review branch,
+or an old image on a new branch. So:
+
+- **The branch owns startup.** The image's `start-tmux.sh` becomes a
+  stub: when the mounted branch has
+  `docker/devenv/files/start-workspace.sh` with a supported version line
+  (`# devenv-start-version: 1`), it runs that file; otherwise it runs the
+  legacy start, which opens today's windows. The branch's script needs a
+  name of its own: `start-tmux.sh` is the file the image is built from,
+  so it is the stub. The stub ships in the
+  image release (section 7) before anything depends on it.
+- **`manage.sh` checks before launching.** A service selection
+  (`--services`, a profile) needs both the stub in the image and the
+  branch-side script. `manage.sh` reads the image's devenv version label
+  (the Dockerfile has only a `maintainer` label today; the image release
+  adds this one) and the branch's script; when either is missing, it stops with a
+  message that names what to update (`pull-devenv`, or the branch)
+  before it creates the container. A start with no selection always
+  works, on the legacy path if needed.
+- Both mixed combinations are tested: new image with an old branch
+  (legacy windows, a selection refused), old image with a new branch (a
+  selection refused before launch, a plain start as today).
+- Once `svc` exists, the branch's `start-workspace.sh` shrinks to
+  "create the session, then `svc start` the configured list".
+
+**Service modes**
+
+- `frontend.mode = "static"`: run once what `watch:app` does before it
+  starts watching: the renderer (`build:wasm`), the assets
+  (`build:app:assets`), the libraries (`build:app:libs`) and
+  `shadow-cljs compile main worker`, by calling those scripts in the
+  frontend's window. The window ends when the build does, and nginx
+  serves `frontend/resources/public` as it already does. The build's
+  result shows in `svc status` as the frontend's build status. A
+  backend-only workspace then runs no frontend process. `svc ensure
+  frontend` switches to `watch`.
+- `exporter.mode = "run"`: compile once, run `node target/app.js`, no watch
+  JVM.
+- `storybook`: its ClojureScript build starts inside the running
+  shadow-cljs server (`shadow.cljs.devtools.api/watch`) when the service
+  starts and stops with it (`stop-worker`). No second JVM. It needs the
+  frontend in `watch` mode.
+- `serena` is separate from `mcp`, and its language list is configurable,
+  so rust-analyzer runs only when working on `render-wasm`.
+- `wasm` is optional and runs `render-wasm/watch`, which rebuilds the
+  renderer on every Rust change. Today a developer starts it by hand.
+- `plugins` is optional and runs the plugins runtime's watcher
+  (`pnpm --filter @penpot/plugins-runtime run build:watch` in
+  `plugins/`). The frontend links that package and builds it once, in
+  its `postinstall`; after that, a change to the runtime reaches the
+  application only if someone starts this watcher by hand.
+  `manage.sh` passes a `PENPOT_PLUGIN_DEV` variable to the tmux start
+  script, but nothing reads it.
+- `backend.mode = "remote"` uses a deployed backend (section 5.15).
+
+**Dependencies are installed once, before the watchers.** The start
+script already runs `frontend/scripts/setup` and
+`exporter/scripts/setup` (`pnpm install`, Playwright's Chromium) before
+any window opens, and `frontend/scripts/watch` runs `pnpm install` again
+in each window that uses it, the frontend's and storybook's. The install
+leaves the watch script: the start runs each module's setup once, only
+for the modules whose services are selected, and again only when `svc
+status` reports a changed lockfile (section 5.6). `svc start frontend`
+then starts the watcher alone.
+
+**Shared infra follows the workspaces that need it.** Today
+`stop-devenv` stops the shared infra only when it stops ws0, so stopping
+the last of ws1–ws5 leaves it running, and starting ws1 alone starts
+it. With `backend.mode = "remote"`, a workspace needs no infra at all.
+The rule:
+
+- `run-devenv` starts the infra when the workspace has a local backend
+  (or `testjvm`), and only then.
+- Every `stop-devenv` counts the running workspaces that still have a
+  local backend, and stops the infra when the count is zero.
+- `svc ensure backend` in a workspace started without infra starts it
+  first.
+
+Infra can follow the same idea through compose profiles: `ldap` is rarely
+needed and could start on demand.
+
+**Alternatives considered**
+
+| Option | For | Against |
+|---|---|---|
+| tmux + registry (chosen) | smallest change; keeps attach, one terminal per service | status and readiness are our own code (~200 lines) |
+| process-compose | built in: processes started on demand, readiness probes, dependencies, per-process logs, REST API, a TUI, an MCP server for agents | new binary in the image; its TUI replaces one terminal per service; its config must be generated from ours |
+| one container per service | native start/stop, per-service memory limits | agents inside the container cannot control sibling containers; localhost wiring needs a shared network namespace |
+| overmind | Procfile + tmux | cannot start a process that was left out at launch |
+| zellij in place of tmux | layouts are declarative files, where `start-tmux.sh` is a list of commands; the mouse works by default | not in the image; the status window, the service menu and the pane checks are tmux calls to write again; offered as an option beside tmux, it means two versions of the status code |
+
+The modes and the in-JVM storybook build need our own `svc` layer
+whichever process host sits below. With that layer, process-compose would
+only replace the status and readiness code, at the price of a changed
+daily workflow. The team is used to tmux and it causes no trouble.
+process-compose stays the alternative to revisit if the tmux status code
+proves unreliable; the registry and the `svc` interface do not depend on
+tmux. Zellij was proposed together with pdv. It is not taken now, for
+the reasons in the table; the registry would let it come later as a
+second process host.
+
+### 5.5 Status
+
+**Computed when asked.** No process runs in the background to watch
+the services. `svc status` reads, at the moment it is called:
+
+- each service's window from tmux (`list-panes`: `pane_dead`,
+  `pane_dead_status`, the pid),
+- its readiness port,
+- the last `Build completed` or `Build failure` line of each shadow-cljs
+  build in its log, with the error that follows a failure,
+- the memory of each service's process tree and of the container
+  (`/sys/fs/cgroup/memory.current`),
+- the dependency stamps of section 5.6,
+- whether the container's image is older than the local one (problem 41).
+
+```json
+{
+  "workspace": "ws1",
+  "branch": "ws1/fix-text-editor",
+  "memory_mb": 2410,
+  "memory_limit_mb": 8192,
+  "services": [
+    {"name": "backend", "state": "ready", "rss_mb": 640,
+     "stale": ["backend/deps.edn"]},
+    {"name": "frontend", "state": "ready", "mode": "watch", "rss_mb": 1480,
+     "build": {"status": "failed",
+               "error": "app/main/ui/workspace.cljs:120 Unable to resolve symbol"}},
+    {"name": "storybook", "state": "stopped"}
+  ],
+  "urls": {"app": "https://localhost:13449"}
+}
+```
+
+`./manage.sh ps [--json]` runs `svc status` in every running workspace
+and adds the ones that are down. It costs one `docker exec` per running
+workspace. pdv's `status` (problem 38) becomes this command:
+for a workspace that is down or broken it shows the container's state
+and its last log lines.
+
+Build status is the most useful field day to day: "is my compile done,
+and did it break", without opening tmux.
+
+**Language servers.** `svc status` reports Serena without one of its
+language servers as degraded, read from Serena's log (section 5.9).
+
+**Permissions.** `svc status` does not scan build directories for files
+the `penpot` user cannot write; that scan is slow on a large tree. The
+cache clear fails loudly instead (section 5.7), and names `svc
+fix-permissions`.
+
+A desktop widget over `ps --json` is kept for later
+(`new-devenv-later.md`).
+
+### 5.6 Changed dependencies
+
+**A stamp per service, checked on demand.** When `svc` starts a service,
+it records a hash of the files that service depends on in
+`.devenv/run/<service>.stamp`. `svc status` hashes them again and lists
+the files that differ under the service's `stale` field, with "restart
+needed". No git command runs, so a workspace slot linked to a git
+worktree, whose `.git` the container cannot read (section 5.11), works
+the same.
+
+| Service | Files in its stamp |
+|---|---|
+| `frontend`, `storybook`, `frontend-tests` | `frontend/deps.edn`, `common/deps.edn`, `frontend/shadow-cljs.edn`, `frontend/package.json`, `pnpm-lock.yaml` |
+| `backend`, `testjvm` | `backend/deps.edn`, `common/deps.edn`, `backend/scripts/_env` |
+| `exporter` | `exporter/deps.edn`, `exporter/shadow-cljs.edn`, `exporter/package.json`, `pnpm-lock.yaml` |
+| `wasm`, and the renderer the frontend built at start | `render-wasm/Cargo.lock`, `render-wasm/_build_env` |
+| `plugins` | `plugins/package.json`, `pnpm-lock.yaml` |
+| `media-processor` | `media-processor/package.json`, `media-processor/pnpm-lock.yaml`, `backend/scripts/_env` |
+
+Only dependency and environment files, never source trees: the watchers
+pick up source changes, and the backend's source is reloaded through
+the REPL. A stamp on `backend/**` would ask for a restart after every
+save.
+
+- A changed lockfile also says "install needed"; `svc restart` runs the
+  install before the watcher (section 5.4).
+- `svc restart <name>` takes a new stamp.
+- **Migrations.** When the backend runs on the shared database and the
+  migration files under `backend/src/app/migrations/` differ from those
+  at its start, `svc status` says so and points at `--db own` (section
+  5.14): a migration applies to the database every workspace uses, and
+  switching back does not undo it.
+
+Automatic restarts on a branch change, through a background loop, were
+designed and are kept for later (`new-devenv-later.md`), in case the
+warning is not enough.
+
+### 5.7 Agent tooling
+
+Agents run on the host (Claude Code, Codex) and inside the container
+(opencode). The CLI with `--json` serves both, called over the shell.
+
+**Services.** `svc ensure <name>` is the one call an agent needs: it is
+idempotent, waits for readiness and returns the URL, with the exit
+statuses of section 5.4. `svc logs` and the log files replace pane
+capture.
+
+**Tests.** `./manage.sh test <module> [--focus NS]` is the one way to
+run the tests of the four Clojure and ClojureScript modules.
+`scripts/ci` runs nine modules (`frontend`, `backend`, `common`,
+`render-wasm`, `exporter`, `mcp`, `plugins`, `library`,
+`media-processor`). `test` covers four, and `scripts/ci` calls it for
+those and keeps its own commands for the other five, which already run
+without a JVM.
+
+- **Each module has its own compiler.** `frontend`, `common` and
+  `exporter` each have a `:test` build of their own, with its own
+  runner and its own `target/tests`. Port 3447 is the frontend's server
+  and compiles the frontend's build only. So `test` dispatches by
+  module:
+
+  | Module | Compiles with | Runs |
+  |---|---|---|
+  | `frontend` | its running shadow-cljs server when the watcher is up (`shadow/compile :test` over nREPL on 3447): no new JVM, warm compiler. Otherwise a JVM of its own | `node target/tests/test.js` in `frontend/` |
+  | `exporter` | its own running server when the exporter is in `watch` mode, over the nREPL port it writes to `exporter/.shadow-cljs/nrepl.port` (`exporter/shadow-cljs.edn` sets no fixed port, unlike the frontend's); otherwise a JVM of its own | `node target/tests/test.js` in `exporter/` |
+  | `common` | always a JVM of its own: no service keeps a compiler for it | the Clojure tests (`clojure -M:dev:test`), then the ClojureScript ones; both, as `scripts/ci` does today |
+  | `backend` | the warm test JVM, the `testjvm` service (pull request #12808, section 5.16): no start-up cost per run | in that JVM |
+
+  A server is reused only for the module it belongs to, and a JVM that
+  `test` starts carries the `[tests]` heap limit. Before a run, `test`
+  removes that module's old `target/tests/test.js`, so a compile that
+  did not happen cannot pass as stale output.
+- **Assertions on, as in CI.** `scripts/ci` appends
+  `enable-backend-asserts` to `PENPOT_FLAGS`, because `clojure.core/assert`
+  is compiled out otherwise. `test backend` and the `testjvm` service do
+  the same.
+- **Full-suite runs** start their own JVM with the `[tests]` heap limit.
+- **One run at a time per checkout, and at most `max_parallel` test
+  JVMs per container.** Each is a `flock`: the run holds
+  `.devenv/locks/test.lock`, and each test JVM holds one of
+  `max_parallel` slot files under `/tmp/penpot-devenv/test-slots/` in
+  the container. A second caller gets a clear "busy" answer with the
+  holder's pid, not a second 8 GiB JVM. A killed run frees both.
+- `test e2e` is covered in section 5.13.
+
+**Another commit, without disturbing the working tree.** No command for
+it. The ws1 incident (section 3.4) came from worktrees an agent left
+inside the workspace, which Serena's scan picked up; item 1.12 makes
+Serena analyse only the real source paths, and the guidance tells
+agents to make such a checkout outside the repository, on the side
+(host or container) where they will use it, and to remove it after.
+A managed command for it, scratch checkouts, is kept for later
+(`new-devenv-later.md`).
+
+**Running a command in the container.** A bare `docker exec` enters as
+root and leaves root-owned build output in the workspace (problem 24).
+Two layers keep that from happening:
+
+- **A sanctioned entry:** `./manage.sh exec [--ws N] -- <command>` runs
+  the command in the workspace's container as `penpot`, in the matching
+  directory. `svc` and `test` do the same. Agents get one rule: never
+  call `docker exec` directly.
+- **No silent failure:** the cache clear stops with a clear message when
+  it cannot delete a file, and names `svc fix-permissions`; until `svc`
+  exists (phase 3) it prints the command to run. Today the `rm` fails
+  and the start carries on with a half-cleared cache.
+
+Making `penpot` the container's default user would remove the cause for
+any tool, but the entrypoint needs root to remap the user id and fix
+ownership at start, and a user cannot remap itself. Spike 0.28 tries
+it; the two layers above do not depend on it.
+
+**Guidance.** A skill (`.agents/skills/devenv-services/`) and
+`mem:devenv/core` tell agents to use `svc ensure`, `test` and `exec`,
+and not to start their own JVMs or worktrees inside the workspace, or
+call `docker exec`.
+
+### 5.8 Agents and workspaces
+
+**Today** the workspace comes first: `run-devenv --agentic --ws N`, then
+`start-coding-agent <client> --ws N`, which writes an MCP configuration
+with that workspace's ports. That order stays, and becomes cheaper:
+
+- `start-coding-agent <client> --ws N` starts the workspace when it is
+  down, with the `agent` profile unless the developer gives another,
+  then launches the client in it.
+- `start-coding-agent <client> --ws new`, and `run-devenv --ws new`,
+  take a new slot.
+
+**The developer confirms.** Before a workspace is started for an agent,
+the command prints what it will start and what it costs, in the
+developer's terminal, and asks:
+
+```
+Start ws3 for claude: profile agent (frontend, backend, mcp), about 6.5 GiB.
+Free memory: 9.1 GiB. Continue? [y/N]
+```
+
+With no terminal, it starts nothing and says so; `--yes` answers for a
+script. The question is in the command the developer runs, so it needs
+no request files and no approval command. It is not a security
+boundary: an agent that can run shell commands can run `run-devenv`
+itself, and the client's permission prompt for shell commands is the
+guard there.
+
+**Which slot `--ws new` takes.** A stopped slot can hold uncommitted
+work, local commits and, later, a database of its own. So:
+
+- `--ws new` takes only a slot that was never used: no directory under
+  `~/.penpot/penpot_workspaces/`, no container and no home volume.
+  Slots are still limited to ws0–ws5 by the port scheme.
+- Reopening a workspace that exists, running or stopped, needs its
+  number.
+- The choice is made under `~/.penpot/locks/slots.lock` (section 5.2),
+  and the slot's directory is created before the lock is released, so
+  two requests at once get two slots.
+- A start interrupted after the directory exists leaves a used slot; it
+  is reopened by number or removed with `drop-devenv --ws N`.
+- With every slot used, `--ws new` stops with a message that lists the
+  slots and their state.
+
+Tested: a stopped slot with uncommitted changes is not taken; two
+requests at the same moment get two slots; a start killed halfway does
+not hand its slot to the next request; all slots used gives the
+message.
+
+**Starting the agent first**, and letting it choose or ask for a
+workspace through an MCP gateway, is a separate proposal
+(`new-devenv-gateway.md`). It is picked up only if this order proves
+not to be enough.
+
+### 5.9 Memory
+
+**Backend.** `_env` overwrites `JAVA_OPTS`, so the limit goes there:
+
+```bash
+# Default heap limit; an -Xmx already in JAVA_OPTS comes later and wins.
+JAVA_OPTS="-Xmx${PENPOT_DEVENV_BACKEND_HEAP:-1g} $JAVA_OPTS"
+```
+
+**One precedence rule.** When `-Xmx` appears more than once, the JVM
+takes the last one. So the default goes first and whatever the caller
+passed goes after it: a limit set from outside always wins over the
+devenv's default. Every script that adds a limit follows this order, and
+the effective value is checked with `jcmd <pid> VM.flags`
+(`MaxHeapSize`), not read from the command line.
+
+`_env` is not the only assignment: the image's `entrypoint.sh` (line
+40) and `bashrc` (line 5) set `JAVA_OPTS` too, and the entrypoint's
+value is what every process of the container inherits. All three change
+to add to the value they find, so a limit set from outside also
+arrives. pdv gets past the assignments today with one cap for every JVM
+in `_JAVA_OPTIONS`, which the JVM reads by itself. That variable also
+overrides a limit given on a command line and prints a notice at every
+JVM start, so it stays a workaround.
+
+**What counts as a pass.** Before the trial (spike 0.2), the team agrees
+on how much slower a cold start may get with the limits, and on the
+memory a limit must save to be worth that. The trial measures peak
+memory, time until the editor opens a file, and a real export: the
+baseline in section 3.1 had no export running, so the exporter's
+Chromium pool is not in it. A limit becomes a default only if it meets
+the agreed numbers.
+
+pdv's cap is `-Xmx768m`, in daily use by its author and far below the
+sizes proposed here. Whether a cold compile of all three builds passes
+at that size is not known; spike 0.2 starts from it.
+
+| Setting | Today | To test |
+|---|---|---|
+| `-Xmx` | 7.76 GiB (default) | 1g |
+| `PENPOT_DATABASE_MAX_POOL_SIZE` | 20 | 5 |
+| `PENPOT_HTTP_SERVER_IO_THREADS`, `PENPOT_NETTY_IO_THREADS`, `PENPOT_DEFAULT_EXECUTOR_PARALLELISM` | by core count | 2–4 |
+| `-XX:TieredStopAtLevel=1` | off | faster start, smaller code cache, slower peak |
+
+Expectation: at rest the backend sits near 1 GiB, so the limit changes
+little there. Its effect is at start, where the backend takes 3.2 GiB
+for about 90 seconds, exactly when the frontend and exporter compiles
+are also at their peak. With a limit it should collect instead of grow;
+check that the start does not get slower. The thread and pool settings
+may trim the non-heap half. Backend workers are not a memory lever
+(appendix A).
+
+**shadow-cljs JVMs** (frontend and exporter). 6.3 GiB between them at
+rest, with about half of each heap unused.
+
+- Frontend limit: after the cold compile of all three builds it uses
+  1.3–2.4 GiB, so 2.5–3g with storybook and about 2g without. To confirm.
+- Exporter limit: it uses 1.4 GiB after its compile; 1.5–2g. And
+  `exporter.mode = "run"` removes this JVM entirely for anyone not editing
+  the exporter: 2.2 GiB.
+- Return memory after the compile peak: `-XX:G1PeriodicGCInterval` with
+  G1, or ZGC/Shenandoah, which release idle heap by default. Pick by test.
+- Set through `JAVA_OPTS` in the two watch scripts, not in the
+  `:shadow-cljs` alias: release builds use that alias and need more heap.
+- A heap limit is not the size of the process. The frontend JVM holds
+  4.1 GiB with 3.4–3.5 GiB of heap committed, so about 0.6 GiB sits
+  outside the heap (classes, compiled code, threads). With a limit of
+  2.5g the process can still reach about 3.1 GiB, and it settles lower
+  only if the idle heap is given back (spike 0.3). The expected sizes
+  in section 5.10 count both parts.
+
+**Test JVMs.** `-Xmx1536m` (the value one of the running test processes
+already used).
+
+**Sass pool.** `maxWorkers: Math.min(4, getCoreCount())`, matching
+`pLimit(4)`.
+
+**Container limit.** Optional `[container] memory`. A safety net: the
+workspace hits its own limit and the host stays usable.
+
+**Serena.** 2–2.5 GiB at rest, 1.5 GiB of it clojure-lsp, with no
+memory limit. With stray checkouts in the workspace it reached 8.5 GiB
+and never started (section 3.1).
+
+- **Restrict what it analyses.** Serena builds clojure-lsp's source paths
+  by scanning the project for build files, and that scan ignores
+  `.gitignore`. Give it the real list: either the `ignored_paths` setting
+  in `.serena/project.yml` (empty today) or a committed `.lsp/config.edn`
+  with explicit source paths. Which of the two the scan obeys is not
+  verified. This also covers `external/`, which the scan picked up too.
+- **Keep disposable checkouts out of the workspace** (section 5.7), so
+  the problem cannot come back through a new directory name.
+- **Limit it.** clojure-lsp is a GraalVM native binary, and those
+  normally accept a maximum heap option at start. Serena launches it, so
+  the option has to go through Serena's language-server settings or a
+  small wrapper script. Not verified.
+- **Start it after the cold compile**, not during it: its first failure
+  came while three compiles and the backend start were competing with it.
+- Off unless asked (as today, via `--agentic`), and separable from MCP,
+  so an agent that only needs the Penpot MCP does not pay for it.
+- A failed language server shows in `svc status` (section 5.5). Today
+  the workspace silently runs without it.
+
+**Infra.** rustfs holds 745 MB; `PENPOT_OBJECTS_STORAGE_BACKEND=fs` is an
+option for developers who do not work on storage.
+
+**What each choice saves**, from the measurements in section 3.1:
+
+| Choice | Saves at rest |
+|---|---|
+| Frontend in `static` mode | 4.9 GiB |
+| Exporter off | 3.2 GiB |
+| Exporter in `run` mode | 2.2 GiB |
+| Serena off | 2–2.5 GiB |
+| Storybook off | 0.9 GiB, plus a smaller frontend JVM (not measured) |
+
+A workspace with only the backend and MCP comes to roughly 1.5–2 GiB,
+against 11 GiB for everything.
+
+**Rollout risk.** Heap limits become defaults for the whole team. A value
+set too low is an `OutOfMemoryError` for everyone. Take the values from
+measured peaks (a cold compile with all three builds, a full test run),
+leave headroom, and make the error message name the config key to raise.
+
+### 5.10 Frontend compile and startup
+
+1. **Cache clear as a setting**, `clean_cache`:
+
+   | Value | Behaviour |
+   |---|---|
+   | `always` (default) | Clear on every start, as today. |
+   | `auto` | Clear only when the dependencies changed since the last start. |
+   | `never` | Keep the cache; clear with `--clean`. |
+
+   `auto` compares a stamp file with the current state: a hash of
+   `frontend/deps.edn`, `common/deps.edn`, `shadow-cljs.edn` and
+   `pnpm-lock.yaml`. Same dependencies: warm start. Different: cold
+   start, exactly as with `always`. The check runs at start only.
+
+   The branch is not in the stamp. shadow-cljs decides file by file
+   what to recompile, from the sources and not from git, so a pull, a
+   rebase and a branch switch are the same case to it: its cache can
+   be trusted for all three or for none. Spike 0.5 tests exactly that,
+   with switches between distant branches. If it finds stale output,
+   the answer is a wider stamp or `always`, not the branch name.
+
+   The key also covers render-wasm's `cargo clean` (stamp: `_build_env`,
+   `Cargo.lock`, Rust version, build mode) and the exporter's cache. Cargo
+   tracks source changes by itself; what it cannot see is a change in the
+   emscripten flags or the Skia binaries URL, which are environment
+   variables.
+
+   The default stays `always` by decision. If `auto` proves reliable, the
+   team can switch the default with one word.
+
+   pdv has run for months with the caches kept: its default is this
+   key's `never`, with `--clean` to clear, and its author proposes that
+   as Penpot's default. That use is the first evidence for spike 0.5,
+   which may reopen the decision. pdv builds the wasm only when the
+   output file is missing, so a branch switch that changes Rust leaves
+   an old renderer in place until `--clean`. Here cargo runs at every
+   start and sees the changed sources, so `auto` covers that case.
+2. **Take `:storybook` out of `watch:app:main`**; the storybook service
+   starts and stops it (section 5.4). Saves ~500 file compiles at start
+   and on every shared change when storybook is not running. Phase 2
+   ships the form pdv uses: the watcher starts with `main worker`, and
+   with `storybook` too when the service list names it. Starting and
+   stopping the build inside the running server comes with `svc` in
+   phase 3.
+3. **Keep the emscripten cache and the rustup state** in the shared cache
+   volume (section 5.11), so a new container does not rebuild them.
+4. **Heap limit and memory return** for the shadow-cljs JVM (section 5.9).
+5. **Static mode** for workspaces that do not edit the frontend
+   (section 5.4).
+6. **One asset watcher**: storybook reuses the app watcher's output when
+   both run.
+7. **Spike: `:worker` as a module of the `:main` build.** It would remove
+   ~990 duplicate compiles and one build's memory. It changes how the
+   worker loads (`:browser` vs `:esm`, external JS provider), so it is a
+   real frontend change with risk.
+8. **Spike: limit shadow-cljs compile threads** for cold builds, trading
+   a slower cold compile for a lower peak. The option that controls it in
+   3.5 is not verified.
+9. **Later option: one cache directory per branch.** `shadow-cljs.edn`
+   already reads the cache path from `CACHE`, so switching back to a
+   branch would be warm, for ~300 MB of disk per branch.
+
+Expected, to be confirmed by measuring: a frontend shadow-cljs JVM that
+settles near 2–3 GiB with storybook (today 4.1 GiB) and less without:
+the 1.3–2.4 GiB of heap it uses after the compile plus about 0.6 GiB
+outside the heap, and only if the idle heap is given back (section
+5.9); an exporter JVM near 1.5–2 GiB (today 2.2 GiB); and with
+`clean_cache = "auto"`, a frontend restart in well under a minute when
+no dependency changed (today ~3 min).
+
+### 5.11 Disk
+
+The clone is 3% of a workspace (section 3.3). The space is in build
+output and in caches that every workspace downloads again.
+
+1. **One shared cache volume** (`penpotdev_cache`) mounted in every
+   workspace: Maven (`~/.m2`, `~/.gitlibs`), cargo registry, Playwright
+   browsers, pnpm cache, node cache, emscripten cache, rustup state. About
+   5.5 GB less per extra workspace, and a new workspace starts warm. It is
+   a compose change. The first start after the change downloads once into
+   the new volume; the old copies stay in each home volume until cleaned.
+   They are about 6 GB per existing workspace and `clean` arrives only
+   in phase 4D, so the image release documents a one-off command that
+   removes them (item 1.9). The release builds keep their own home
+   volume and do not mount this one (section 7, "Image release").
+2. **render-wasm**
+   - Remove the leftover target directories: ~3 GB per existing
+     workspace.
+   - Copying a prebuilt renderer from ws0 into workspaces that do not
+     touch `render-wasm` is kept for later (`new-devenv-later.md`).
+   - A shared cargo target directory is possible, but builds would queue
+     behind one lock and branches would evict each other's output.
+3. **One shared pnpm store.** Today each workspace has its own
+   (`storeDir: .pnpm-store`, inside the repository so pnpm can hard-link
+   into `node_modules`). One store saves 1 GB per workspace. Hard-linking
+   `node_modules` across workspaces would save ~1.3 GB more, but hard
+   links do not cross mount points, so it depends on mounting the store
+   and the workspace under one mount. Needs a test.
+4. **Workspaces stay clones, and the main repository can see them.**
+   A new workspace is a full copy of `.git`, as today. That costs
+   0.55 GB per workspace and keeps each one apart: a process in a
+   workspace's container cannot reach the main repository's hooks,
+   configuration or other branches.
+   - **Commits come back with a fetch.** Today they are fetched by hand
+     from a path. `manage.sh` registers each workspace in the main
+     repository as a git remote named `wsN`, with a fetch rule that
+     maps the workspace's `wsN/<branch>` to `wsN/<branch>` here. Then
+     `git fetch ws1` brings the work of ws1, and `git fetch --all` the
+     work of every workspace. The remote is a host path, so the fetch
+     runs on the host.
+   - **`run-devenv --ws N --branch REF` chooses the branch.** Today a
+     new workspace always starts from ws0's current branch, which does
+     not fit reviewing someone else's work. With `--branch`, the copy
+     of `.git` is followed by a checkout of REF as `wsN/REF`, and ws0's
+     working files are not copied over it.
+   - **`--sync` is unchanged**: `.git`, then the working files with
+     their uncommitted changes.
+   - **A slot that links to a git worktree keeps working.** `manage.sh`
+     mounts whatever `wsN` resolves to, so a symbolic link from the
+     slot to a worktree made by hand gives a worktree workspace today,
+     and pdv's author works that way. Git on the host sees its commits
+     at once. Git inside the container is the unsolved half: the
+     worktree's `.git` file names a host path the container does not
+     have. The plan leaves such a slot as it is. A worktree gets no
+     copy of ignored files, so it starts without `config.js` and
+     without the skills link (problems 42 and 44); phase 0 removes
+     both needs. Nothing in the devenv runs git inside the container
+     to decide anything, so such a slot loses no feature: the
+     dependency check of section 5.6 hashes files.
+   - **Considered: worktrees for every new workspace.** Commits would
+     be in the main repository at once, and the copy of `.git` saved.
+     Against it: the main `.git` must be mounted in every container at
+     its host path, which gives an agent's workspace write access to
+     the main repository's hooks and configuration; the worktree must
+     be locked against a prune run from a container; and the CLI would
+     carry two layouts for good, since existing clones stay. A fetch
+     gives the same result for one command.
+5. **`./manage.sh du`** shows sizes per workspace and category,
+   including per-workspace databases and buckets;
+   **`./manage.sh clean <category>`** removes one (stale targets, old
+   caches in home volumes, logs). Databases have their own `db reset`.
+
+Expected size of an extra workspace: from ~23 GB to roughly 4–8 GB,
+depending on whether it builds `render-wasm`. An estimate from the table
+in section 3.3, not a measurement.
+
+### 5.12 Port binding
+
+`[container] bind = "127.0.0.1"` restricts every published port to
+loopback. The default stays all interfaces, as today (problem 31). On a
+remote host, loopback plus `ssh -L` means nothing is open but SSH.
+
+Remote control (`--remote NAME`, `tunnel`, `ps --all`) is a shorter way
+to type `ssh host './manage.sh …'` and `ssh -L`, which work without it.
+Its design is kept for later (`new-devenv-later.md`).
+
+### 5.13 Browser and visual tests
+
+**`browser` service.** Optional, stopped by default, inside the
+container.
+
+- The container already has Chrome for Testing 151 and a headless shell
+  (from `playwright install chromium`). No image change.
+- `svc ensure browser` starts it with `--remote-debugging-port`, its own
+  profile directory, and `--headless=new` (the full browser without a
+  window).
+- One debugging port per workspace (9222 for ws0, 19222 for ws1, …),
+  in place of today's fixed 9222 in the generated Playwright MCP
+  configuration.
+- A developer who prefers their own Chrome can start it by hand on that
+  port; Playwright MCP does not care which browser answers.
+- It is off by default, and the developer starts it: it costs memory,
+  and it gives full control of a browser.
+- The developer's Chrome on the host stays the default browser for an
+  agent on the host, as today. An agent inside the container cannot
+  reach the host's browser (problem 23); for it, this service is the
+  browser. Reaching the host's browser from the container is part of
+  the gateway proposal (`new-devenv-gateway.md`).
+
+Details to solve:
+
+1. Chrome's debugging port listens on loopback inside the container and
+   rejects requests whose `Host` header is not `localhost` or an IP.
+   Publishing it needs a few lines of nginx that forward to it and set the
+   header.
+2. Inside the container the app is on port 3449, but for ws1+ the public
+   URI says 13449. Caddy should also listen on the public port inside the
+   container, so the browser can open the public URI.
+3. The certificate is self-signed: start this browser with certificate
+   errors ignored, or point it at the HTTP port.
+
+**Seeing a headless browser**
+
+| Need | How |
+|---|---|
+| Watch or drive it live | In your own Chrome, open `chrome://inspect` and add `localhost:<debug port>` (through `ssh -L` for a remote machine). "Inspect" opens DevTools with a live view that accepts clicks and typing. |
+| One picture now | `svc browser screenshot` saves a PNG under `.devenv/screenshots/` and prints its path. It runs a short Node script with the Playwright already installed. An agent can open the PNG. |
+| A test failed | Playwright's report, below. |
+
+**Visual tests.** Playwright tests do not use the shared browser. Each
+run starts its own headless Chromium with a fixed viewport, because pixel
+comparisons need that isolation. The `browser` service is for agents and
+live inspection.
+
+What exists already:
+
+- `frontend/playwright.config.js` keeps a trace and a video for every
+  failed test of the `default` project, in `frontend/test-results/`.
+- The e2e suite runs against its own mock server (`e2e-server.js`), not
+  the backend: it needs a compiled frontend only, which is the `static`
+  mode.
+- The reporter is switchable (`PLAYWRIGHT_REPORTER`); the HTML reporter
+  writes `frontend/playwright-report/`, already gitignored.
+
+Flow:
+
+```
+./manage.sh test e2e --project default --grep "text editor"
+```
+
+- runs the suite in the workspace with the HTML reporter,
+- prints each failed test with the paths of its expected, actual and diff
+  images (also as JSON),
+- serves the report from the workspace's nginx at `/playwright-report/`:
+  `https://localhost:13449/playwright-report/` for ws1.
+
+The report shows expected, actual and diff with a slider, the video, and
+the trace viewer, which replays the test step by step with a DOM snapshot
+and a screenshot per action. The run uses the devenv image, so the
+same Chromium build and fonts on every machine.
+
+Costs and risks:
+
+- Memory: a headless Chromium with the Penpot workspace open is likely
+  0.5–1.5 GiB (not measured), counted against the container.
+- Rendering: the renderer needs WebGL2, and a headless browser in a
+  container draws in software. The `render-wasm` Playwright project
+  already runs headless with `--enable-gpu`, so it works in some form; the
+  flags for the long-running browser need a test. A browser on the host
+  draws with the host's GPU.
+- The debugging port gives full control of the browser. It is published
+  on loopback only, whatever `bind` says, and reached from another
+  machine with `ssh -L`.
+
+### 5.14 Databases: shared or own
+
+**Today.** Every workspace uses the same main database (`penpot`) and the
+same object bucket (`penpot`). Per workspace there is only a Valkey
+database number, a test database and a tenant name. On this machine the
+shared data is small: 308 MB of database (18 profiles, 486 files) and
+231 MB of objects (6644).
+
+**What sharing gives.** The same users, teams, files and access tokens in
+every workspace, nothing to set up, and the same file can be opened from
+two branches to compare.
+
+**What sharing costs**
+
+1. **Schema migrations.** A branch that adds a migration applies it to
+   the shared database when its backend starts. Every other workspace then
+   runs older code against the newer schema, and switching back does not
+   undo it.
+2. **File data versions.** Code refuses to open a file whose data version
+   is newer than its own (`check-version!` in
+   `backend/src/app/rpc/commands/files.clj` raises
+   `file-version-not-supported`). So a file saved from a branch that bumps
+   the version can become unreadable from every other workspace.
+3. **Destructive work.** An agent that seeds, bulk-edits or deletes data
+   to test something does it to everyone's data.
+4. **Clean-ups with branch code.** The nightly tasks run against the
+   shared data with the code of whichever workspace fires them
+   (appendix A).
+5. **No clean slate.** Reproducing a bug from an empty state, or loading
+   a dump, means touching the data everyone uses.
+
+**A `database` setting per workspace**
+
+| Value | Meaning | Phase |
+|---|---|---|
+| `shared` (default) | As today. | — |
+| `own` | An empty database and bucket for this workspace. The backend creates the schema at first start; a development user and an access token are seeded. | 4C |
+| `clone` | A copy of the shared database and bucket, taken when the workspace's database is created. | after 4C, once its checks are designed |
+
+```toml
+[ws.1]
+database = "own"
+```
+
+```
+./manage.sh run-devenv --ws 2 --db own
+./manage.sh db status              # which database each workspace uses, with sizes
+./manage.sh db reset --ws 2        # empty this workspace's own database
+```
+
+**How it works**
+
+- **Same servers, different names.** The workspace gets
+  `postgresql://postgres/penpot_wsN` and the bucket `penpot-wsN` on the
+  shared Postgres and object store. Both already reach the container as
+  variables, so only their values change. No second Postgres: it would
+  cost memory and add nothing.
+- **Creating them is existing code.** The database is created the way
+  `ensure-instance-test-database` creates test databases today, and the
+  backend applies its migrations to an empty database. `setup_s3_bucket`
+  in `_env` already creates a missing bucket at backend start.
+- **Database and bucket go together.** Storage rows in a database point
+  at objects in a bucket. A database of its own with the shared bucket
+  would let a delete in one break the other, so each has its own.
+- **Seeding `own`.** A development user and an access token, so a
+  person can log in and an agent can call the API. Today's tools do half
+  of it: `backend/scripts/manage.py create-profile` creates a user, but
+  `manage.py` has no command for access tokens, it reaches the backend
+  through the PREPL server, which runs only with `enable-prepl-server`,
+  and it needs `python3-tabulate`, which the image has and a host may
+  not. So the seeding runs inside the container after the backend is
+  ready, and adds what is missing: a token command in `manage.py`, or a
+  small helper evaluated over the backend's nREPL. Which of the two is
+  decided in phase 4C.
+- **Tools follow the workspace.** `scripts/psql` today takes `--ws` only
+  with `--test`, for the test database, and always opens the main
+  database `penpot` otherwise. It changes to read the workspace's
+  database name, so `scripts/psql --ws 2` opens `penpot_ws2` when ws2 has
+  its own. `jobs`, if it is kept, does the same.
+- **Nothing is dropped automatically.** `stop-devenv` keeps the database
+  and the bucket; `db reset` and removing a workspace's data are explicit
+  commands. `du` lists them.
+- **Sessions.** Two workspaces with different databases have different
+  users, but the browser holds one `localhost` session cookie for both
+  (problem 48). Phase 4C needs the session isolation that phase 3
+  decides (section 5.15).
+
+**`clone`: a copy of the shared data, later.** It is the more useful
+setting for a branch that changes the schema or the file format, and
+the harder one to make safe, so it waits until `own` has shipped and
+spike 0.23 has answered.
+
+- **Clone method.** `pg_dump` piped into the new database works while
+  other backends are connected, and takes seconds at this size. (A
+  template copy is faster but needs the source to have no connections.)
+  Objects are copied bucket to bucket with the `aws` client already in the
+  container.
+- **Order: database first, then objects.** The dump is one snapshot;
+  the bucket copy that follows is not. An object added to the source in
+  between becomes an extra file in the copy, which nothing points at.
+  Copying the bucket first would turn that into rows that point at
+  nothing.
+- **A finished copy is not a proven copy.** An object the snapshot
+  still references can be deleted from the source and collected before
+  the bucket copy reaches it, and a copy that passes can still fail to
+  migrate on the target branch. So a clone is validated before it is
+  used:
+  1. every object referenced by the copied database's storage rows
+     exists in the copied bucket;
+  2. the target branch's backend starts on the new pair and applies its
+     migrations;
+  3. a file with media opens and its images load.
+
+  A clone that fails any step is removed and the command says which
+  step failed.
+- **Refreshing an existing copy.** `db clone` on a workspace that
+  already has one builds the new pair beside the old one, named with a
+  suffix, and validates it with the steps above. Only then does the
+  workspace's record move to the new pair; the old pair is removed after
+  the backend has run on the new one. A refresh that fails or is killed
+  leaves the old pair in use; `db status` lists what it left and the
+  next `db clone` removes it.
+
+**What it changes elsewhere**
+
+- Tasks and cron of an `own` or `clone` workspace are fully separate, so
+  the caveats in appendix A do not apply to it.
+- The migration warning of `svc status` (section 5.6) points at
+  `--db own` when the workspace uses the shared database.
+- Connections are not a limit: the server allows 160, a backend pool is
+  at most 20.
+
+**Recommendation.** Keep `shared` as the default, by principle 1. Use
+`own` for agent workspaces that change data, for any branch that changes
+the schema or the file data version, and for clean-state reproduction;
+`clone` when it arrives, for the same branches when they need realistic
+data. One case is out of scope: a branch that changes the Postgres
+version needs its own infra.
+
+### 5.15 A deployed backend in place of the local one
+
+A frontend workspace does not always need its own backend. It can use one
+that is already deployed, such as `https://hourly.penpot.dev`.
+
+**Where the address is set.** On the command line from phase 3:
+
+```
+./manage.sh run-devenv --services frontend,backend:remote \
+  --backend-uri https://hourly.penpot.dev
+```
+
+and from phase 4B in the developer's own file:
+
+```toml
+# devenv.local.toml
+[backend]
+mode = "remote"
+remote_uri = "https://hourly.penpot.dev"
+```
+
+- Nothing committed carries an address. The repository is public, and
+  a deployed environment is not something every contributor has an
+  account on.
+- `[ws.N]` can override it (`backend.remote_uri = …`), so two workspaces
+  can use two environments.
+- With `backend:remote` and no address, the start stops with a message
+  that names the flag and the key.
+- `svc status` shows the address in use next to the backend.
+
+**Who uses it.** Any workspace that needs neither an up-to-date backend
+nor a database of its own: mostly frontend and design-system work. No
+shipped profile uses it, because each developer has to set the address;
+a developer can add it to their own profile. Backend work, and agents
+that change data, keep a local backend.
+
+**How.** The frontend needs no change: it sends every request to its own
+origin (`public-uri` in `frontend/src/app/config.cljs`), and the nginx in
+the workspace decides where that goes. Today nginx has the local backend
+address written in seven places, and the exporter's in one. With
+`backend.mode = "remote"` those locations (`/api`, `/assets`,
+`/ws/notifications`, `/link-preview`, `/webhooks`, `/management`,
+`/dbg`, and `/api/export` for the exporter) forward to the remote host,
+with the `Host` header and the TLS server name set to it.
+
+**The nginx file is in the image today.** The Dockerfile copies
+`docker/devenv/files/nginx.conf` to `/etc/nginx/nginx.conf` (line 534)
+and the `Caddyfile` to `/home/Caddyfile` (line 543), and `init.sh`
+starts both as root before tmux runs. So:
+
+- The template is read from the branch, at
+  `docker/devenv/files/nginx.conf`, so a branch can change the routes
+  without a new image. The image keeps its copy for a branch that has
+  no template.
+- `init.sh` fills the template from the workspace's `PENPOT_DEVENV_*`
+  settings (from `config.env` once it exists) before it starts nginx,
+  and writes the result to `/etc/nginx/nginx.conf`. A mode change while
+  the container runs fills it again and reloads with
+  `sudo nginx -s reload`, which the image's sudo rule allows.
+- The routes that only make sense locally stay local in both modes:
+  `/internal/assets` (files served from the local object store), the
+  MCP, mailpit and admin routes. The local `/assets` route recovers
+  from a redirect to object storage through the `@handle_redirect`
+  location; in remote mode the deployed backend's redirects go to its
+  own storage, and spike 0.15 checks that `@handle_redirect` follows
+  them (an image upload and its display).
+- `init.sh` and the image's copy change in the next image release
+  (section 7); the template change goes with them.
+
+Switching between the deployed and the local backend in a running
+workspace is kept for later (`new-devenv-later.md`). Without it, the
+switch is a restart with another service list.
+
+**Why it should work.** Read in the code and in the remote's public
+configuration; not tried.
+
+- The backend does not reject a frontend of another version. The
+  `x-frontend-version` header is only logged.
+- `hourly` has the fetch-metadata check on. It accepts requests the
+  browser marks `same-origin`, which is what it marks them through a local
+  proxy.
+- The session cookie has no domain attribute, so it attaches to
+  `localhost`.
+
+**Sessions: one cookie for every workspace.** That last point is also a
+problem (problem 48). Every workspace, local or remote, is
+`https://localhost` on its own port, and a cookie is scoped by host and
+path, not by port. The backend's cookie is `auth-token` on `/`. So in
+one browser profile:
+
+- logging in to a workspace in remote mode replaces the session of a
+  local workspace, and the reverse; logging out of one logs out the
+  other;
+- the local workspace's session cookie is sent through the proxy to the
+  deployed backend, and the deployed one's to the local backend.
+
+Two ways out, decided in phase 3:
+
+| Option | For | Against |
+|---|---|---|
+| A host name per workspace: `wsN.localhost`, which browsers resolve to loopback | one browser profile works for every workspace; cookies never cross | the public URI, Caddy's site name and the certificate become per workspace; every documented URL changes |
+| A browser profile per workspace in these modes | no change to the devenv | easy to forget; the documentation and `svc status` have to say it |
+
+Whichever is chosen is tested the same way: a local and a remote
+workspace logged in at once, both reloaded, one logged out while the
+other stays logged in, and a look at which cookies reach each upstream.
+Phase 4C, where two local workspaces have different users, needs the
+same answer.
+
+**What it gives**
+
+- No backend JVM in that workspace: 1–1.3 GiB at rest and the 3.2 GiB
+  start peak. With no local backend anywhere, the shared infra (0.9 GiB)
+  need not start either.
+- Realistic data and the remote's feature set, with nothing to seed.
+
+**Limits**
+
+1. **Frontend-only changes.** The branch must be compatible with what the
+   remote runs: same API, same file data version. Nothing checks this, and
+   a branch that changes both sides needs a local backend.
+2. **Login.** Password or demo user. The OAuth providers redirect to the
+   remote domain, so their cookie lands there and not on `localhost`.
+3. **Flags.** The local `config.js` decides the frontend flags, and the
+   remote's differ from the devenv defaults. Its `config.js` is public, so
+   the CLI can copy the flags into the workspace when the mode is set.
+4. **Shared data.** A deployed environment is used by other people. An
+   experimental frontend writes to it. The remote validates file changes,
+   which protects structure but not content. Work in a team of your own
+   there, and decide deliberately before pointing an agent at it.
+5. **Exports** are rendered by the remote exporter with the remote's
+   frontend, so they do not show local changes.
+6. **Backend tools do not apply**: `test backend`, `jobs`, `db`, backend
+   logs, the backend REPL.
+7. The MCP server and plugins against a remote backend were not looked
+   at.
+
+### 5.16 Existing tooling to merge: pdv
+
+A colleague has published the wrapper they use every day:
+[pdv](https://github.com/alvorithm/pdv), about 1,400 lines of bash and a
+480-line test harness, under the MPL 2.0 like Penpot. This section is
+based on its code, read in full on 2026-11-12, and on pull request
+#12808. It was not run here.
+
+**What it is.** A command, `pdv`, on top of a checkout's `manage.sh`. It
+loads `manage.sh` and calls its functions, so ports, names, volumes and
+the network stay the repository's, and a command it does not know goes
+to `manage.sh` unchanged. It owns the start of an instance and its tmux
+windows:
+
+| Command | What it does |
+|---|---|
+| `run [--services LIST] [--clean] [--recreate] [--java-opts OPTS]` | brings a workspace up with the windows asked for |
+| `start`, `stop`, with `--services LIST` or `--watchers` | starts or stops windows of a running instance; `stop` alone stops the instance |
+| `status` | every instance with its state, ports, directory, branch and windows; a broken one with its last log lines |
+| `plan` | prints the windows and commands a selection would create |
+| `acl` | grants the container user write access to the mounted tree (rootless Docker) |
+| `tune` | repairs after a start, safe to repeat: `config.js`, the clojure-lsp setting, the skills link, the cargo home, the image check |
+
+**It is the first part of this plan, built outside the repository.** Its
+author states the same goal: everything pdv does works around something
+in Penpot, and its `CONTRIBUTING.md` gives, for each workaround, the
+change to Penpot that makes it unnecessary. Mapping:
+
+| pdv | In this plan | What the plan does with it |
+|---|---|---|
+| `--services LIST`, and its own window plan in place of `start-tmux.sh` | service list at start (item 1.8) | The same change to Penpot on both sides: the start script reads a list (the branch's `start-workspace.sh`, section 5.4). `--services` is the one way to choose services in the first release (phase 2); `--with` and `--without` come with profiles (phase 4B). |
+| the storybook build compiled only when storybook is selected | `:storybook` out of the app watcher (item 1.4) | Shipped in this form in phase 2. Starting and stopping the build in the running server comes in phase 3. |
+| one heap cap for every JVM, in `_JAVA_OPTIONS` | heap limits (item 1.2) | The plan keeps one limit per service, with the caller's limit winning. It takes the finding that the image's `bashrc` resets `JAVA_OPTS` too, and adds `entrypoint.sh`, which does the same (section 5.9). |
+| caches kept at start, `--clean` to clear | `clean_cache` (item 1.7) | pdv is the `never` value, with months of use. The `auto` stamp stays (section 5.10). |
+| `acl` | rootless Docker (item 1.17) | Adopted as written; details below. |
+| `status`, and a start that waits and reports | `ps` and `svc status` (phase 3) | Not written in bash first: it becomes `ps`, computed on demand (section 5.5), with the state and last log lines of a workspace that is down. |
+| `start` and `stop` of windows in a running instance | `svc start`, `svc stop` (phase 3) | A working first version. Section 5.4 builds on its checks of a tmux pane. |
+| `test/parity.sh` | tests of the port (section 5.2), the "nothing changes" rule (section 7) | Adopted as the regression check of every phase, from phase 1; see below. |
+| a wsN slot that links to a git worktree | workspaces and git (section 5.11) | Keeps working as today, from the host. The plan keeps clones for its own workspaces and adds a git remote for each. |
+| the recreate on a removed network, `safe.directory`, the cargo home, the image check, `config.js`, the clojure-lsp setting, the skills link, the tmux setting | — | New to this plan: problems 37 to 45, items 1.16 and 1.18 to 1.24, in phase 0 and the image release. |
+
+**What pdv does not have.** An earlier description of the colleague's
+tooling listed `jobs` (recent backend tasks of a workspace's tenant),
+`report` (a bug-report checklist with container and tenant filled in),
+`slim` and `fatten`. pdv has none of them. `slim` and `fatten` are now
+pdv's `stop --watchers` and `start --watchers`; here they are `svc stop`
+and `svc start` with the watchers named.
+Whether `jobs` and `report` still exist is an open question (section
+8). The warm test JVM is not in pdv either: it is pull request #12808.
+
+**The harness.** `test/parity.sh` is what lets pdv change safely, and it
+does not depend on the language of what it tests.
+
+- *Offline*, it compares the windows pdv would create with the ones
+  `start-tmux.sh` creates, and checks the rules for the service
+  selection, the caches and the heap. No container is touched.
+- *Live*, it brings one workspace up twice, with pdv and with
+  `./manage.sh run-devenv`, and compares container state, published
+  ports, mounts and tmux windows. With `--fast` it also checks that a
+  recreate keeps every volume, that the repairs work, that a JVM
+  carries the heap cap and that `status` reports a stopped instance. It
+  removes the container of the workspace it tests, so it needs a
+  workspace nobody is using.
+- It runs on rootless and on rootful Docker. Its author runs rootless
+  and has no rootful daemon; this plan was measured on a rootful one.
+  The two machines together cover both modes (spike 0.13).
+
+In this plan the harness moves into the repository in phase 1, before
+the first change to the start path (item 1.14), and becomes the check behind "nothing changes
+for someone who configures nothing" (section 7). One thing changes
+first. The reference it compares with is the `manage.sh` of the same
+checkout, and the offline mode reads `start-tmux.sh` line by line. Both
+stop working once phase 2 changes those files. So the reference becomes
+a recording: the windows, ports, mounts and state of a workspace started
+from the commit before phase 2, kept with the tests. The harness is
+adapted from a pinned pdv revision, named in the pull request, so a
+later change to pdv cannot change what the recording means. Its paths are relative to
+the workspace and the home directory, because the mount sources differ
+from one machine to another.
+
+The recording changes only on purpose. Some pull requests mean to
+change what a default start gives: a new mount (the shared cache
+volume), another window, a different command. Such a pull request
+updates the recording itself, and the diff of the recording is reviewed
+like code: each changed line must be something the phase says it
+changes. Any other pull request
+leaves the recording alone, and the harness fails if the result moved.
+
+**How it moves in.** One pull request per workaround. They do not depend
+on each other, so the order is free. Meanwhile pdv stays outside the
+repository and keeps working. Its maintainer retires each workaround
+once Penpot has shipped the replacement and they have verified it,
+not when a pull request merges, and pdv passes the flag through from
+then on. Several of pdv's controls (starting and stopping windows of a
+running instance, `status`) are replaced only by `svc` and `ps` in
+phase 3, so pdv stays useful at least until then; whether it ends as a
+thin alias or goes is its maintainer's call. Both are MPL 2.0, so code
+can be copied.
+
+Not carried over, because the move makes them unnecessary: loading
+`manage.sh` from outside by sourcing it; the start script pdv generates
+and copies into the container; `_JAVA_OPTIONS`; the copy of `config.js`
+kept in the home volume.
+
+**What else the plan takes**
+
+1. **Warm test JVM** (PR #12808, open). A second JVM in the container
+   with an nREPL server on port 6067, started by the first test call;
+   `backend/scripts/test-repl test <ns>` reloads changed code and runs the
+   tests in it. One lock per workspace, as in this plan. The PR explains
+   why tests cannot run in the live backend (the test helpers redefine
+   global state). In this plan:
+   - It becomes a service, `testjvm`, on demand, with the `[tests]` heap
+     limit. That answers the PR's question "tmux window or on demand?".
+   - `test backend` uses it; the full suite still starts its own JVM.
+   - The PR notes it needs a manual stop after a `deps.edn` change.
+     `backend/deps.edn` is in its stamp (section 5.6), so `svc status`
+     says when it needs a restart.
+   - It has no idle exit; it runs until `svc stop testjvm`.
+2. **Thin MCP tools.** The PR adds `clj_test` and `clj_eval` to the Penpot
+   MCP server in developer mode; they only call the scripts. Its argument:
+   agents follow a tool in their list more reliably than a command in a
+   memory. The root-user problem (problem 24) is evidence for that: the
+   memories did not stop agents from calling `docker exec`. This plan
+   covers `svc` and `test` with a skill and the CLI for now; offering
+   them as tools is part of the gateway proposal
+   (`new-devenv-gateway.md`).
+3. **Rootless Docker.** With rootless Docker the container's root is the
+   host user, and every other container user, including `penpot`, maps to
+   a sub-uid that has no rights on the mounted repository. Watchers then
+   fail with `EACCES`. pdv's `acl` is the working answer, and item 1.17
+   moves it into `run-devenv`:
+   - The container user's uid on the host is measured, not computed: a
+     one-shot container creates a file and the host reads its owner. When
+     it is the host user's own uid (rootful Docker), nothing is granted.
+   - The grant covers every entry the host user owns: read and write for
+     the container user, the same as the default on directories, and a
+     default for the host user too, so that the host can still write
+     what the container creates. Symbolic links are not followed. The
+     host needs `setfacl`.
+   - It runs before the container starts, because the watchers install
+     their dependencies within seconds. For a copied wsN it runs after
+     the copy: `rsync` sets the ACL mask from its own modes, so a grant
+     made on the parent beforehand ends up read-only.
+   - A git worktree does not inherit the main checkout's ACL. Each tree
+     is granted on its own.
+   - A directory the host made can carry a mask that takes the write bit
+     from the container user. pdv then writes as root and gives the file
+     to the directory's owner. The files of this plan that cross the
+     boundary meet the same case: `config.env` from the host; the logs,
+     stamps and lock files from the container. Each must be readable and
+     replaceable from the other side: written to a temporary name,
+     renamed, mode `0664` (section 5.2).
+   - Files written in the container by `penpot` belong to a sub-uid on the
+     host, so the host user may be unable to delete them. Clean-up
+     commands (`clean`, cache clears) must run inside the container,
+     never as host-side `rm`.
+   - Any check of build files (`svc fix-permissions`, the cache clear's
+     message) must test "writable by `penpot`", not "owned by root": in
+     rootless mode every host-created file looks root-owned from
+     inside.
+   - `[container] memory` depends on cgroup delegation, which rootless
+     setups may lack. Warn, do not fail.
+   - Test every phase on both rootful and rootless Docker.
+4. **A second measurement.** 15.6 GiB with every watcher on and 4.7 GiB
+   without the frontend watchers, on their machine. In line with section
+   3.1: 11 GiB here before the language servers, about 13.5 GiB with
+   them.
+5. **An idea for later.** The colleague proposes filling a workspace's
+   data from a git repository of `.penpot` files, through the backend's
+   nREPL. It is a candidate for seeding an `own` database (section 5.14,
+   phase 4C).
+
+**The language.** pdv is bash. Its author proposes Babashka for the
+port and accepts Python as the second choice. With the gateway out of
+the roadmap, the reason that kept the choice at Python is gone, and the
+question is open again (section 5.2), to be decided at the start of
+phase 3. Either way the port, if it happens, goes one command at a time
+with the harness as judge, as the author proposes, and nothing before
+phase 3 needs it.
+
+### 5.17 Commands and flags
+
+Every command and flag: the ones `manage.sh` has today and the ones this
+plan adds. "Today" means it exists and keeps its meaning. The "Since"
+column names the phase of section 7; the roadmap there is the one source
+for delivery order, and this table follows it.
+
+**Common to several commands**
+
+| Flag | Meaning | Since |
+|---|---|---|
+| `--ws N` | the workspace to act on, 0 to 5; default 0 | today |
+| | default taken from the current directory | phase 4B |
+| `--json` | machine-readable output, on `svc status`, `ps`, `test`, `config`, `db status`, `du` | phase 3, and with each command after |
+
+**The devenv image**
+
+| Command | Flags | Since |
+|---|---|---|
+| `pull-devenv` | — | today |
+| `build-devenv` | `--tag TAG`, `--push`, `--local` (accepted, does nothing) | today |
+
+**`run-devenv`: bring one workspace up**
+
+| Flag | Meaning | Since |
+|---|---|---|
+| `--ws N` | target workspace | today |
+| `--sync` | copy the live repository into wsN before starting; not allowed on ws0 | today |
+| `--attach` | attach to the tmux session after starting | today |
+| `--agentic` | adds `mcp` and `serena` to the service list | today |
+| `--serena-context CTX` | context passed to Serena; default `desktop-app` | today |
+| `--opencode-config-dir DIR` | mount DIR as the container's opencode configuration | today |
+| `--git-user-name NAME`, `--git-user-email EMAIL` | git identity inside the container; default from the host | today |
+| `-e KEY=VAL` | environment variable for the attached tmux session | today |
+| `-h`, `--help` | usage | today |
+| `--recreate` | remove the container before starting; its volumes are kept | phase 0 |
+| `--services LIST` | start exactly these services | phase 2 |
+| `--clean`, `--no-clean` | override `clean_cache` for this start | phase 2 |
+| | a service may carry its mode: `frontend:static`, `exporter:run`, `backend:remote` | phase 3 |
+| `--backend-uri URL` | use a deployed backend for this start | phase 3 |
+| `--ws new` | take a slot that was never used, after the developer confirms | phase 4A |
+| `--yes` | answer the confirmation for a script | phase 4A |
+| `--profile NAME` | start with a named profile | phase 4B |
+| `--with LIST`, `--without LIST` | add or drop services from the profile's list for this start | phase 4B |
+| `--db shared` or `own` | the workspace's database | phase 4C |
+| `--branch REF` | put the workspace on that branch | phase 4D |
+
+**Workspace lifecycle**
+
+| Command | Flags | Since |
+|---|---|---|
+| `run-devenv-agentic` | as `run-devenv`; the same as `run-devenv --agentic` | today |
+| `create-devenv` | — | today |
+| `attach-devenv` | `--ws N` | today |
+| `stop-devenv` | `--ws N` or `--all`; stops the shared infra when no running workspace needs it | today; the infra rule in phase 3 |
+| `drop-devenv` | `--ws N` or `--all`; also removes the image on a full teardown | today |
+| `log-devenv` | `--ws N` | today |
+| `start-coding-agent <claude, opencode, vscode or codex>` | `--ws N`, then anything else goes to the client | today |
+| | starts the workspace when it is down, after the developer confirms; `--ws new` | phase 4A |
+| `exec` | `--ws N`, then `-- <command>`; runs it in the container as `penpot` | phase 0 |
+| `config` | `--ws N`, `--json`; prints the resolved configuration and where each value came from | phase 4B |
+
+**Services of one workspace**
+
+| Command | Flags | Since |
+|---|---|---|
+| `svc status` | `--json` | phase 3 |
+| `svc start <name>…` | — | phase 3 |
+| `svc ensure <name>…` | — ; exit statuses in section 5.4 | phase 3 |
+| `svc stop <name>…` | — | phase 3 |
+| `svc restart <name>` | `--clean` | phase 3 |
+| `svc logs <name>` | `--since DURATION`, `--follow` | phase 3 |
+| `svc fix-permissions` | — | phase 3 |
+| `svc browser screenshot` | — | phase 4E |
+
+All of them take `--ws N` on the host and none inside the container.
+
+**Every workspace at a glance**
+
+| Command | Flags | Since |
+|---|---|---|
+| `ps` | `--json`; replaces pdv's `status` | phase 3 |
+| `du` | `--json` | phase 4D |
+| `clean <category>` | — | phase 4D |
+
+**Tests**
+
+| Command | Flags | Since |
+|---|---|---|
+| `test <frontend, common, exporter or backend>` | `--focus NS`, `--ws N`, `--json` | phase 4A |
+| `test e2e` | `--project NAME`, `--grep TEXT` | phase 4E |
+
+**Data**
+
+| Command | Flags | Since |
+|---|---|---|
+| `db status` | `--json` | phase 4C |
+| `db reset` | `--ws N` | phase 4C |
+| `db clone` | `--ws N` | after 4C, when its checks are designed (section 5.14) |
+| `jobs` | `--ws N`; recent backend tasks of the workspace's tenant | open (section 8) |
+| `report` | `--ws N`; bug-report checklist with container and tenant filled in | open (section 8) |
+
+**Release builds** — untouched by this plan.
+
+| Command | Flags | Since |
+|---|---|---|
+| `version` | — | today |
+| `build-bundle` | — | today |
+| `build-frontend-bundle`, `build-backend-bundle`, `build-exporter-bundle`, `build-mcp-bundle`, `build-media-processor-bundle`, `build-storybook-bundle`, `build-docs-bundle` | — | today |
+| `build-docker-images` | `--tag TAG` | today |
+| `build-frontend-docker-image`, `build-backend-docker-image`, `build-exporter-docker-image`, `build-mcp-docker-image`, `build-media-processor-docker-image`, `build-storybook-docker-image` | `--tag TAG` | today |
+| `build-imagemagick-docker-image` | `--tag TAG`, `--push`, `--local` (accepted, does nothing) | today |
+
+**Environment variables**
+
+| Variable | Meaning | Since |
+|---|---|---|
+| `DEVENV_TAG` | tag of the devenv image; default `latest` | today |
+| `PENPOT_WORKSPACES_DIR` | where wsN directories live; default `~/.penpot/penpot_workspaces` | today |
+| `PENPOT_FLAGS` | extra Penpot flags for the session | today |
+| | also written into `config.js` when the file is missing | phase 0 |
+| | set from the `flags` key, for backend and frontend | phase 4B |
+| `JAVA_OPTS` | passed to release builds; inside the devenv `entrypoint.sh`, `bashrc` and `_env` replace it | today |
+| | inside the devenv, all three add to it, and a limit given in it wins over the default | phase 2 |
+| `BUILD_STORYBOOK`, `BUILD_WASM`, `SHADOWCLJS_EXTRA_PARAMS` | passed to release builds | today |
+| `PENPOT_PLUGIN_DEV` | passed to the tmux start script and read by nothing; removed | today → phase 3 |
+| `PENPOT_DEVENV_*` | the settings of section 5.3 as variables, with defaults in the scripts; the config file writes them from phase 4B | phase 2 |
+
+## 6. User journeys
+
+How the design is used, by kind of work. Each journey says what the
+developer does, what it costs, and from which phase of section 7 it is
+possible. Remote machines and scratch checkouts have journeys of their
+own in `new-devenv-later.md`.
+
+Memory figures are sums of today's measured sizes (section 3.1), so they
+are upper bounds: the heap limits of phase 2 should lower them. Against
+all of them stands today's single option: 11 GiB at rest for every
+workspace.
+
+**Profiles shipped in `devenv.toml`** (phase 4B). Before they ship, the
+same sets are written as a service list: `--services
+frontend:static,backend` is the `backend` profile.
+
+| Profile | Services | Settings |
+|---|---|---|
+| `full` (default) | frontend, storybook, exporter, backend | as today |
+| `frontend` | frontend, backend | — |
+| `backend` | frontend, backend | `frontend.mode = "static"` |
+| `agent` | frontend, backend, mcp | the shared database; a developer can add `database = "own"` |
+
+Everything else is a service list, a mode or a flag: storybook with
+`--services frontend,storybook`, a deployed backend with `backend:remote`
+and `--backend-uri`, the renderer with `wasm` in the list.
+
+### 6.1 A new contributor, first day
+
+Nothing to learn, nothing to configure and nothing new to install.
+
+1. `./manage.sh run-devenv --attach`, as the documentation says today.
+   The same services start in the same tmux session.
+2. What is different: the machine has more memory left, a status window
+   lists every service with its state, and logs are also in
+   `.devenv/logs/`. The cold compile at start is still there; the
+   warm-cache setting removes it.
+3. When the machine struggles, the first step is one flag:
+   `run-devenv --services frontend,backend`.
+
+Cost: 11 GiB today, lower with the heap limits. From: phase 2 (limits,
+`--services`), phase 3 (status window).
+
+### 6.2 A frontend developer on one branch
+
+Edits ClojureScript and SCSS all day. Most of the work touches only the
+frontend, so the backend can be one that is already deployed. Wants
+storybook now and then, and a local backend for the changes that need it.
+
+```
+./manage.sh run-devenv --services frontend,backend:remote \
+  --backend-uri https://hourly.penpot.dev --attach
+```
+
+or, from phase 4B, the same in `devenv.local.toml`:
+
+```toml
+[defaults]
+services = ["frontend", "backend"]
+
+[backend]
+mode = "remote"
+remote_uri = "https://hourly.penpot.dev"
+
+[frontend]
+clean_cache = "auto"
+```
+
+1. Only the frontend starts. No backend, no database and no shared infra
+   on this machine.
+2. Open `https://localhost:3449` and log in with a password account of
+   the deployed environment. Requests go to its backend; the page and its
+   code are local. Its session cookie is the same `localhost` cookie a
+   local workspace uses, so a second workspace in the same browser
+   profile logs this one out (section 5.15).
+3. The second start of the day is warm when the warm-cache setting is
+   on: the dependencies have not changed, so the caches are kept.
+4. `svc status` shows the frontend compiling, then done. A build failure
+   shows there with the file and line, without opening tmux.
+5. Storybook, when needed: the tmux service menu, or
+   `svc ensure storybook`, which prints the URL. `svc stop storybook`
+   afterwards.
+6. When a change needs the backend too — a new RPC call, a migration, a
+   branch far from what the deployed environment runs — restart with
+   `--services frontend,backend`. The two hold different data: the
+   local one has the devenv's own users and files.
+7. To check an export of local changes, the same restart is needed, plus
+   `svc ensure exporter`: the deployed exporter renders with its own
+   frontend.
+8. After pulling `develop` with new dependencies, `svc status` says
+   "frontend: restart needed, `deps.edn` changed". `svc restart frontend`
+   does it.
+
+Cost: about 5.4 GiB against the deployed backend (frontend 4.9, the rest
+0.5); about 6.5 GiB with a local backend. The limits of a deployed
+backend are in section 5.15: the branch must match what it runs, and its
+data is shared. From: phase 2 (warm starts, as an opt-in), phase 3
+(deployed backend, services on demand, status).
+
+### 6.3 A backend developer
+
+Works on RPC handlers and the database. Needs the application to click
+through, but does not edit the frontend.
+
+1. `./manage.sh run-devenv --services frontend:static,backend`, or
+   `--profile backend` from phase 4B. The frontend is compiled once and
+   served as files; the only JVM left running is the backend.
+2. Edit and evaluate through the REPL as today.
+3. `./manage.sh test backend --focus backend-tests.db-test` runs in
+   the warm test JVM: no start-up wait per run.
+4. After a branch switch, `svc status` names what needs a restart:
+   the backend when `deps.edn` or `_env` changed, the frontend's build
+   when its dependencies did. Source changes go through the REPL as
+   today.
+5. A branch with a migration goes in a workspace with a database of its
+   own (journey 6.9).
+
+Cost: 2–3.5 GiB (backend 1–1.3, the rest 0.5, the test JVM up to its
+1.5 GiB limit while it runs). From: phase 3 (static frontend), phase 4A
+(`test`).
+
+### 6.4 A design-system developer
+
+Works on components in storybook. Needs neither the backend nor the
+exporter.
+
+1. `./manage.sh run-devenv --services frontend,storybook`. The status
+   window shows the storybook URL.
+2. Component and SCSS edits rebuild as today.
+3. Storybook does not need a backend. To see a component in the real
+   application at `https://localhost:3449`, add `backend:remote` and a
+   deployed backend's address to avoid starting one here.
+4. Visual tests of the design system:
+   `./manage.sh test e2e --project ds`. A failure prints the report URL
+   with expected, actual and diff images.
+
+Cost: about 6.3 GiB (frontend 4.9, storybook 0.9, the rest 0.5). From:
+phase 2 (the service list), phase 3 (the deployed backend, the status
+window), phase 4E (the served report).
+
+### 6.5 A render-wasm developer
+
+Works on the Rust renderer.
+
+1. `./manage.sh run-devenv --services frontend,backend,wasm`. The `wasm`
+   service runs `render-wasm/watch`, which rebuilds the renderer on
+   every Rust change. Today that is a command typed by hand in a spare
+   window.
+2. With the warm-cache setting there is no `cargo clean` at start, so
+   the first build of the day is incremental.
+3. Serena runs rust-analyzer when its language list names Rust.
+4. Visual regressions: `./manage.sh test e2e --project render-wasm`, then
+   the report with the image diffs.
+
+Cost: about 6.5 GiB with its local backend, plus the Rust build while it
+runs (2.4 GiB peak). From: phase 2 (no forced clean, as an opt-in),
+phase 3 (`wasm` service), phase 4E (report).
+
+### 6.6 Reviewing a pull request without stopping your own work
+
+1. `./manage.sh run-devenv --ws new --services frontend:static,backend`.
+   It asks for confirmation, prints the workspace it took, say ws2, and
+   its URL. From phase 4D, `--branch feature-x` puts it on the branch.
+2. With `--db own` (phase 4C) it gets an empty database of its own, so
+   whatever the branch does to data or schema stays there. Without it,
+   it uses the shared database, as today.
+3. Open `https://localhost:23449`, try the change, run its tests:
+   `./manage.sh test backend --ws 2`. Use another browser profile than
+   your own workspace's, or the two log each other out (section 5.15).
+4. `./manage.sh stop-devenv --ws 2`. The workspace stays for the next
+   review, reopened with `--ws 2`.
+
+Cost: about 2 GiB, plus one cold frontend compile. From: phase 4A
+(`--ws new`, `test`); phase 4C for the database, phase 4D for
+`--branch`.
+
+### 6.7 One developer, several agents
+
+The case that started this plan: ws0 for the developer, three more
+workspaces with an agent each.
+
+1. ws0 as in journey 6.2, here with a local backend (6.5 GiB).
+2. Three agents, each with `./manage.sh start-coding-agent claude --ws
+   new`. Each time the command shows the profile and its cost against
+   the free memory, the developer answers `y`, a workspace with the
+   `agent` profile starts, and the client is launched in it.
+
+   Each workspace has a backend, the Penpot MCP and a live frontend.
+   The frontend is live because agents mostly edit code: they need
+   their changes compiled and the compiler's errors after each edit.
+3. `./manage.sh ps` lists the four workspaces with branch, memory and
+   state. An agent's broken build or dead service shows there.
+4. For a task that does not touch the frontend, `--services
+   frontend:static,backend,mcp` gives a workspace a third of the size.
+5. Agents run tests through `test`: warm JVM, one run at a time per
+   workspace.
+6. An agent that needs Serena or a browser says so, and the developer
+   starts it: `svc ensure serena --ws 2`.
+7. The agent's commits come to the main repository with
+   `git fetch ws1`, on `ws1/<branch>`: then
+   `git log develop..ws1/fix-x` from ws0 (phase 4D).
+8. At the end: `./manage.sh ps` shows what is left, with sizes;
+   `stop-devenv --ws N` clears it.
+
+Cost, per agent workspace, at today's sizes:
+
+| Services | Size |
+|---|---|
+| `agent` (live frontend) | 6.5–6.8 GiB |
+| frontend static, backend, mcp | 1.5–2 GiB |
+| a full workspace, the only choice today | 11 GiB |
+
+ws0 plus three `agent` workspaces come to about 27 GiB, too much for
+this 31 GiB machine once the desktop and the shared infra are counted.
+Two things bring it within reach. The heap limits of phase 2 should take
+1–2 GiB off each frontend JVM (section 5.9), which would put four
+workspaces near 19–23 GiB; that is an estimate, not a measurement. And
+each workspace whose task allows it can use a static frontend. Four full
+workspaces today would need 44 GiB. Serena adds 2–2.5 GiB to each
+workspace that enables it. From: phase 3 and phase 4A; phase 4D for the
+fetch from a workspace.
+
+### 6.8 The same day, seen by an agent
+
+What an agent does, on the host or in the container, with the same
+commands.
+
+1. `svc status --json`: what runs, what is ready, the URLs.
+2. `svc ensure backend`: idempotent, returns when it is ready; the exit
+   status says whether it is ready, its build failed or it timed out.
+3. Edit code. Read `.devenv/logs/backend.log` as a file, or
+   `svc logs backend --since 2m`.
+4. `test backend --focus <ns>`; on failure, read the output and repeat.
+5. To compare with the parent commit: a checkout outside the
+   repository, made and used on the same side, removed after.
+6. To look at the result: the frontend is already compiling its edits
+   (the build status says whether they compiled). With the browser
+   service (phase 4E), the developer starts it and the agent takes a
+   screenshot.
+7. Anything else inside the container: `./manage.sh exec -- <command>`.
+
+What it no longer does: start its own JVMs, create worktrees inside the
+workspace, call `docker exec`, capture tmux panes. From: phase 3
+(services, logs), phase 4A (tests, guidance), phase 4E (browser).
+
+### 6.9 A branch that changes the schema or the file format
+
+1. `./manage.sh run-devenv --ws 2 --db own`. The workspace gets an
+   empty database and bucket of its own, with a development user and
+   an access token seeded.
+2. The migration runs against that database. Every other workspace keeps
+   working on the shared data, untouched.
+3. To start again: `db reset --ws 2`.
+4. Someone whose workspace runs on the shared database and whose branch
+   changes the migrations sees it in `svc status`, which names this
+   option.
+
+A copy of the shared data in place of an empty database (`db clone`)
+comes later, once its checks are designed (section 5.14). From: phase
+4C.
+
+### 6.10 A laptop with 16 GB
+
+```
+./manage.sh run-devenv --services frontend,backend
+```
+
+with, from phase 4B, `[container] memory = "7g"` in `devenv.local.toml`.
+
+1. One working workspace as in journey 6.2: about 5.4 GiB against a
+   deployed backend, 6.5 GiB with a local one, before the heap limits.
+2. A second one only with a static frontend: about 2 GiB.
+3. The container limit keeps a runaway compile inside its workspace; the
+   laptop stays usable.
+4. Disk: the shared caches mean a second workspace downloads nothing
+   again; `./manage.sh du` and `clean` show and reclaim the rest.
+
+From: phases 0 to 3; phase 4B for the memory limit, 4D for `du` and
+`clean`.
+
+### 6.11 Working on the plugins runtime
+
+1. `./manage.sh run-devenv --services frontend,backend,plugins`, or in a
+   running workspace `svc ensure plugins`.
+2. The service rebuilds the runtime on every change, and the application
+   picks the new build up.
+3. An example plugin's own server, when needed:
+   `./manage.sh exec -- pnpm --dir plugins run start:plugin:contrast`.
+4. `svc stop plugins` when done.
+
+Cost: about 6.5 GiB with its local backend, plus one Vite watcher (not
+measured). From: phase 3.
+
+### 6.12 When something is wrong
+
+| Symptom | First step |
+|---|---|
+| Not sure what is running | `./manage.sh ps` |
+| The workspace does not come up | `ps` shows the container's state and its last log lines; for a container left on a removed network, `run-devenv --recreate` |
+| A service selection is refused at start | the message names what to update: the image (`pull-devenv`) or the branch |
+| A feature does not show | `./manage.sh config` shows the resolved `PENPOT_FLAGS` and where each word came from |
+| The application does not load | `svc status`; then `svc logs <service> --since 5m` |
+| The build is broken | `svc status` carries the file and line |
+| A service died | `svc restart <service>` |
+| "Permission denied" on a cache | the cache clear names it; `svc fix-permissions` |
+| Serena has no language server | `svc status` names it; usually extra checkouts inside the workspace |
+| Odd behaviour after a branch switch | `svc status` for stale dependencies; if it persists, `svc restart frontend --clean` |
+| Logged out of one workspace when using another | separate browser profiles per workspace (section 5.15) |
+| The disk is full | `./manage.sh du`, `clean <category>` |
+| Reporting a bug | `./manage.sh report`, if the command is kept (section 8) |
+
+From: phases 0 to 4.
+
+## 7. Roadmap
+
+Phases in order, each after its spikes. Each ships on its own and leaves
+the devenv working. This section says what each phase contains and how
+it is judged; the tasks, files and commands of a phase are in its own
+execution plan, written when the phase is picked up. Phase 2's is
+`new-devenv-release-1.md`.
+
+```
+phase 0  independent fixes ─────────────── any time, one pull request each
+image release ──────────────────────────── one image for every image change of phases 0–2
+phase 1  baseline
+        │
+        ▼
+phase 2  selective startup  (the first release)
+        │
+        ▼
+phase 3  services on demand ─── language decided at its start; port decided at its end
+        │
+        ▼
+phase 4  chosen by need, each with its own plan:
+         4A agent tooling     4B configuration and profiles
+         4C own databases     4D disk and git
+         4E browser and visual tests
+         4F deeper frontend work (spikes) ── any time after phase 1
+```
+
+Item numbers are stable names. Items 1.1 to 1.24 keep the numbers they
+had when this was one milestone, because sections 4 and 5 refer to
+them; new items of phases 0 to 2 continue from 1.25.
+
+**Done, for every phase.** Each phase below has its own list. These
+apply to all of them:
+
+- **Nothing changes for someone who configures nothing**, beyond what the
+  phase says it changes. Checked by the parity harness (section 5.16,
+  item 1.14): it starts `./manage.sh run-devenv` with no config file and
+  compares container state, published ports, mounts and tmux windows
+  with the recorded reference.
+- **The baseline script is run before and after**, on the reference
+  machine, and both outputs go in the pull request. A phase that
+  promises less memory or less time shows the two numbers.
+- **The automated tests pass**, and so does `scripts/ci` for the modules
+  touched.
+- **It works on rootful and on rootless Docker.** The harness runs on
+  both: pdv's author has a rootless machine, and this plan was measured
+  on a rootful one.
+- **The release builds are untouched**: the bundle workflow in CI is
+  green.
+- **The documents say what the code does**: the developer guide,
+  `mem:devenv/core`, and the usage text of `manage.sh`.
+- **Its spikes are answered first**: the group of section 9 that gates
+  the phase has its written answers before the work starts.
+- **A migration and rollback note.** For a developer with running
+  containers and existing volumes: what changes at their next start,
+  what they do (if anything), and how to go back. Each phase's plan has
+  this note, and its pull requests point to it.
+- **Image changes go out together.** A change to the Dockerfile,
+  `entrypoint.sh`, `init.sh`, `bashrc`, `tmux.conf`, `nginx.conf` or the
+  `Caddyfile` waits for the next image release, so contributors pull
+  once. A branch-side change that needs it says which image version.
+- **pdv keeps working.** A workaround leaves pdv when its maintainer has
+  seen the replacement shipped and verified, not when the pull request
+  merges.
+
+Memory targets below come from the measurements in section 3.1. They are
+targets: if the measured limits give other numbers, the target changes
+and the reason is written down.
+
+### Phase 0 — Independent fixes
+
+Fixes that do not depend on pdv, on the harness, or on each other. Each
+is a pull request of its own, in any order, and each runs its spike when
+it is picked up. A fix that touches the start path also passes the
+harness once phase 1 has landed it.
+
+| # | Change | Where | Spike |
+|---|---|---|---|
+| 1.5 | Sass pool of 4 | `frontend/scripts/_helpers.js` | — |
+| 1.10 | Correct the stale documents: worker policy, `mem:devenv/core` | `_env`, `docs/`, `.serena/memories/` | — |
+| 1.12 | Serena: analyse only the real source paths (not `tmp/`, not `external/`); memory limit for clojure-lsp. Starting it after the cold compile is a start-order change, so it goes with the branch's `start-workspace.sh` in phase 2 | `.serena/project.yml` or `.lsp/config.edn`, `docker/devenv/files/serena_config.yml` | 0.6, 0.7 |
+| 1.13 | Agentic mode on Pythons older than 3.11: lazy `tomllib` import in the MCP config script | `.devenv/scripts/merge-mcp-config.py` | — |
+| 1.18 | `safe.directory` added only when missing (pull request #12667) | `manage.sh` | — |
+| 1.22 | RPC handlers no longer reported as unused. First read what the hook `hooks.export/service-defmethod` (`.clj-kondo/hooks/export.clj`, registered for `app.util.services/defmethod`) expands to: an exclude can only match what it produces. Then an exclude in `.clj-kondo/config.edn`, or failing that the linter off in a committed `.lsp/config.edn`; the ignore rule then becomes `.lsp/*` plus `!.lsp/config.edn` | `.clj-kondo/config.edn` or `.lsp/config.edn`, `.gitignore` | 0.27 |
+| 1.23 | The `.claude/skills` link committed. The ignore rule becomes `/.claude/*` plus `!/.claude/skills`; the seeding in `manage.sh` is removed | `.claude/skills`, `.gitignore`, `manage.sh` | — |
+| 1.11 | `exec` command that enters the container as `penpot`, with the environment of the image's `bashrc`; agent rule "never `docker exec` directly"; cache clear fails loudly on undeletable files | `manage.sh`, `AGENTS.md`, `.serena/memories/devenv/core.md`, `frontend/package.json` | — |
+| 1.16 | A container whose network is gone is recreated at start, with its volumes kept; `--recreate` forces it | `manage.sh` | — |
+| 1.20 | A notice at start when the container's image is older than the local one, or the local one is behind the registry | `manage.sh` | — |
+| 1.21 | `config.js` written from `PENPOT_FLAGS` when it is missing, on the host before the container starts; the agentic pre-flight and the copy on first sync removed | `manage.sh` | — |
+
+1.11, 1.16, 1.20 and 1.21 come from pdv (section 5.16); each leaves
+pdv as the last rule above says.
+
+### Image release
+
+One pull request, one image, before phase 2 needs it. Spike 0.8 first.
+
+| # | Change | Where |
+|---|---|---|
+| 1.2a | `entrypoint.sh` and `bashrc` add to `JAVA_OPTS` and no longer replace it (`entrypoint.sh:40` exports it for every process the container starts; `bashrc:5` for every shell) | `docker/devenv/files/entrypoint.sh`, `docker/devenv/files/bashrc` |
+| 1.6 | Shared cache volume (`penpotdev_cache`), including the emscripten cache and the rustup state | `docker-compose.main.yml`, `render-wasm/_build_env`, `entrypoint.sh` |
+| 1.19 | One cargo home, writable by the container user, for every way into the container; designed with the cargo part of 1.6 | `docker/devenv/Dockerfile`, `entrypoint.sh`, `bashrc` |
+| 1.24 | The image's `tmux.conf` loads `~/.tmux.conf.local` last | `docker/devenv/files/tmux.conf` |
+| 1.26a | The image's `start-tmux.sh` becomes the stub that runs the branch's `docker/devenv/files/start-workspace.sh` when it has one, and the legacy start otherwise; the image gains the label `penpot.devenv.start-version` (section 5.4, "Who owns startup") | `docker/devenv/files/start-tmux.sh`, `docker/devenv/Dockerfile` |
+| 1.9 | Documented one-off commands: remove the leftover render-wasm target directories, and the old download caches of each home volume once the shared volume is in use | `docs/` |
+
+**Migration and rollback.**
+
+- Existing home volumes (`penpotdev_wsN_user_data`) keep their old
+  caches, about 6 GB each, until the commands of 1.9 remove them. The
+  first start downloads once into `penpotdev_cache`.
+- The release builds of `manage.sh` (`build()`, `manage.sh:1252`) mount
+  `PENPOT_USER_DATA_VOLUME`, which there is `defaults.env`'s
+  `penpotdev_user_data`, not a workspace's `penpotdev_wsN_user_data`.
+  They do not mount `penpotdev_cache` and keep working without it.
+  The plan writes that down and tests one release build after the
+  change.
+- Going back: pull the previous image tag (`DEVENV_TAG`), and
+  `docker volume rm penpotdev_cache` if wanted. The old home volumes
+  still work, if their caches were not removed.
+
+The nginx and `init.sh` changes of phase 3 (section 5.15) go in the next
+image release.
+
+### Phase 1 — Baseline
+
+| # | Change | Where |
+|---|---|---|
+| 1.14 | The parity harness in the repository, adapted from a pinned pdv revision, with a recorded reference: the windows, ports, mounts and state of a workspace started from the commit before phase 2. Paths in the recording are relative to the workspace and the home directory, so one recording serves every machine | `scripts/`, from pdv's `test/parity.sh` |
+| 1.1 | Baseline script: memory per service, peak memory, time until the editor opens a file, disk per category (start from the sampler in appendix B) | `scripts/` |
+
+Spikes 0.13, 0.1 and 0.12 (section 9). Three people can run this at
+once: one adapts the harness, one measures a full start and a
+representative lean start (`--services frontend,backend`, through pdv),
+one runs rootless on their own machine. Performance runs are
+sequential, on the reference machine.
+
+**Done when** the harness passes against its recording on a rootful and
+a rootless machine, and the baseline has, for the full and the lean
+start: windows, ports, mounts, peak memory, memory at rest, and the time
+until the editor opens a file. The acceptance thresholds of phase 2's
+heap limits are agreed and written down (section 5.9).
+
+### Phase 2 — Selective startup (the first release)
+
+The execution plan is `new-devenv-release-1.md`. In outline:
+
+| # | Change | Track |
+|---|---|---|
+| 1.8 | Service list honoured by the branch's `start-workspace.sh`; `--services` on `run-devenv`; `mcp` in the list adds the `enable-mcp` flag, and the flag adds `mcp`, as today | A |
+| 1.4 | `:storybook` compiled by the app watcher only when the service list names storybook | A |
+| 1.25 | Dependencies installed once at start, before the watchers; `frontend/scripts/watch` no longer runs `pnpm install` | A |
+| 1.26b | `manage.sh` refuses a service selection the image or the branch cannot honour, before it creates anything | A |
+| 1.17 | Rootless Docker: write access granted before the container starts, and after the copy for a copied workspace | A |
+| 1.2b | Heap limits for backend, shadow-cljs and test JVMs, from measured peaks; `_env` adds to `JAVA_OPTS`, and a limit the caller gives wins over the default | B |
+| 1.3 | shadow-cljs JVMs return memory after the compile peak | B |
+| 1.7 | `clean_cache` (default `always`) with the `auto` stamp, for frontend, wasm and exporter; `--clean` / `--no-clean`. An opt-in experiment, gated by spike 0.5 | C |
+
+Track A owns the start path: `manage.sh`'s start functions, the branch's
+`start-workspace.sh`, the install step and the service-list variable of the
+watch scripts. Track B owns heap settings: `_env`'s `JAVA_OPTS`, the
+`JAVA_OPTS` line of each watch script, `scripts/ci`. The two agree first
+on the variables each watch script reads (`PENPOT_DEVENV_SERVICES`,
+`PENPOT_DEVENV_*_HEAP`), so neither edits the other's lines. Track C
+owns the cache-clear scripts in `package.json`. B and C can ship
+separately from A, each when its checks pass.
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| Default startup is unchanged | the harness passes offline and live against the recording, rootful and rootless |
+| The first release works | `run-devenv --services frontend,backend`: the editor opens a file against the local backend; `./manage.sh exec -- ps -eo args` shows no exporter process; the frontend log shows `:main` and `:worker` and no `:storybook` |
+| Leaving a service out saves its cost | the baseline of the lean start against the full one: the omitted services' memory is gone and the container's CPU is idle at rest |
+| Mixed versions are handled | old image with this branch: `--services` stops before creating the container, with a message naming `pull-devenv`; a plain start works. New image with an older branch: a plain start opens today's windows |
+| Installs happen once | a start runs `pnpm install` once per module; restarting the frontend window runs none |
+| Rootless works for the changed paths | on a rootless setup, `--services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
+| Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on the backend, both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory |
+| A limit from outside wins (track B) | with `JAVA_OPTS="-Xmx2g"` set before the start, `jcmd <pid> VM.flags` shows `MaxHeapSize` of 2 GiB on the backend and on the shadow-cljs JVMs |
+| The limits pass the agreed thresholds (track B) | the thresholds of phase 1, measured on the reference machine: peak memory, cold start time to an editor with a file open, a real export, the frontend, backend and common tests, with no `OutOfMemoryError` in any log |
+| The shadow-cljs JVMs give memory back (track B) | `jcmd <pid> GC.heap_info` ten minutes after the cold compile: committed heap within 1.5 times the used heap (today about 2.5 times) |
+| The cache setting works (track C) | default: a restart recompiles everything, as today. With `auto`: a second start with the same dependencies compiles a handful of files and is usable in under a minute, also after a branch switch that changes none of them; after a change to `deps.edn` or the lockfile it is cold again |
+
+Risk: 1.2 changes a default for the whole team (section 5.9).
+
+### Phase 3 — Services on demand
+
+Spikes first: 0.4, 0.11, 0.14, 0.15 and 0.16 (section 9).
+
+| # | Change |
+|---|---|
+| 3.1 | The language of `svc` decided (section 5.2) and recorded in section 8 |
+| 3.2 | `svc` with one optional daemon end to end, one that has a shadow-cljs build so failed builds are covered: `start`, `ensure` with its exit statuses and lock, `stop`, `status`, `logs`; log files under `.devenv/logs/`; ignore rules for `.devenv/` |
+| 3.3 | The other services: `frontend`, `exporter`, `backend`, `mcp`, `serena` separate from `mcp` with its language list, `media-processor`, `wasm`, `plugins`, `frontend-tests`; the branch's `start-workspace.sh` starts the list through `svc` |
+| 3.4 | Modes: frontend `static`, exporter `run`; the storybook build inside the shadow-cljs server; `name:mode` in `--services` |
+| 3.5 | `ps` across workspaces, with `--json`; status window and service menu in tmux; `svc fix-permissions` |
+| 3.6 | Dependency stamps and the migration warning (section 5.6) |
+| 3.7 | `backend.mode = "remote"` and `--backend-uri`: the nginx template, reloaded as root, in the next image release (section 5.15); the shared infra started and stopped by the rule of section 5.4; the session question of section 5.15 decided |
+| 3.8 | Docs: `devenv.md`, `agentic-devenv.md`, `.devenv/README.md`, `mem:devenv/core` |
+| 3.9 | Decision recorded: whether the rest of `manage.sh` is ported, and when (section 5.2) |
+
+3.2 comes first and alone: it settles readiness and failure handling.
+After it, 3.3 to 3.7 can run in parallel, two or three at a time, on
+the file split of "Working in parallel".
+
+Outcome: services start and stop on demand from the host or the
+container; frontend and design-system work can run with no local
+backend.
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| Every service is known | `svc status --json` lists each registry entry with its state; the output is checked against its schema in the tests |
+| `ensure` keeps its contract | for each service: `ensure` returns 0 only once the service answers, and for the frontend once `:main` and `:worker` have compiled; a second `ensure` returns at once and starts nothing; two `ensure` at the same moment leave one window; with a compile error, `ensure` returns 3 and the watcher stays alive, and after the fix the next `ensure` returns 0; a service whose command exits at start returns 4 with its last log lines |
+| Stop and recover | after `svc stop` no process of the service is left; a service whose process is killed shows `failed` in `svc status`, and `svc ensure` brings it back |
+| Both sides agree | the same `svc` command on the host and inside the container prints the same JSON |
+| Logs are files | each service has a log under `.devenv/logs/`, readable from the host at the same relative path; `svc logs` shows a coloured compile error as a plain line |
+| Modes and the service list agree | `--services frontend:static,backend` serves a compiled frontend and runs no frontend process; a mode set for a service outside the list starts nothing |
+| The modes do what they say | `static`: no frontend JVM, the application loads, `svc ensure frontend` brings the watcher back. Exporter `run`: one JVM fewer and an export still works. Storybook: starting and stopping it adds and removes the `:storybook` build while the number of Java processes stays the same |
+| Stale dependencies are named | after a change to `backend/deps.edn`, `svc status` lists it under the backend; after `svc restart backend` it is gone; in a worktree slot, `svc status` runs without git errors |
+| A deployed backend works | with `--services frontend,backend:remote`: log in with a password, open and edit a file, upload an image and see it (the redirect to object storage) |
+| The infra follows the workspaces | start ws1 with `backend:remote` alone: no infra container runs; stop the last workspace with a local backend: the infra stops |
+| `ps` is complete | it lists two running workspaces and a stopped one with its state |
+| tmux still feels like home | attaching shows one window per running service plus the status window, and the service menu starts and stops one |
+| The lighter setups are lighter | `frontend:static,backend` at rest at most 2.5 GiB; `frontend,backend:remote` at most 6 GiB |
+
+### Phase 4 — Chosen by need
+
+Each option is independent of the others unless it says so, and each
+gets its own execution plan with its own acceptance tests when it is
+picked.
+
+#### 4A — Agent tooling
+
+Needs phase 3.
+
+| # | Change |
+|---|---|
+| 4A.1 | `test` for `frontend`, `common`, `exporter` and `backend`: dispatch per module, each module's shadow-cljs server reused when it runs (the exporter's nREPL port read from its file), heap limit, `enable-backend-asserts`, locks and `max_parallel`; `scripts/ci` calls it for those four |
+| 4A.2 | `testjvm` service from pull request #12808, used by `test backend` |
+| 4A.3 | `run-devenv --ws new`, `start-coding-agent --ws N` starting a stopped workspace, `--ws new`, the confirmation and `--yes`, the slot rules of section 5.8 |
+| 4A.4 | Skill and memory for agents |
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| Backend tests reuse a warm JVM | `test backend --focus <ns>` twice: the second starts running within a few seconds; a failing test gives a non-zero exit code and a readable result; an `assert` that fails in backend code fails the test |
+| Frontend tests start no JVM | during `test frontend`, with the watcher up, the number of Java processes does not change |
+| Each module's tests are its own | for `frontend`, `common` and `exporter`, with `target/tests` removed and one test made to fail, while the frontend and exporter watchers run: `test <module>` compiles that module's suite, fails, and names the test; `test common` runs both its Clojure and its ClojureScript tests |
+| CI is unchanged | `scripts/ci` runs the same nine modules and gives the same results as before |
+| Test runs do not pile up | a second `test` in the same workspace while one runs gets a clear "busy" answer; the number of test JVMs never passes `max_parallel`; a killed run leaves no lock behind |
+| Slots are safe | a stopped slot with uncommitted changes is never taken by `--ws new`; two `--ws new` at the same moment get two different workspaces; a start killed halfway does not hand its slot to the next; with every slot used, the message lists them |
+| Nothing starts unconfirmed | `start-coding-agent claude --ws new` with no terminal starts nothing; answering `N` starts nothing; `--yes` starts it |
+| Agents use it | given three test tasks in a fresh session, an agent runs them through `test` and starts no JVM of its own |
+
+#### 4B — Configuration and profiles
+
+Needs phase 3 and the port decision (3.9).
+
+| # | Change |
+|---|---|
+| 4B.1 | The port of the remaining `manage.sh` devenv commands, if decided, one command at a time with the harness |
+| 4B.2 | Config layers, checked when read → `<workspace>/.devenv/config.env`, written atomically; `config` command |
+| 4B.3 | Profiles: the mechanism, `--profile`, `[ws.N]` overrides, `--with` and `--without`; the four shipped profiles |
+| 4B.4 | The `flags` key in every layer and in profiles; `config.js` and the backend's `PENPOT_FLAGS` written from the one list; a hand-written `penpotFlags` line left alone until a layer sets flags |
+| 4B.5 | `[container] memory` and `bind` |
+| 4B.6 | Workspace inferred from the current directory |
+
+Spike 0.30 first.
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| Every existing command behaves as before | for each command and flag marked "today" in section 5.17: an automated test compares the `docker compose` command line and environment with what the bash version produced for ws0, ws1 and ws5; the parity harness passes after each ported command |
+| No config means no change | `./manage.sh config` with no file prints the defaults, and the workspace is the phase 3 workspace |
+| A clean machine works | with only what the language decision requires installed, `./manage.sh run-devenv` starts a workspace; without it, `manage.sh` prints how to install it and exits with an error |
+| The config file drives the settings | with a heap, a service list and a profile in `devenv.local.toml`: `config --ws 1` shows each value and the file it came from; `.devenv/config.env` holds them; after a restart `jcmd` shows the new heap |
+| Mistakes are caught | a misspelt key or a wrong value stops with an error naming the file and the key |
+| Flags follow the configuration | with `enable-login-with-ldap` in a profile and `disable-login-with-ldap` in `[ws.1]`: `config --ws 1` shows the resolved list with `disable-login-with-ldap` last; `config.js` and the backend's `PENPOT_FLAGS` carry the same list; a service list with `mcp` gives `enable-mcp` on both sides |
+| A hand-written `config.js` survives | with a customised `penpotFlags` line and no `flags` key, a restart leaves the file byte for byte the same; after a `flags` key is added, the old file is in `config.js.bak` and the start has printed the words the configuration did not carry |
+| The shipped profiles run | a test loads every profile of the committed file and fails on a service or key the code does not have; by hand, each profile starts exactly its services in its modes |
+| The workspace follows the directory | run from the ws1 directory, `./manage.sh config` reports ws1 |
+| Container settings apply | `docker inspect` shows the memory limit; with `bind = "127.0.0.1"`, `docker port` shows loopback only |
+
+#### 4C — Databases of their own
+
+Needs phase 3. Spike 0.23 first.
+
+| # | Change |
+|---|---|
+| 4C.1 | `--db own` and the `database` key: an empty database and bucket per workspace on the shared servers; `db status`, `db reset` |
+| 4C.2 | Seeding: a development user, and an access token for agents. `backend/scripts/manage.py` can create a profile but has no command for access tokens, talks to a running backend through its PREPL server (`enable-prepl-server`), and needs `python3-tabulate`; the seeding adds a token command there or uses a backend nREPL helper |
+| 4C.3 | `scripts/psql` follows the workspace: today `--ws` works only with `--test` and the main database is always `penpot`; it reads the workspace's database name |
+| 4C.4 | The session isolation decided in phase 3 (section 5.15), required here: two workspaces with different databases share the `localhost` cookie |
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| An empty database is usable | after `--db own`: log in with the seeded user, and the seeded token works against the API |
+| `psql` reaches it | `scripts/psql --ws 2` opens `penpot_ws2` |
+| Sessions do not collide | logged in to ws0 and to a ws2 with its own database at once, by the decided means: both reload logged in; logging out of one leaves the other logged in |
+| Data is never dropped by accident | `stop-devenv` keeps the database and the bucket; only `db reset` empties them |
+| Migrations stay where they ran | a migration applied in ws2's database is absent from the shared one |
+
+`db clone` comes after, once spike 0.23's answers give it its checks
+(section 5.14).
+
+#### 4D — Disk and git
+
+Needs phase 3. Spike 0.22 first.
+
+| # | Change |
+|---|---|
+| 4D.1 | Each workspace registered in the main repository as a git remote `wsN`; `--branch` |
+| 4D.2 | Shared pnpm store, after testing the mount layout |
+| 4D.3 | `du` and `clean` |
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| Commits come back with a fetch | after a commit in ws1, `git fetch ws1` in the main repository shows it on `ws1/<branch>`; `git fetch --all` does the same for every workspace |
+| `--branch` works | `run-devenv --ws new --branch <ref>` comes up on that branch |
+| An extra workspace is smaller | `./manage.sh du` after its first full start: at most 8 GB (today about 23) |
+| The pnpm store is shared | `pnpm install` in a second workspace downloads nothing |
+| `du` and `clean` are right | `du`'s totals match the file system within a few percent; `clean <category>` removes that category only |
+
+#### 4E — Browser and visual tests
+
+Needs phase 3. Spikes 0.24 to 0.26 first.
+
+| # | Change |
+|---|---|
+| 4E.1 | `browser` service: headless Chromium, one debugging port per workspace |
+| 4E.2 | `svc browser screenshot` |
+| 4E.3 | `test e2e` with the HTML report served by nginx |
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| The browser service renders Penpot | `svc ensure browser`, open a file: the screenshot shows the shapes, so WebGL2 works without a GPU |
+| Each workspace has its own browser | two workspaces, two debugging ports, and an agent in each drives only its own |
+| A headless browser can be watched | `chrome://inspect` on the debugging port shows the page live and accepts a click |
+| A failed visual test can be inspected | `test e2e` with a test made to fail prints a URL; the page shows expected, actual and diff, and the trace opens |
+
+#### 4F — Deeper frontend work (spikes)
+
+Independent; any time after phase 1, ideally by someone who knows the
+frontend build.
+
+| # | Change |
+|---|---|
+| 4F.1 | Spike: `:worker` as a module of `:main` |
+| 4F.2 | One asset watcher for app and storybook |
+| 4F.3 | Compile-thread limit; GC choice confirmed with the baseline |
+| 4F.4 | Cache directory per branch |
+
+**Done when.** These are spikes, so done means a written answer, not a
+feature:
+
+- each has a short note with the baseline numbers before and after
+  (files compiled, heap used, time to a usable frontend), what broke, and
+  a decision: adopt, drop, or what is missing to decide;
+- for the worker spike in particular: the workspace opens, thumbnails
+  render and exports work with the merged build before any number counts;
+- an adopted spike becomes ordinary items in a later plan, with its
+  own checks.
+
+### Why this order
+
+- **Spikes before each phase** because the plan leans on things nobody
+  has run. Each group runs just before the phase it gates, so no answer
+  goes stale and no spike is spent on a phase that is never started.
+- **Phase 0 at once** because those fixes help today and depend on
+  nothing; holding them behind the harness would only delay them.
+- **The baseline before phase 2** because every claim of less memory or
+  less time is checked against it, and the harness is what lets the
+  start path change safely.
+- **Selective startup as the first release** because it is the change
+  most people feel, it is already written in pdv, and it needs no new
+  tool or language.
+- **`svc` before any port** because it is the first new code, it runs
+  inside the container where both candidate languages already are, and
+  using it shows what is left of `manage.sh` to port.
+- **Phase 4 by need** because each option answers a different
+  complaint, and building one that nobody asks for costs more than it
+  saves.
+- **Nothing is written twice.** No phase builds in bash what a later
+  one would port and then replace: status, profiles and the config file
+  wait for `svc` and the language decision.
+
+### Working in parallel
+
+**What sets the pace.** Two things do not shrink with more agents or
+machines:
+
+- **The chain.** The harness (1.14) → track A of phase 2 → `svc`'s first
+  slice (3.2). Each step needs the one before it.
+- **Review.** Every pull request is reviewed and merged by a person. A
+  rough rule: no more streams than the reviewer can take one pull
+  request a day from. A review agent can do a first pass, and run the
+  harness, before a pull request reaches the reviewer.
+
+**Two or three streams at a time, split by the files they own.** A file
+belongs to one stream for the length of a phase; a second stream that
+needs it waits or asks its owner.
+
+| Phase | Streams | What each owns |
+|---|---|---|
+| 0 | as many as review allows | each fix owns its files; fixes that touch `manage.sh` (1.11, 1.16, 1.18, 1.20, 1.21, 1.23) go one after the other |
+| Image release | one | the image files |
+| 1 | three | the harness; the baseline and its measurements; rootless |
+| 2 | A, B, C | as listed in phase 2 |
+| 3 | one for 3.2, then up to three | `svc` core and registry; the modes and nginx (3.4, 3.7); `ps`, the status window and the stamps (3.5, 3.6) |
+| 4 | one per option picked | each option owns its files; 4A and 4B both touch `manage.sh`'s argument handling and do not run together |
+
+**Machines**
+
+| Role | What it does | Rule |
+|---|---|---|
+| Reference | the baseline before and after each change; spikes 0.1 to 0.3 and 0.5; the harness's recorded reference | Runs no agents. The same machine for every phase. If it is not the machine of section 3, spike 0.1 runs there first and the targets are reset from its numbers. |
+| Rootless | the harness on rootless Docker for every pull request that touches start-up, mounts or files shared between host and container; spike 0.12 | — |
+| Agent machines | one stream each | About two agents with a running workspace per 31 GiB until the heap limits land. |
+| macOS, if available | spike 0.11; later, the devenv on macOS | — |
+
+The harness's offline mode needs no container, so it can also run in CI
+on every pull request. Its live mode needs a privileged container and the
+devenv image, and stays on the reference and rootless machines.
+
+**Rules for an agent working on the devenv**
+
+- **One slot per agent.** The live harness removes the container of the
+  workspace it tests, and two agents in one slot overwrite each other.
+- **Work inside the slot.** `manage.sh` takes the directory it runs from
+  as ws0, and container names are global (`penpot-devenv-wsN-main`). An
+  agent that runs its edited `manage.sh` with `--ws 0` from a checkout
+  of its own replaces the developer's ws0 container. So an agent works
+  in its `wsN` directory and runs `./manage.sh run-devenv --ws N` from
+  there, which also mounts its edited scripts.
+- **Its own image tag.** A stream that changes the image builds it with
+  its own `DEVENV_TAG`.
+- **Shared infra on a machine of its own.** A change to the infra compose
+  project or to how its services start affects every workspace on the
+  machine, so that stream does not share one.
+- **No measuring on agent machines.** The numbers in a pull request come
+  from the reference machine.
+- **Branches on the shared remote** are where streams meet. Agents on
+  different machines do not see each other's working trees.
+
+## 8. Decisions and open questions
+
+### Decided
+
+| Question | Decision |
+|---|---|
+| Starting point | pdv (section 5.16). Its workarounds go into Penpot one pull request each, in phases 0 and 2. Its parity harness moves into the repository in phase 1 and judges every phase after. |
+| Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
+| The first release | Selective startup, in bash: `--services`, the storybook build following the list, installs out of the watchers, rootless. Heap limits and warm caches ship beside it, each when its checks pass. |
+| Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. pdv's author proposes keeping the caches by default; spike 0.5, with pdv's months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
+| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds are agreed before the trial. |
+| Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
+| Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
+| Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
+| Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. |
+| The `mcp` service and its flag | They go together: the service adds `enable-mcp`, and the flag adds the service, as today. |
+| Who owns startup | The branch. The image's `start-tmux.sh` is a stub that runs the branch's script, or the legacy start. `manage.sh` refuses a selection the image or the branch cannot honour, before launching. |
+| tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with pdv, is not taken now. |
+| Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file. |
+| Branch changes | `svc status` names the services whose dependency or environment files changed since they started. Nothing restarts by itself. |
+| Penpot flags | One list for backend and frontend, from a `flags` key in every layer and in profiles, edited by hand. The devenv's backend flags stay in `_env` as the base. `config.js` is written from the list once a layer sets flags; until then a hand-written line is left alone. No picker. |
+| Host requirements | Nothing new for phases 0 to 3. What the configuration file needs follows the language decision. |
+| What starts by default | The same services as today, on every workspace. Fewer services through `--services`, later profiles. Memory and compile improvements apply to everyone. |
+| Where agents run | Both host and container. `svc` is first-class on both sides; logs live inside the repository mount. |
+| Agents and new workspaces | `start-coding-agent` and `run-devenv` take `--ws new`; the developer confirms the cost in their terminal. `--ws new` takes only a slot that was never used. |
+| Shared files and locks | Written to a temporary name and renamed; locks are `flock` on dedicated files (section 5.2). |
+| Shared infra | Started for a workspace with a local backend; stopped by the `stop-devenv` that leaves no running workspace needing it. |
+| Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A). |
+| Port binding | All interfaces by default, as today; `bind` setting for loopback. |
+| Agent browser | The developer's Chrome, as today; or the optional `browser` service in the container (phase 4E). |
+| Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree by hand keeps working. |
+| Databases | Shared by default, as today. `own` (empty) per workspace, with its own bucket, as opt-in. A copy of the shared data comes after, once its checks are designed. |
+| Agent profile | Agents mostly edit code, so `agent` has a live frontend. A static frontend is one flag away for tasks that do not touch it. |
+| Optional services | The plugins runtime, the renderer and the media processor get their own services, off by default. |
+| MCP gateway | A separate proposal (`new-devenv-gateway.md`), picked up only if `start-coding-agent --ws new` proves not to be enough; if built, in `mcp/` on the TypeScript SDK. |
+| Deferred | Scratch checkouts, branch-change automation, the status widget, remote control and the extras (`new-devenv-later.md`). |
+| Deployed backend | Any workspace that needs neither an up-to-date backend nor its own database may use one, with `backend:remote` and an address set by the developer. |
+
+### Open
+
+- **The CLI's language**, Python with the standard library only or
+  Babashka (section 5.2). Decided at the start of phase 3, for `svc`.
+- **Session isolation.** Every workspace and the deployed-backend proxy
+  serve `https://localhost` on different ports, and cookies are scoped
+  by host, not port. Distinct host names per workspace, or a browser
+  profile per workspace (section 5.15). Decided in phase 3, required by
+  phase 4C.
+- **`jobs` and `report`.** Both came from an earlier description of the
+  colleague's tooling and are not in pdv. Do they still exist, and are
+  they worth a place in the CLI? Until then they have no phase.
+- **The devenv's base flags and the frontend.** The words in `_env`
+  reach the backend only, as today. So the two sides disagree on
+  `subscriptions`, `login-with-ldap` and `demo-users` until someone
+  sets them. Sending the base to the frontend too would make them
+  agree, and would change what someone who configures nothing sees.
+
+## 9. Not verified: the spikes
+
+This plan rests on things read in code or documentation and never run.
+This section is the one list of them. Each is a spike: a cheap check by
+hand that produces a written answer and no shipped code.
+
+The spikes are grouped by the phase they gate. Each group runs just
+before its phase, and a phase 0 fix runs its own spike when it is picked
+up: an answer is fresh when it is used, and a phase that is never
+started costs no spikes.
+
+pdv (section 5.16) answers part of this already. Spike 0.13 comes
+before the others of phase 1, because everything taken from pdv rests
+on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
+
+**A spike is done when**
+
+- it has a written answer here, with what was run and what was seen;
+- a "no" has changed the design section it touches, and the decision
+  table if it overturns a decision;
+- the numbers in the "done when" table of the phase it gates are the
+  measured ones.
+
+**With the phase 0 fixes**
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.6 | Does restricting the source paths bring Serena back in ws1? What does a normal indexing run peak at? | set the paths in `.serena/project.yml`, then in `.lsp/config.edn`; start Serena in ws1 with its three extra checkouts; sample clojure-lsp | move or remove the checkouts, and reconsider scratch checkouts (`new-devenv-later.md`) |
+| 0.7 | Does clojure-lsp accept a memory limit, and can Serena pass it? | start the binary by hand with a maximum heap; then through Serena's settings or a wrapper script | the container's memory limit is the only ceiling for it |
+| 0.9 | Are the leftover `render-wasm/target` directories unused? What is in `backend/assets`? | move them aside, build and run; look at what writes to `backend/assets` | they stay, and the disk figures change |
+| 0.10 | Why were the cache clears added? | ask the authors of `bebc189061` and `23b268b414` | — |
+| 0.27 | Can an exclude in `.clj-kondo/config.edn` stop clojure-lsp from reporting `sv/defmethod` handlers as unused? | read what `hooks.export/service-defmethod` expands to; under the `:clojure-lsp/unused-public-var` linter, try `:exclude-when-defined-by` for `app.util.services/defmethod`, then `:exclude-regex` for the handler namespaces; restart clojure-lsp and look at a handler | the linter is turned off in a committed `.lsp/config.edn` (item 1.22) |
+| 0.28 | Can `penpot` be the container's default user? | run the container as `penpot` and let the entrypoint do its root steps through `sudo`, which the image already allows; start a workspace, then `docker exec` with no `-u` | the two layers of section 5.7 stay the only answer |
+
+**Before the image release**
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.8 | Can several workspaces share one Maven, cargo and pnpm cache at the same moment? | two workspaces on one cache volume, both installing and building from empty at once | share only the caches that pass |
+
+**Before phase 2** (phase 1 runs these)
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.13 | Does pdv give the same workspace as `manage.sh` on rootful Docker too? | on this machine, from a pinned pdv revision: `test/parity.sh`, then `test/parity.sh --live --fast --ws N` on a workspace nobody is using (the live mode removes that workspace's container) | each difference is fixed in pdv, or written down as intended, before anything is taken from it |
+| 0.1 | Are the measurements repeatable? | run the sampler of appendix B on three cold starts of a full workspace, without stray checkouts; time until the editor opens a file | the targets in the "done when" tables are reset from the new numbers |
+| 0.2 | Which heap limits hold, and what do they cost? | agree first how much slower a cold start may get. Then start with pdv's `-Xmx768m` for every JVM, then with the proposed limits: cold compile of all three builds, time until the editor opens a file, a real export (the baseline had none), the unit tests, the backend tests; peak memory of each; raise until none fails, then add headroom | the limit is whatever passes; the memory targets follow |
+| 0.3 | Do the shadow-cljs JVMs give memory back? | try the periodic collection of G1, then ZGC and Shenandoah; read the committed heap ten minutes after the compile | keep the heap limit alone |
+| 0.5 | How fast is a warm start? | start with pdv, which keeps the caches: restart with nothing changed and time it; then pull a large update, and switch between distant branches with the same dependencies, and look for stale output each time; ask pdv's author when a kept cache has gone wrong | `auto` stays opt-in with a warning, or the stamp covers more |
+| 0.12 | Is pdv's write-access grant all that rootless Docker needs? | on the colleague's rootless setup: the live harness in ws0, in a copied wsN and in a worktree; note every failure | rootless stays unsupported and the document says so |
+
+**Before phase 3**
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.11 | Does each candidate language run on every setup the team uses? | a small script that reads a config file and talks bencode to a shadow-cljs server, in stdlib Python and in Babashka, on the Linux distributions in use, macOS and WSL, from the host and from a container | the language that passes everywhere; if neither does on the host, the host side stays bash and calls into the container |
+| 0.4 | Can the `:storybook` build start and stop inside the running shadow-cljs server? | from the frontend nREPL, call the watch and stop functions for `:storybook` while `:main` compiles and after | storybook keeps a compiler of its own, started only with the storybook service |
+| 0.14 | Does a frontend compiled once work with no watcher behind it? | from an empty `resources/public`: `build:wasm`, `build:app:assets`, `build:app:libs` and `shadow-cljs compile main worker`; stop every frontend process, load the application through nginx, open a file | `static` runs the watcher with a small heap and no storybook build |
+| 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream | the mode is dropped |
+| 0.16 | Does a runtime rebuilt by the plugins watcher reach the running application? | start the watcher, change the runtime, look for the change in the browser | the `plugins` service also triggers the frontend's library build |
+
+**Before phase 4B**
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.30 | Does a change to `penpotFlags` in `config.js` take effect with a reload? | change the line, reload: the application and its worker follow | a flag that needs more than a reload is documented with what it needs |
+
+**Before phase 4C**
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.23 | Does an empty database with its own bucket work, and does a newer file version really lock out older code? Can a copy of the shared data be proven complete? | create a database and bucket by hand, start a backend on them, seed a user and token. Save a file from a branch with a newer version and open it from `develop`. For the copy: `pg_dump` and a bucket copy while the storage clean-up runs on the source; list the objects the dump's storage rows reference and check each exists in the copy; start the target branch on the copy and open a file with media; make the check fail on purpose, and a migration fail, and see that the old copy stays in use | `own` only; the lockout comes off the list of reasons |
+
+**Before phase 4D**
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.22 | Can pnpm hard-link from one shared store into every workspace? | one store and two workspaces under a single mount; compare disk use | share the store only |
+
+**Before phase 4E**
+
+| # | Question | How to try it | If the answer is no |
+|---|---|---|---|
+| 0.24 | Does a headless Chromium in the container render Penpot, and what does it cost? | start it by hand with a debugging port, open a file, take a screenshot, read its memory | run it under the virtual display already in the image, or keep the browser on the host |
+| 0.25 | Can the debugging port be reached and watched from outside the container? | the nginx forward by hand; `chrome://inspect` on the published port | screenshots only |
+| 0.26 | Is the Playwright report usable when served from the devenv nginx under a sub-path? | run a failing test with the HTML reporter, serve the folder, open the trace | serve it from its own port |
+
+Spikes 0.17 to 0.21 belong to the MCP gateway (`new-devenv-gateway.md`).
+
+**Checked by no spike**
+
+- The 4–8 GB estimate for an extra workspace. Phase 4D's own check
+  measures it.
+- pdv was read in full and is not run here before spike 0.13. Its
+  15.6 → 4.7 GiB figure is its author's, and so are the problems of
+  section 4 not marked "seen here": the container on a removed network,
+  the failing render-wasm build, the clojure-lsp reports.
+- This machine runs rootful Docker, so nothing about the rootless
+  behaviour was observed here; spike 0.12 runs on the colleague's
+  machine.
+
+## Appendix A: backend workers on ws1+
+
+**What the worker does.** A backend started with `enable-backend-worker`
+runs, besides the HTTP server:
+
+- a **dispatcher** that claims rows from the shared Postgres `task` table,
+- **runners** that execute them (`sendmail`, `delete-object`, `file-gc`,
+  webhooks, audit events, …),
+- a **cron** scheduler for the periodic clean-ups (`session-gc`,
+  `objects-gc`, `storage-gc-*`, `tasks-gc`, `file-gc-scheduler`, …).
+
+**History.** Why the documents contradict the code:
+
+| Date | Commit | Change |
+|---|---|---|
+| 2026-06-03 | `16dc83616a` | Parallel instances added. `manage.sh` injects `PENPOT_BACKEND_WORKER=false` for ws1+: workers on ws0 only. |
+| 2026-06-04 | `945c44c505` | That injection is replaced by `PENPOT_TENANT=devenv-wsN` per workspace. |
+| 2026-06-05 | `e2f96a6ba0` | The variable is dropped from `defaults.env` and the compose file. |
+
+The `_env` comment and the documents describe the first design.
+
+**How it works now.** Tasks are scoped by tenant:
+
+- `wrk/submit!` tags every task with `queue = "<tenant>:<queue>"`
+  (`backend/src/app/worker.clj`).
+- The dispatcher claims only tasks whose queue starts with its own tenant
+  (`backend/src/app/worker/dispatcher.clj`).
+- Each workspace has its own tenant and its own Valkey database.
+
+So each workspace runs its own tasks with its own code. The live `task`
+table confirms it: every row is tagged `devenv-ws0:default` or
+`devenv-ws0:webhooks`.
+
+**Consequence.** Workers must stay on in every workspace. With the worker
+off on ws1, its tasks would be tagged `devenv-ws1:…` and no other backend
+would claim them: no emails, no webhooks, no deferred deletes.
+
+**What is still shared.** Cron is not tenant-scoped: the `scheduled_task`
+table has one row per task name, and every running workspace fires it. A
+row lock keeps two workspaces from running a task at the same moment, but
+they can run it one after the other.
+
+- Duplicate runs are harmless: the tasks are idempotent clean-ups, and the
+  two that are not (`telemetry`, `audit-log-archive`) are disabled in the
+  devenv.
+- The nightly clean-ups run against the shared database with the code of
+  whichever workspace fires them. No new risk — that branch's RPC handlers
+  already write to the same database — but worth knowing when a branch
+  changes GC code.
+- Tasks of a stopped workspace wait until it runs again.
+
+**To do** (phase 0, item 1.10): correct the `_env` comment,
+`docs/technical-guide/developer/devenv.md` ("Shared state and workers"),
+`mem:devenv/core` ("Worker policy") and the end of the task-queue section
+in `mem:prod-infra/core`. Keep `PENPOT_BACKEND_WORKER` as a manual switch,
+described as what it is: it turns off this workspace's tasks and cron.
+
+## Appendix B: commands used for the measurements
+
+```bash
+docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+
+# Per-process memory inside a workspace
+docker exec penpot-devenv-ws0-main ps -eo pid,rss,pcpu,etime,args --sort=-rss
+
+# JVM heap limits and current heap, run as the penpot user
+docker exec penpot-devenv-ws0-main sudo -u penpot /opt/jdk/bin/jcmd <pid> VM.flags
+docker exec penpot-devenv-ws0-main sudo -u penpot /opt/jdk/bin/jcmd <pid> GC.heap_info
+
+# Build timings from the frontend window
+docker exec penpot-devenv-ws0-main sudo -u penpot \
+  tmux capture-pane -p -t penpot:0 -S -3000
+
+# Disk per directory in a workspace, and per home volume
+du -s -BM ~/.penpot/penpot_workspaces/ws1/*/ | sort -rn
+docker system df -v
+```
+
+The full-workspace figures in section 3.1 come from this sampler, run
+against a container while it starts. It is the starting point for phase 1's
+baseline script (item 1.1).
+
+```bash
+#!/usr/bin/env bash
+# Samples memory per service group inside one devenv container.
+# Usage: sample-ws.sh <container> <out.csv> <samples> <interval-seconds>
+
+C="$1"; OUT="$2"; N="${3:-60}"; EVERY="${4:-10}"
+
+echo "time,cgroup_mb,fe_shadow,exp_shadow,backend,storybook,fe_tools,exp_node,mcp,serena,wasm_build,other" > "$OUT"
+
+for _ in $(seq 1 "$N"); do
+    # Memory charged to the whole container.
+    cg=$(docker exec "$C" cat /sys/fs/cgroup/memory.current 2>/dev/null)
+    # Resident memory of every process, summed per service group.
+    row=$(docker exec "$C" ps -ww -eo rss,args 2>/dev/null | awk '
+        NR == 1 { next }
+        {
+            if      ($0 ~ /shadow\.cljs\.devtools\.cli watch main worker/) g = "fe_shadow"
+            else if ($0 ~ /shadow\.cljs\.devtools\.cli watch main/)        g = "exp_shadow"
+            else if ($0 ~ /-m app\.main/)                                  g = "backend"
+            else if ($0 ~ /storybook|watch-storybook\.js/)                 g = "storybook"
+            else if ($0 ~ /scripts\/watch\.js|build-libs\.js|esbuild/)     g = "fe_tools"
+            else if ($0 ~ /node target\/app\.js/)                          g = "exp_node"
+            else if ($0 ~ /mcp\/packages|node dist\/index\.js/)            g = "mcp"
+            else if ($0 ~ /serena|clojure-lsp|rust-analyzer|tsserver|typescript-language-server/) g = "serena"
+            else if ($0 ~ /rustc|clang|cargo|emcc|wasm-ld/)                g = "wasm_build"
+            else g = "other"
+            mb[g] += $1 / 1024
+        }
+        END {
+            printf "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", mb["fe_shadow"], mb["exp_shadow"], mb["backend"], mb["storybook"], mb["fe_tools"], mb["exp_node"], mb["mcp"], mb["serena"], mb["wasm_build"], mb["other"]
+        }')
+    echo "$(date +%H:%M:%S),$(( ${cg:-0} / 1048576 )),$row" >> "$OUT"
+    sleep "$EVERY"
+done
+```
