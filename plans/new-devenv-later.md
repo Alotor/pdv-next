@@ -13,6 +13,7 @@ earlier single plan.
 | Scratch checkouts and the 64-database Valkey (section 3) | the incident behind it, worktrees under `ws1/tmp/` breaking Serena, is fixed by item 1.12 | Serena's fix proves insufficient, or agents keep building checkouts inside workspaces |
 | Branch-change automation: status loop, `on_change`, `svc apply` (section 4) | replaced by the warning `svc status` gives on demand (section 5.6) | the warning is not enough |
 | Extras (section 5) | conveniences over something that already works | someone wants one |
+| Seed sets: a database filled from a repository of `.penpot` files (section 6) | the fixtures live in a private repository; the default seed and `db clone` cover users, tokens and realistic data | a public set of fixtures exists, or several developers need the same data |
 
 ## 1. Remote control
 
@@ -364,3 +365,59 @@ the detection must handle an unreadable `.git` without errors.
   states of a workspace's own database.
 - **`ps --all`**: also lists the workspaces of every configured remote
   (section 1).
+
+## 6. Seed sets
+
+*From pdv's seed profiles (`new-devenv.md`, section 5.16). Called seed
+sets here, because a profile in the devenv is a set of services.*
+
+A seed set fills a database the devenv created, `own` or a named one,
+with realistic data. It is one file in a fixture repository that lists:
+
+- `users`: email, full name, an optional password, and `agent: true`
+  for the account that gets an access token;
+- `teams`: members and their roles;
+- `bundles`: `.penpot` files to import, each a path in the fixture
+  repository or a pinned source such as
+  `git+https://github.com/<owner>/<repo>@<rev>#<path>`, with a team and
+  a project;
+- `generators`: programs in the repository that create files no export
+  can carry;
+- `keep_going`: try every item, record each failure, and exit 3 for a
+  database that is seeded and usable;
+- `force_db_reset`: see below.
+
+pdv writes the sets in YAML, which Babashka reads natively. The format
+here follows the language decision (`new-devenv.md`, section 5.2).
+
+**How it works**
+
+- `--seed NAME`, or a `seed` key in the configuration, names the set.
+  It never applies to `shared`.
+- The default seed's engine (`new-devenv.md`, section 5.14) imports each
+  item with Penpot's own commands and records it with its hash, so a
+  second run imports nothing.
+- **A changed set warns.** An input hash covers the set's text, every
+  staged file and every remote source. When it differs from the one the
+  last seed recorded, `svc status` and `db status` say so and name
+  `db reset`. Nothing is dropped (principle 6).
+- **`force_db_reset: true` asks for the rebuild.** A changed set then
+  drops the database, empties the bucket, recreates both and seeds
+  again before the backend starts, as pdv does for every profile. The
+  key is how the developer asks, for sets whose database holds nothing
+  but the seed: an agent's fixtures, a test run. A rebuild and not a
+  merge, because an import assigns new file ids and a merge would leave
+  both copies. The key, like `keep_going`, stays out of the hash.
+- **`bundle save`** exports a project, libraries included, into the
+  fixture repository and prints the `git add` and `git commit` commands.
+  It never commits.
+- **Remote sources** resolve through GitHub's trees API, 60 calls an
+  hour without `GITHUB_TOKEN`: one call per repository and revision.
+- **Heap.** Some hub files need a 2 GiB backend to import. That is the
+  `heap` of `[backend]` in the configuration, not a key of the set.
+
+**Why it waits.** pdv's fixture repository is private, so Penpot cannot
+depend on it, and the default seed already gives a person and an agent
+their accounts. `db clone` will give realistic data for a migration.
+This becomes a proposal once a public set of fixtures exists, or several
+developers need the same data in their workspaces.

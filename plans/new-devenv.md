@@ -1,7 +1,8 @@
 # New devenv: research and design
 
 Date: 2026-11-11, revised 2026-11-12 after reading pdv (section 5.16),
-and 2026-11-19 after two reviews.
+and 2026-11-19 after two reviews and after reading pdv again at
+`0ca38d7`.
 Scope: `manage.sh`, `docker/devenv/`, the tmux startup
 chain, JVM settings, the frontend watch/compile pipeline, workspace disk
 usage and data, and how agents work with all of it.
@@ -89,8 +90,9 @@ workspace as today.
   5.2).
 - **Per-developer configuration** in one file: which services start,
   memory limits, profiles, Penpot flags, per-workspace overrides.
-- **A database setting per workspace**: shared as today, or an empty
-  one of its own (section 5.14). A copy of the shared data comes later.
+- **A database setting per workspace**: shared as today, an empty one
+  of its own seeded with a user and an agent token, or one named by
+  the developer (section 5.14). A copy of the current data comes later.
 - **A deployed backend for work that needs no local one**: a frontend
   workspace can point at an environment such as `hourly.penpot.dev` and
   run no backend or database (section 5.15).
@@ -557,6 +559,31 @@ are its author's report.
     newer branch, or the reverse, can start a workspace that neither
     side expected (section 5.4, "Who owns startup").
 
+### Found in pdv after the first reading
+
+pdv's changes up to `0ca38d7` (2026-11-18) work around three more. They
+were read in pdv and in this repository, not run.
+
+50. **The backend calls an admin console that no devenv runs.** The
+    `admin-console` flag is on by default (`common/src/app/common/flags.cljc`),
+    and the backend calls `PENPOT_ADMIN_CONSOLE_URI`, which `_env` points
+    at a service nothing starts. pdv's author reports that every profile
+    read then fails with "nitrate is unreachable". The frontend already
+    turns the flag off when `PENPOT_DEVENV=true`
+    (`frontend/src/app/config.cljs`); the backend has no such default.
+    (The code was read here; the failure was not reproduced.)
+51. **`stop-devenv` leaves stopped containers behind.** It picks its
+    targets from `list-running-instances`, which reads `docker ps`. A
+    container stopped by a Docker daemon restart or a host shutdown is
+    never removed, and its next start meets the old container.
+52. **A start from another checkout recreates the shared Postgres.**
+    `docker-compose.infra.yml` mounts `postgresql.conf` and the init
+    script by a path relative to the checkout. `ensure-infra-up` from
+    another checkout (any wsN copy, or a worktree) sees a changed
+    configuration and recreates Postgres, which drops the connections of
+    every running backend. When the checkout that started it is removed,
+    the container cannot start again. (The compose file was read here.)
+
 ## 5. Design
 
 ### 5.1 Concepts and principles
@@ -716,7 +743,7 @@ starts. Consequences:
 |---|---|---|---|
 | `[defaults]` | `profile` | a profile name | `full` |
 | `[defaults]` | `services` | list | from the profile: `frontend, storybook, exporter, backend` |
-| `[defaults]` | `database` | `shared`, `own` | `shared` |
+| `[defaults]` | `database` | `shared`, `own`, or a database name (section 5.14) | `shared` |
 | `[defaults]` | `flags` | list of Penpot flags, `enable-…` or `disable-…`; joined across layers, not replaced | none |
 | `[backend]` | `heap` | size | to be measured (~1g) |
 | `[backend]` | `db_pool` | number | 20, as today |
@@ -1148,6 +1175,15 @@ The rule:
   local backend, and stops the infra when the count is zero.
 - `svc ensure backend` in a workspace started without infra starts it
   first.
+- A start never recreates infra that is running (problem 52): it starts
+  only the infra services that are missing, with `--no-recreate`, so
+  the backends already connected keep their connections. It recreates
+  Postgres only when a mount source of the running container is gone,
+  since that container could not start again. A change to the infra
+  configuration takes effect once the infra has come down.
+- `stop-devenv` selects its targets from `docker ps -a`, so a container
+  that stopped outside the devenv is removed too, with its volumes kept
+  (problem 51).
 
 Infra can follow the same idea through compose profiles: `ldap` is rarely
 needed and could start on demand.
@@ -1209,7 +1245,10 @@ the services. `svc status` reads, at the moment it is called:
 and adds the ones that are down. It costs one `docker exec` per running
 workspace. pdv's `status` (problem 38) becomes this command:
 for a workspace that is down or broken it shows the container's state
-and its last log lines.
+and its last log lines. A container that exited with 0, or with 143
+(the SIGTERM of `docker stop`, a daemon restart or a host shutdown), is
+reported as stopped, with no log tail; any other exit code is a
+failure.
 
 Build status is the most useful field day to day: "is my compile done,
 and did it break", without opening tmux.
@@ -1340,7 +1379,9 @@ it; the two layers above do not depend on it.
 **Guidance.** A skill (`.agents/skills/devenv-services/`) and
 `mem:devenv/core` tell agents to use `svc ensure`, `test` and `exec`,
 and not to start their own JVMs or worktrees inside the workspace, or
-call `docker exec`.
+call `docker exec`. An agent that needs the API reads its account from
+`.devenv/agent.json`, written when the workspace has a database of its
+own (section 5.14).
 
 ### 5.8 Agents and workspaces
 
@@ -1431,7 +1472,11 @@ the agreed numbers.
 
 pdv's cap is `-Xmx768m`, in daily use by its author and far below the
 sizes proposed here. Whether a cold compile of all three builds passes
-at that size is not known; spike 0.2 starts from it.
+at that size is not known; spike 0.2 starts from it. The backend's need
+also depends on the data: pdv's author raises it to 2 GiB to import
+large files from the Penpot hub, which fail at 768 MiB. The `heap` key
+of `[backend]` covers that case from the configuration file, and spike
+0.2 includes such an import.
 
 | Setting | Today | To test |
 |---|---|---|
@@ -1801,8 +1846,8 @@ two branches to compare.
 | Value | Meaning | Phase |
 |---|---|---|
 | `shared` (default) | As today. | — |
-| `own` | An empty database and bucket for this workspace. The backend creates the schema at first start; a development user and an access token are seeded. | 4C |
-| `clone` | A copy of the shared database and bucket, taken when the workspace's database is created. | after 4C, once its checks are designed |
+| `own` | The workspace's own database and bucket, `penpot_wsN` and `penpot-wsN`, created empty. The backend creates the schema at first start, then the default seed runs (below). | 4C |
+| a name | A database and bucket of that name. For work that needs more than one per workspace: a clean database for a scratch task while `own` keeps its data, or a copy made by `db clone`. Created empty and seeded when missing, used as they are when they exist. | 4C |
 
 ```toml
 [ws.1]
@@ -1811,17 +1856,29 @@ database = "own"
 
 ```
 ./manage.sh run-devenv --ws 2 --db own
-./manage.sh db status              # which database each workspace uses, with sizes
-./manage.sh db reset --ws 2        # empty this workspace's own database
+./manage.sh run-devenv --ws 2 --db ws2_scratch   # a clean database beside ws2's own
+./manage.sh db status              # which database each workspace uses, with sizes; unused ones listed
+./manage.sh db reset --ws 2        # empty the workspace's current database and seed it again
+./manage.sh db verify --ws 2       # open every file of that database with this branch's code
+./manage.sh db drop ws2_scratch    # remove a database and its bucket that no workspace uses
+./manage.sh db clone --ws 2 --as ws2_migration   # later: copy what ws2 uses now, and switch to it
 ```
 
 **How it works**
 
 - **Same servers, different names.** The workspace gets
-  `postgresql://postgres/penpot_wsN` and the bucket `penpot-wsN` on the
-  shared Postgres and object store. Both already reach the container as
-  variables, so only their values change. No second Postgres: it would
-  cost memory and add nothing.
+  `postgresql://postgres/<name>` and the bucket of the same name, with
+  `_` written as `-`, on the shared Postgres and object store. Both
+  already reach the container as variables, so only their values
+  change. No second Postgres: it would cost memory and add nothing.
+- **Names.** `own` is `penpot_wsN`. A name given by the developer is
+  lower case, `a-z`, `0-9` and `_`, at most 40 characters; `penpot` and
+  the test databases (`penpot_test`, `penpot_test_wsN`) are refused.
+  Each database the devenv creates records the workspace that created
+  it and when, in a `devenv_meta` table, which the backend's migrations
+  ignore. pdv names its databases after the worktree directory; the
+  plan names them after the workspace, its unit, and takes pdv's names
+  through the name value.
 - **Creating them is existing code.** The database is created the way
   `ensure-instance-test-database` creates test databases today, and the
   backend applies its migrations to an empty database. `setup_s3_bucket`
@@ -1829,33 +1886,64 @@ database = "own"
 - **Database and bucket go together.** Storage rows in a database point
   at objects in a bucket. A database of its own with the shared bucket
   would let a delete in one break the other, so each has its own.
-- **Seeding `own`.** A development user and an access token, so a
-  person can log in and an agent can call the API. Today's tools do half
-  of it: `backend/scripts/manage.py create-profile` creates a user, but
-  `manage.py` has no command for access tokens, it reaches the backend
-  through the PREPL server, which runs only with `enable-prepl-server`,
-  and it needs `python3-tabulate`, which the image has and a host may
-  not. So the seeding runs inside the container after the backend is
-  ready, and adds what is missing: a token command in `manage.py`, or a
-  small helper evaluated over the backend's nREPL. Which of the two is
-  decided in phase 4C.
+- **The default seed.** An owner with a team, so a person can log in,
+  and an agent user with an access token, so an agent can call the API.
+  It runs in the container once the backend answers, over the backend's
+  nREPL (port 6064), with Penpot's own commands; pdv's `share/seed.clj`
+  does this today and is the starting point. Port 6063 is the JSON
+  command REPL (`app.srepl/json-repl`) and cannot evaluate Clojure
+  forms. `backend/scripts/manage.py` is not used: it has no command for
+  access tokens, it needs the PREPL server (`enable-prepl-server`) and
+  `python3-tabulate`. The seed records what it created in the database,
+  so a second run changes nothing.
+- **The agent's credentials** go to `.devenv/agent.json` in the
+  workspace, mode `0600` and ignored by git, as the MCP configurations
+  in `.devenv/mcp/` are: the host-facing URL, the email, the token and
+  the database name. Inside the container the URL is always
+  `https://localhost:3449`. `db reset` writes the file again. From pdv,
+  which writes `.pdv-agent.json` at the root of the tree.
 - **Tools follow the workspace.** `scripts/psql` today takes `--ws` only
   with `--test`, for the test database, and always opens the main
   database `penpot` otherwise. It changes to read the workspace's
   database name, so `scripts/psql --ws 2` opens `penpot_ws2` when ws2 has
   its own. `jobs`, if it is kept, does the same.
-- **Nothing is dropped automatically.** `stop-devenv` keeps the database
-  and the bucket; `db reset` and removing a workspace's data are explicit
-  commands. `du` lists them.
+- **Nothing is dropped automatically.** A database outlives
+  `stop-devenv` and the workspace's switch to another one. `db status`
+  and `du` list the databases no workspace uses, with the workspace that
+  created them; only `db drop` removes one, and it refuses a database in
+  use. `db reset` acts on the workspace's current database and refuses
+  `shared`. pdv drops the database of a worktree that is gone; the plan
+  does not (principle 6). pdv also rebuilds a database when its seed
+  changes; the plan warns instead, unless the seed set asks for the
+  rebuild (`new-devenv-later.md`, section 6).
 - **Sessions.** Two workspaces with different databases have different
   users, but the browser holds one `localhost` session cookie for both
   (problem 48). Phase 4C needs the session isolation that phase 3
   decides (section 5.15).
+- **Richer data later.** Seeding from a repository of `.penpot` files,
+  as pdv does with its fixture profiles, is kept for later
+  (`new-devenv-later.md`, section 6).
 
-**`clone`: a copy of the shared data, later.** It is the more useful
-setting for a branch that changes the schema or the file format, and
-the harder one to make safe, so it waits until `own` has shipped and
-spike 0.23 has answered.
+**`db verify`: the files against this branch's code.** A file in the
+database stays at the version of the code that last wrote it, and is
+migrated when someone opens it. `db verify` opens every file of the
+workspace's database read-only: `app.binfile.common/get-file` with
+`:read-only? true` in a transaction that rolls back, then
+`app.common.files.validate/validate-file-schema!`, because a read checks
+nothing for a file that needs no migration. Nothing is written, so a
+second run tests the same stored state. It prints one row per file with
+its verdict and the schema paths of a failure, and exits 3 when any
+file fails. From pdv's `seed verify`, which checks the files its seed
+imported.
+
+**`db clone`: a copy of the current data, later.** It copies the
+database and bucket the workspace uses now, shared or its own, into a
+new name, and switches the workspace to the copy. It is the setting for
+a branch that changes the schema or the file format: the migration runs
+on the copy, `db verify` checks the files, and `--db` with the old name
+goes back to data the migration never touched. It is the harder one to
+make safe, so it waits until `own` has shipped and spike 0.23 has
+answered.
 
 - **Clone method.** `pg_dump` piped into the new database works while
   other backends are connected, and takes seconds at this size. (A
@@ -1879,30 +1967,31 @@ spike 0.23 has answered.
   3. a file with media opens and its images load.
 
   A clone that fails any step is removed and the command says which
-  step failed.
-- **Refreshing an existing copy.** `db clone` on a workspace that
-  already has one builds the new pair beside the old one, named with a
-  suffix, and validates it with the steps above. Only then does the
-  workspace's record move to the new pair; the old pair is removed after
-  the backend has run on the new one. A refresh that fails or is killed
-  leaves the old pair in use; `db status` lists what it left and the
-  next `db clone` removes it.
+  step failed. The source is never touched.
+- **Cloning onto a name that exists** builds the new pair beside the
+  old one, named with a suffix, and validates it with the steps above.
+  Only then does the workspace's record move to the new pair; the old
+  pair is removed after the backend has run on the new one. A clone
+  that fails or is killed leaves the old pair in use; `db status` lists
+  what it left and the next `db clone` removes it.
 
 **What it changes elsewhere**
 
-- Tasks and cron of an `own` or `clone` workspace are fully separate, so
-  the caveats in appendix A do not apply to it.
+- Tasks and cron of a workspace on a database of its own are fully
+  separate, so the caveats in appendix A do not apply to it.
 - The migration warning of `svc status` (section 5.6) points at
-  `--db own` when the workspace uses the shared database.
+  `--db own`, and later `db clone`, when the workspace uses the shared
+  database.
 - Connections are not a limit: the server allows 160, a backend pool is
   at most 20.
 
 **Recommendation.** Keep `shared` as the default, by principle 1. Use
 `own` for agent workspaces that change data, for any branch that changes
 the schema or the file data version, and for clean-state reproduction;
-`clone` when it arrives, for the same branches when they need realistic
-data. One case is out of scope: a branch that changes the Postgres
-version needs its own infra.
+a name for a clean database beside `own`; `db clone` when it arrives,
+for the same branches when they need realistic data. One case is out
+of scope: a branch that changes the Postgres version needs its own
+infra.
 
 ### 5.15 A deployed backend in place of the local one
 
@@ -2044,10 +2133,13 @@ same answer.
 ### 5.16 Existing tooling to merge: pdv
 
 A colleague has published the wrapper they use every day:
-[pdv](https://github.com/alvorithm/pdv), about 1,400 lines of bash and a
-480-line test harness, under the MPL 2.0 like Penpot. This section is
-based on its code, read in full on 2026-11-12, and on pull request
-#12808. It was not run here.
+[pdv](https://github.com/alvorithm/pdv), under the MPL 2.0 like Penpot.
+This section is based on its code, read in full on 2026-11-12 at
+`65c10e3` and again on 2026-11-19 at `0ca38d7`, and on pull request
+#12808. At `0ca38d7` it is about 2,600 lines of bash, a 600-line test
+harness, and for its seeding a 1,170-line Babashka driver and a
+900-line Clojure engine, both run in the container. It was not run
+here.
 
 **What it is.** A command, `pdv`, on top of a checkout's `manage.sh`. It
 loads `manage.sh` and calls its functions, so ports, names, volumes and
@@ -2063,6 +2155,10 @@ windows:
 | `plan` | prints the windows and commands a selection would create |
 | `acl` | grants the container user write access to the mounted tree (rootless Docker) |
 | `tune` | repairs after a start, safe to repeat: `config.js`, the clojure-lsp setting, the skills link, the cargo home, the image check |
+| `run --db NAME`, `run --seed PROFILE` | the worktree's own database and bucket, `pdvwt_<slug>` after the worktree directory, seeded from a profile; `--db penpot` is the shared one |
+| `seed`, `seed status` | rebuild the database from its profile; show the profile, its hash, the schema head and the files |
+| `seed verify` | open every seeded file read-only with the tree's code, one verdict per file |
+| `bundle save` | export a project into the fixture repository |
 
 **It is the first part of this plan, built outside the repository.** Its
 author states the same goal: everything pdv does works around something
@@ -2081,6 +2177,12 @@ change to Penpot that makes it unnecessary. Mapping:
 | `test/parity.sh` | tests of the port (section 5.2), the "nothing changes" rule (section 7) | Adopted as the regression check of every phase, from phase 1; see below. |
 | a wsN slot that links to a git worktree | workspaces and git (section 5.11) | Keeps working as today, from the host. The plan keeps clones for its own workspaces and adds a git remote for each. |
 | the recreate on a removed network, `safe.directory`, the cargo home, the image check, `config.js`, the clojure-lsp setting, the skills link, the tmux setting | — | New to this plan: problems 37 to 45, items 1.16 and 1.18 to 1.24, in phase 0 and the image release. |
+| a database and bucket per worktree, `pdvwt_<slug>`, by default; `--db NAME` | databases of their own (section 5.14, phase 4C) | Opt-in, per workspace (`penpot_wsN`), with a name value that takes pdv's names. The database of a removed worktree is listed as unused, not dropped. |
+| the built-in profile seeded over the backend's nREPL (`seed.clj`); `.pdv-agent.json` | the default seed and the agent's credentials (item 4C.2) | Adopted: the engine is the starting point; the credentials go to `.devenv/agent.json`. |
+| `seed verify` | `db verify` (item 4C.5), spike 0.23 | Adopted, over every file of the database. |
+| profiles in a fixture repository, `bundle save`, the rebuild when a profile changes | seed sets (`new-devenv-later.md`, section 6) | Kept for later. A changed set warns; `force_db_reset` in the set asks for the rebuild. |
+| `backend_heap` in a profile | `heap` of `[backend]` (section 5.9) | The setting stays in the configuration; the 2 GiB import goes into spike 0.2. |
+| the admin console off in the backend, `stop` of stopped containers, the shared Postgres left alone, exit 0 and 143 as stopped | — | New to this plan: problems 50 to 52, items 1.27 to 1.29, and section 5.5. |
 
 **What pdv does not have.** An earlier description of the colleague's
 tooling listed `jobs` (recent backend tasks of a workspace's tenant),
@@ -2116,8 +2218,10 @@ checkout, and the offline mode reads `start-tmux.sh` line by line. Both
 stop working once phase 2 changes those files. So the reference becomes
 a recording: the windows, ports, mounts and state of a workspace started
 from the commit before phase 2, kept with the tests. The harness is
-adapted from a pinned pdv revision, named in the pull request, so a
-later change to pdv cannot change what the recording means. Its paths are relative to
+adapted from a pinned pdv revision, `0ca38d7` or later, named in the
+pull request, so a later change to pdv cannot change what the recording
+means. Its checks of pdv's database naming are left out, since the plan
+names databases its own way. Its paths are relative to
 the workspace and the home directory, because the mount sources differ
 from one machine to another.
 
@@ -2143,7 +2247,10 @@ can be copied.
 Not carried over, because the move makes them unnecessary: loading
 `manage.sh` from outside by sourcing it; the start script pdv generates
 and copies into the container; `_JAVA_OPTIONS`; the copy of `config.js`
-kept in the home volume.
+kept in the home volume. From pdv's seeding: the bash half
+(`lib/pdv-seed.sh`), by principle 8; a database named after the
+worktree by default, and its removal with the worktree (principle 6);
+the database choice and the heap kept in the worktree's git directory.
 
 **What else the plan takes**
 
@@ -2209,16 +2316,24 @@ kept in the home volume.
    without the frontend watchers, on their machine. In line with section
    3.1: 11 GiB here before the language servers, about 13.5 GiB with
    them.
-5. **An idea for later.** The colleague proposes filling a workspace's
-   data from a git repository of `.penpot` files, through the backend's
-   nREPL. It is a candidate for seeding an `own` database (section 5.14,
-   phase 4C).
+5. **Seeding.** The colleague's idea of filling a workspace's data from
+   a git repository of `.penpot` files, through the backend's nREPL, is
+   now in pdv. Its engine gives `own` the default seed and `db verify`
+   (section 5.14, phase 4C); its profiles and fixture repository are
+   kept for later (`new-devenv-later.md`, section 6).
+6. **An agent's setup guide.** `docs/setup-for-agents.md` takes an agent
+   through setting the devenv up on someone else's machine: each step
+   says whether it runs on the host or in the container, the output
+   that means success, and the failures to expect. It is the model for
+   the setup documentation of journey 6.1 and phase 4A.
 
 **The language.** pdv is bash. Its author proposes Babashka for the
 port and accepts Python as the second choice. With the gateway out of
 the roadmap, the reason that kept the choice at Python is gone, and the
 question is open again (section 5.2), to be decided at the start of
-phase 3. Either way the port, if it happens, goes one command at a time
+phase 3. pdv's author wrote its seeding in Babashka, run in the
+container with the image's `bb`. The plan takes that code, which
+favours Babashka: with Python, its driver would be written again. Either way the port, if it happens, goes one command at a time
 with the harness as judge, as the author proposes, and nothing before
 phase 3 needs it.
 
@@ -2266,7 +2381,7 @@ for delivery order, and this table follows it.
 | `--yes` | answer the confirmation for a script | phase 4A |
 | `--profile NAME` | start with a named profile | phase 4B |
 | `--with LIST`, `--without LIST` | add or drop services from the profile's list for this start | phase 4B |
-| `--db shared` or `own` | the workspace's database | phase 4C |
+| `--db shared`, `own` or a name | the workspace's database (section 5.14) | phase 4C |
 | `--branch REF` | put the workspace on that branch | phase 4D |
 
 **Workspace lifecycle**
@@ -2319,8 +2434,10 @@ All of them take `--ws N` on the host and none inside the container.
 | Command | Flags | Since |
 |---|---|---|
 | `db status` | `--json` | phase 4C |
-| `db reset` | `--ws N` | phase 4C |
-| `db clone` | `--ws N` | after 4C, when its checks are designed (section 5.14) |
+| `db reset` | `--ws N`; empties the workspace's database and seeds it again | phase 4C |
+| `db verify` | `--ws N`; opens every file with the branch's code | phase 4C |
+| `db drop` | `NAME`; refuses a database in use | phase 4C |
+| `db clone` | `--ws N --as NAME` | after 4C, when its checks are designed (section 5.14) |
 | `jobs` | `--ws N`; recent backend tasks of the workspace's tenant | open (section 8) |
 | `report` | `--ws N`; bug-report checklist with container and tenant filled in | open (section 8) |
 
@@ -2602,14 +2719,18 @@ workspace, call `docker exec`, capture tmux panes. From: phase 3
    an access token seeded.
 2. The migration runs against that database. Every other workspace keeps
    working on the shared data, untouched.
-3. To start again: `db reset --ws 2`.
-4. Someone whose workspace runs on the shared database and whose branch
+3. `./manage.sh db verify --ws 2` opens every file with the branch's
+   code and names the ones that fail.
+4. To start again: `db reset --ws 2`. For a clean database without
+   losing this one: `--db ws2_scratch`.
+5. Someone whose workspace runs on the shared database and whose branch
    changes the migrations sees it in `svc status`, which names this
    option.
 
-A copy of the shared data in place of an empty database (`db clone`)
-comes later, once its checks are designed (section 5.14). From: phase
-4C.
+From: phase 4C. Later, `db clone --ws 2 --as ws2_migration` copies the
+data the workspace uses now, so the migration runs on realistic data
+and `--db` with the old name goes back to the untouched original
+(section 5.14).
 
 ### 6.10 A laptop with 16 GB
 
@@ -2752,9 +2873,12 @@ harness once phase 1 has landed it.
 | 1.16 | A container whose network is gone is recreated at start, with its volumes kept; `--recreate` forces it | `manage.sh` | — |
 | 1.20 | A notice at start when the container's image is older than the local one, or the local one is behind the registry | `manage.sh` | — |
 | 1.21 | `config.js` written from `PENPOT_FLAGS` when it is missing, on the host before the container starts; the agentic pre-flight and the copy on first sync removed | `manage.sh` | — |
+| 1.27 | The admin console off in the devenv backend, as in the frontend: with `PENPOT_DEVENV=true`, `_env` puts `disable-admin-console` before the developer's flags, and `enable-admin-console` turns it on (problem 50) | `backend/scripts/_env` | — |
+| 1.28 | `stop-devenv` selects its targets from `docker ps -a`, so `--ws N` and `--all` remove a stopped container too, volumes kept (problem 51) | `manage.sh` | — |
+| 1.29 | `ensure-infra-up` never recreates running infra: `--no-recreate` without `--remove-orphans`; Postgres is recreated only when a mount source of the running container is gone (problem 52) | `manage.sh` | — |
 
-1.11, 1.16, 1.20 and 1.21 come from pdv (section 5.16); each leaves
-pdv as the last rule above says.
+1.11, 1.16, 1.20, 1.21 and 1.27 to 1.29 come from pdv (section 5.16);
+each leaves pdv as the last rule above says.
 
 ### Image release
 
@@ -2956,19 +3080,22 @@ Needs phase 3. Spike 0.23 first.
 
 | # | Change |
 |---|---|
-| 4C.1 | `--db own` and the `database` key: an empty database and bucket per workspace on the shared servers; `db status`, `db reset` |
-| 4C.2 | Seeding: a development user, and an access token for agents. `backend/scripts/manage.py` can create a profile but has no command for access tokens, talks to a running backend through its PREPL server (`enable-prepl-server`), and needs `python3-tabulate`; the seeding adds a token command there or uses a backend nREPL helper |
+| 4C.1 | `--db own`, `--db NAME` and the `database` key: an empty database and bucket per workspace, or under a name, on the shared servers, recorded in `devenv_meta`; `db status` with the unused ones, `db reset`, `db drop` |
+| 4C.2 | The default seed: an owner with a team, and an agent user with an access token, created over the backend's nREPL from pdv's `share/seed.clj`; the agent's credentials in `.devenv/agent.json`, ignored by git |
 | 4C.3 | `scripts/psql` follows the workspace: today `--ws` works only with `--test` and the main database is always `penpot`; it reads the workspace's database name |
 | 4C.4 | The session isolation decided in phase 3 (section 5.15), required here: two workspaces with different databases share the `localhost` cookie |
+| 4C.5 | `db verify`: every file of the database opened read-only with the branch's code, one verdict per file, exit 3 on a failure |
 
 **Done when**
 
 | What | How to check |
 |---|---|
-| An empty database is usable | after `--db own`: log in with the seeded user, and the seeded token works against the API |
+| An empty database is usable | after `--db own`: log in with the seeded user, and the token in `.devenv/agent.json` works against the API, from the host and from the container |
+| A named database sits beside `own` | `--db ws2_scratch` on a ws2 that has its own: both exist; `db status` lists `penpot_ws2` as unused; `--db own` returns to it unchanged |
+| `db verify` judges files | on a database with a file saved by a newer branch, run from an older one: that file fails, the others pass, the exit code is 3 |
 | `psql` reaches it | `scripts/psql --ws 2` opens `penpot_ws2` |
 | Sessions do not collide | logged in to ws0 and to a ws2 with its own database at once, by the decided means: both reload logged in; logging out of one leaves the other logged in |
-| Data is never dropped by accident | `stop-devenv` keeps the database and the bucket; only `db reset` empties them |
+| Data is never dropped by accident | `stop-devenv` keeps the database and the bucket; only `db reset` empties them and `db drop` removes them; `db drop` refuses a database in use and `db reset` refuses `shared` |
 | Migrations stay where they ran | a migration applied in ws2's database is absent from the shared one |
 
 `db clone` comes after, once spike 0.23's answers give it its checks
@@ -3148,17 +3275,20 @@ devenv image, and stays on the reference and rootless machines.
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
 | Agent browser | The developer's Chrome, as today; or the optional `browser` service in the container (phase 4E). |
 | Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree by hand keeps working. |
-| Databases | Shared by default, as today. `own` (empty) per workspace, with its own bucket, as opt-in. A copy of the shared data comes after, once its checks are designed. |
+| Databases | Shared by default, as today. `own` (empty, `penpot_wsN`) or a database named by the developer, each with its own bucket, as opt-in. A copy of the current data (`db clone`) comes after, once its checks are designed. Nothing is dropped without `db reset` or `db drop`; unused databases are listed. |
+| Seeding | The default seed, an owner and an agent with a token, over the backend's nREPL, from pdv's `seed.clj`; the credentials in `.devenv/agent.json`. `db verify` opens every file with the branch's code. Seed sets from a repository of `.penpot` files are deferred: a changed set warns, and `force_db_reset` in the set asks for the rebuild. |
+| Admin console | Off in the devenv backend by default, as in the frontend; `enable-admin-console` turns it on (item 1.27). |
 | Agent profile | Agents mostly edit code, so `agent` has a live frontend. A static frontend is one flag away for tasks that do not touch it. |
 | Optional services | The plugins runtime, the renderer and the media processor get their own services, off by default. |
 | MCP gateway | A separate proposal (`new-devenv-gateway.md`), picked up only if `start-coding-agent --ws new` proves not to be enough; if built, in `mcp/` on the TypeScript SDK. |
-| Deferred | Scratch checkouts, branch-change automation, the status widget, remote control and the extras (`new-devenv-later.md`). |
+| Deferred | Scratch checkouts, branch-change automation, the status widget, remote control, the extras and seed sets (`new-devenv-later.md`). |
 | Deployed backend | Any workspace that needs neither an up-to-date backend nor its own database may use one, with `backend:remote` and an address set by the developer. |
 
 ### Open
 
 - **The CLI's language**, Python with the standard library only or
   Babashka (section 5.2). Decided at the start of phase 3, for `svc`.
+  The seeding taken from pdv is Babashka and Clojure (section 5.16).
 - **Session isolation.** Every workspace and the deployed-backend proxy
   serve `https://localhost` on different ports, and cookies are scoped
   by host, not port. Distinct host names per workspace, or a browser
@@ -3172,6 +3302,8 @@ devenv image, and stays on the reference and rootless machines.
   `subscriptions`, `login-with-ldap` and `demo-users` until someone
   sets them. Sending the base to the frontend too would make them
   agree, and would change what someone who configures nothing sees.
+  The admin console already agrees: both sides turn it off from
+  `PENPOT_DEVENV` (item 1.27).
 
 ## 9. Not verified: the spikes
 
@@ -3219,7 +3351,7 @@ on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
 |---|---|---|---|
 | 0.13 | Does pdv give the same workspace as `manage.sh` on rootful Docker too? | on this machine, from a pinned pdv revision: `test/parity.sh`, then `test/parity.sh --live --fast --ws N` on a workspace nobody is using (the live mode removes that workspace's container) | each difference is fixed in pdv, or written down as intended, before anything is taken from it |
 | 0.1 | Are the measurements repeatable? | run the sampler of appendix B on three cold starts of a full workspace, without stray checkouts; time until the editor opens a file | the targets in the "done when" tables are reset from the new numbers |
-| 0.2 | Which heap limits hold, and what do they cost? | agree first how much slower a cold start may get. Then start with pdv's `-Xmx768m` for every JVM, then with the proposed limits: cold compile of all three builds, time until the editor opens a file, a real export (the baseline had none), the unit tests, the backend tests; peak memory of each; raise until none fails, then add headroom | the limit is whatever passes; the memory targets follow |
+| 0.2 | Which heap limits hold, and what do they cost? | agree first how much slower a cold start may get. Then start with pdv's `-Xmx768m` for every JVM, then with the proposed limits: cold compile of all three builds, time until the editor opens a file, a real export (the baseline had none), the unit tests, the backend tests, an import of a large file from the Penpot hub (pdv needs 2 GiB for some); peak memory of each; raise until none fails, then add headroom | the limit is whatever passes; the memory targets follow |
 | 0.3 | Do the shadow-cljs JVMs give memory back? | try the periodic collection of G1, then ZGC and Shenandoah; read the committed heap ten minutes after the compile | keep the heap limit alone |
 | 0.5 | How fast is a warm start? | start with pdv, which keeps the caches: restart with nothing changed and time it; then pull a large update, and switch between distant branches with the same dependencies, and look for stale output each time; ask pdv's author when a kept cache has gone wrong | `auto` stays opt-in with a warning, or the stamp covers more |
 | 0.12 | Is pdv's write-access grant all that rootless Docker needs? | on the colleague's rootless setup: the live harness in ws0, in a copied wsN and in a worktree; note every failure | rootless stays unsupported and the document says so |
@@ -3244,7 +3376,7 @@ on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
 
 | # | Question | How to try it | If the answer is no |
 |---|---|---|---|
-| 0.23 | Does an empty database with its own bucket work, and does a newer file version really lock out older code? Can a copy of the shared data be proven complete? | create a database and bucket by hand, start a backend on them, seed a user and token. Save a file from a branch with a newer version and open it from `develop`. For the copy: `pg_dump` and a bucket copy while the storage clean-up runs on the source; list the objects the dump's storage rows reference and check each exists in the copy; start the target branch on the copy and open a file with media; make the check fail on purpose, and a migration fail, and see that the old copy stays in use | `own` only; the lockout comes off the list of reasons |
+| 0.23 | Does an empty database with its own bucket work, and does a newer file version really lock out older code? Can a copy of the current data be proven complete? | create a database and bucket by hand, start a backend on them, seed a user and token with pdv's `seed.clj`. Save a file from a branch with a newer version and open it from `develop`, then open it read-only the way pdv's `seed verify` does (section 5.14, `db verify`). For the copy: `pg_dump` and a bucket copy while the storage clean-up runs on the source; list the objects the dump's storage rows reference and check each exists in the copy; start the target branch on the copy and open a file with media; make the check fail on purpose, and a migration fail, and see that the old copy stays in use | `own` only; the lockout comes off the list of reasons |
 
 **Before phase 4D**
 
