@@ -630,6 +630,11 @@ around six more; Penpot's own test notes, up to `9333065`
     `resources/public/js`: nothing (a blank page), the watcher's dev
     build, whose devtools client shows a red "Reconnecting..." overlay
     once the watcher is gone, or a release bundle older than the source.
+    Since `ef5e7e7083` (2026-12-04) a release build writes its bundle
+    under `js/<version>/`, and the watcher keeps `js/main.js`.
+    `select-worktree` (section 5.11) checks for `js/main.js` only, so it
+    refuses a checkout built by `frontend/scripts/build` alone, and
+    accepts a dev build whatever its age.
 58. **Backend tests on a shared cluster fail without a defect.** The
     audit consumers read only below the oldest transaction still open
     in the whole Postgres cluster, and transaction ids are cluster-wide.
@@ -642,6 +647,22 @@ around six more; Penpot's own test notes, up to `9333065`
     channels and can park the message bus loop; graph sync, websocket
     notifications and realtime collaboration then stay dead until the
     process restarts. (pdv's author's report.)
+
+### Found in Penpot at `45cdf36`
+
+Penpot up to `45cdf36` (2026-12-11) adds no problem to this list; pdv
+has no commit after `e58008e`. Three changes move parts of the design.
+Read, not run.
+
+- `select-worktree` (`6510146edf`, pull request #13704) points the
+  devenv's nginx at another built checkout, through an included file.
+  It changes workdir mode (section 5.11), the nginx step of the
+  deployed backend (section 5.15) and what `svc status` reports
+  (section 5.5).
+- The exporter's `build:test` builds the renderer first
+  (`85742c04b9`), which `test exporter` must also do (section 5.7).
+- Release builds put their bundle under `js/<version>/`
+  (`ef5e7e7083`; problem 57).
 
 ## 5. Design
 
@@ -1287,7 +1308,11 @@ the services. `svc status` reads, at the moment it is called:
 - the memory of each service's process tree and of the container
   (`/sys/fs/cgroup/memory.current`),
 - the dependency stamps of section 5.6,
-- whether the container's image is older than the local one (problem 41).
+- whether the container's image is older than the local one (problem 41),
+- the checkout nginx serves, from `/etc/nginx/penpot-checkout.conf`.
+  When `select-worktree` has chosen another one (section 5.11), the
+  frontend's build status describes a tree the browser does not load,
+  so `svc status` names the served checkout beside it.
 
 ```json
 {
@@ -1394,7 +1419,7 @@ without a JVM.
   | Module | Compiles with | Runs |
   |---|---|---|
   | `frontend` | its running shadow-cljs server when the watcher is up (`shadow/compile :test` over nREPL on 3447): no new JVM, warm compiler. Otherwise a JVM of its own | `node target/tests/test.js` in `frontend/` |
-  | `exporter` | its own running server when the exporter is in `watch` mode, over the nREPL port it writes to `exporter/.shadow-cljs/nrepl.port` (`exporter/shadow-cljs.edn` sets no fixed port, unlike the frontend's); otherwise a JVM of its own | `node target/tests/test.js` in `exporter/` |
+  | `exporter` | its own running server when the exporter is in `watch` mode, over the nREPL port it writes to `exporter/.shadow-cljs/nrepl.port` (`exporter/shadow-cljs.edn` sets no fixed port, unlike the frontend's); otherwise a JVM of its own. The renderer is built first (`build:wasm`), as the exporter's `build:test` does since `85742c04b9`: the tests load its generated `shared.js`, which a clean checkout lacks | `node target/tests/test.js` in `exporter/` |
   | `common` | always a JVM of its own: no service keeps a compiler for it | the Clojure tests (`clojure -M:dev:test`), then the ClojureScript ones; both, as `scripts/ci` does today |
   | `backend` | the warm test JVM, the `testjvm` service, built on Penpot's `backend/scripts/test-repl` (pull request #12808, section 5.16): no start-up cost per run | in that JVM |
 
@@ -1781,14 +1806,28 @@ output and in caches that every workspace downloads again.
      both needs. Nothing in the devenv runs git inside the container
      to decide anything, so such a slot loses no feature: the
      dependency check of section 5.6 hashes files.
-   - **Workdir mode is ws0's, and refuses worktrees.** Since
-     `151d53d2d7` (2026-12-06), `run-devenv --workdir DIR` mounts a
-     host directory at `/home/penpot/workdir` and its `DIR/penpot` at
-     `/home/penpot/penpot`, so sibling repositories are visible in the
-     container. It is ws0 only (no `--ws`, no `--sync`), and refuses a
-     checkout with a `.git` file. The plan keeps it as it is: a
-     workspace stays a full clone, and workdir mode is another way to
-     run ws0.
+   - **Workdir mode is ws0's; its main checkout cannot be a
+     worktree.** Since `151d53d2d7` (2026-12-06), `run-devenv --workdir
+     DIR` mounts a host directory at `/home/penpot/workdir` and its
+     `DIR/penpot` at `/home/penpot/penpot`, so sibling repositories are
+     visible in the container. It is ws0 only (no `--ws`, no `--sync`),
+     and refuses a checkout with a `.git` file. The plan keeps it as it
+     is: a workspace stays a full clone, and workdir mode is another way
+     to run ws0.
+   - **Nginx can serve another checkout's frontend.** Since
+     `6510146edf` (2026-12-11), `select-worktree NAME` inside the
+     container makes nginx serve the frontend and static files of
+     `~/penpot`, `~/workdir/NAME` or `~/workdir/worktrees/NAME`, the
+     first that has a `.git` and a built `js/main.js`. A worktree
+     qualifies: the command checks that `.git` exists and runs no git.
+     The backend stays the one already running. `nginx.conf` includes
+     `/etc/nginx/penpot-checkout.conf`, which sets `$penpot_checkout`;
+     the command replaces that file with sudo after `nginx -t` on a
+     candidate, reloads, and restores the old file if the reload fails.
+     This is Penpot's way to look at several checkouts with one backend
+     and one database; a workspace remains the way to get a backend and
+     ports of its own. The plan keeps it as it is, and `svc status`
+     names the served checkout (section 5.5).
    - **Considered: worktrees for every new workspace.** Commits would
      be in the main repository at once, and the copy of `.git` saved.
      Against it: the main `.git` must be mounted in every container at
@@ -2136,9 +2175,11 @@ address written in seven places, and the exporter's in one. With
 with the `Host` header and the TLS server name set to it.
 
 **The nginx file is in the image today.** The Dockerfile copies
-`docker/devenv/files/nginx.conf` to `/etc/nginx/nginx.conf` (line 534)
-and the `Caddyfile` to `/home/Caddyfile` (line 543), and `init.sh`
-starts both as root before tmux runs. So:
+`docker/devenv/files/nginx.conf` to `/etc/nginx/nginx.conf` (line 580)
+and the `Caddyfile` to `/home/Caddyfile` (line 591), and `init.sh`
+starts both as root before tmux runs. Since `6510146edf` the image also
+ships `/etc/nginx/penpot-checkout.conf`, which `nginx.conf` includes
+and `select-worktree` rewrites (section 5.11). So:
 
 - The template is read from the branch, at
   `docker/devenv/files/nginx.conf`, so a branch can change the routes
@@ -2148,7 +2189,18 @@ starts both as root before tmux runs. So:
   settings (from `config.env` once it exists) before it starts nginx,
   and writes the result to `/etc/nginx/nginx.conf`. A mode change while
   the container runs fills it again and reloads with
-  `sudo nginx -s reload`, which the image's sudo rule allows.
+  `sudo nginx -s reload`, which the image's sudo rule allows. The
+  change follows `select-worktree`'s steps: `nginx -t` on a candidate,
+  an atomic replace, and the old file restored if the reload fails.
+- The filled file keeps the line `include
+  /etc/nginx/penpot-checkout.conf;`, or `select-worktree` refuses to
+  run. The image that fills templates is newer than `6510146edf` and
+  ships the included file. A branch older than that commit has a
+  template without the line: nginx starts, and `select-worktree`
+  stops with its own message. The mixed image and branch tests of
+  section 5.4 include such a branch.
+- Whether a mode change rewrites the whole file or only an included
+  file, as `select-worktree` does, is open (section 8; spike 0.15).
 - The routes that only make sense locally stay local in both modes:
   `/internal/assets` (files served from the local object store), the
   MCP, mailpit and admin routes. The local `/assets` route recovers
@@ -3452,6 +3504,13 @@ devenv image, and stays on the reference and rootless machines.
   by host, not port. Distinct host names per workspace, or a browser
   profile per workspace (section 5.15). Decided in phase 3, required by
   phase 4C.
+- **How the backend mode reaches nginx** (section 5.15). Either
+  `init.sh` fills the whole `nginx.conf` from the branch's template, so
+  a branch can change its routes without a new image; or the image's
+  `nginx.conf` includes a backend file that a mode change replaces,
+  as `select-worktree` does for the checkout: less to fill and
+  validate, but a route change waits for an image release. Spike 0.15
+  tries both by hand. Decided in phase 3, with item 3.7.
 - **The devenv's base flags and the frontend.** The words in `_env`
   reach the backend only, as today. So the two sides disagree on
   `subscriptions` and `login-with-ldap` until someone sets them.
@@ -3520,7 +3579,7 @@ on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
 | 0.11 | Does each candidate language run on every setup the team uses? | a small script that reads a config file and talks bencode to a shadow-cljs server, in stdlib Python and in Babashka, on the Linux distributions in use, macOS and WSL, from the host and from a container | the language that passes everywhere; if neither does on the host, the host side stays bash and calls into the container |
 | 0.4 | Can the `:storybook` build start and stop inside the running shadow-cljs server? | from the frontend nREPL, call the watch and stop functions for `:storybook` while `:main` compiles and after | storybook keeps a compiler of its own, started only with the storybook service |
 | 0.14 | Does a frontend compiled once work with no watcher behind it? | from an empty `resources/public`: `build:wasm`, `build:app:assets`, `build:app:libs` and `shadow-cljs compile main worker`; stop every frontend process, load the application through nginx, open a file | `static` runs the watcher with a small heap and no storybook build |
-| 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream | the mode is dropped |
+| 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream. Then the same forward from an included file replaced the way `select-worktree` replaces its own, with the `Host` header and TLS server name set inside it (section 8, Open) | the mode is dropped |
 | 0.16 | Does a runtime rebuilt by the plugins watcher reach the running application? | start the watcher, change the runtime, look for the change in the browser | the `plugins` service also triggers the frontend's library build |
 
 **Before phase 4B**

@@ -2,7 +2,7 @@
 
 Compares the plan (`new-devenv.md` and the documents split out of it)
 with pdv at `e58008e` (`ref/pdv`, 2026-12-09) and Penpot's `develop`
-at `9333065` (`ref/penpot`, 2026-12-10). The plan's own account of
+at `45cdf36` (`ref/penpot`, 2026-12-11). The plan's own account of
 pdv is section 5.16; the reasons behind each difference are in
 `decisions.md` and in section 8 of `new-devenv.md`.
 
@@ -83,7 +83,7 @@ plan has read, or when the plan changes a row below.
 | Configuration | `PDV_*` variables, and a `~/.config/pdv/env` file | Layered TOML: shipped defaults, `devenv.local.toml`, per-workspace sections (phase 4B) | Differs: the plan has one configuration file |
 | Penpot flags | `PDV_PENPOT_FLAGS` into a generated `config.js` | One `flags` list for backend and frontend; `config.js` written from it | Differs: the plan covers both sides |
 | Admin console | Off in the backend through the window command | Off in `_env`, landed in Penpot as `f7e61b8053` (item 1.27) | Done in Penpot |
-| Workdir mode | None | Penpot's `run-devenv --workdir DIR` for ws0, kept as it is; it refuses worktrees (section 5.11) | Penpot only |
+| Workdir mode | None | Penpot's `run-devenv --workdir DIR` for ws0, kept as it is; its main checkout cannot be a worktree, but `select-worktree NAME` makes nginx serve the frontend of another built checkout under the workdir, a worktree included (section 5.11) | Penpot only |
 | Disk | None | `du` and `clean`; per-workspace sizes (phase 4D) | Plan only |
 | Port binding | As today | `bind` setting for loopback | Plan only |
 | A deployed backend | None | `backend:remote` against an address the developer sets (section 5.15) | Plan only |
