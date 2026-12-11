@@ -260,8 +260,8 @@ special handling of Codex. All four clients can launch a local command,
 so one static entry serves them all. `start-coding-agent` stays as a
 shortcut that sets the binding.
 
-**Where the thin tools live.** Pull request #12808 puts `clj_test` and
-`clj_eval` in the Penpot MCP server. Those belong to a workspace and
+**Where the thin tools live.** Pull request #12808, merged on
+2026-11-26, put `clj_test` and `clj_eval` in the Penpot MCP server. Those belong to a workspace and
 arrive through the gateway under the same names.
 The tools that manage workspaces cannot live there: a server inside a
 workspace cannot start the workspace it runs in. They live in the

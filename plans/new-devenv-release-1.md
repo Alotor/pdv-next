@@ -28,6 +28,7 @@ configuration file, modes (`static`, `run`, `remote`), any port of
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
 | The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a) | A1, A2 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C) | the values and the go/no-go | written answers in section 9 |
+| Spike 0.31 answered, and item 1.30 landed if it says yes: the backend on G1 | a backend heap limit makes heap pressure routine, and Shenandoah may lose keyword identity under it (problem 53) | `grep -c Shenandoah backend/scripts/_env` prints `0`, or the spike's written answer says it is not needed |
 
 The harness is called `scripts/devenv-parity` below; item 1.14 sets the
 real name.

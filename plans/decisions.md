@@ -185,3 +185,101 @@ lets pdv drop a workaround.
 needed only by branches older than penpot#13061. Baking Postgres's
 configuration into an image, which can come with a later image release
 if `--no-recreate` is not enough.
+
+## D14. The warm test JVM is built on Penpot's `test-repl`
+
+Date: 2026-12-10. Where: `new-devenv.md`, sections 5.7, 5.16 and 8,
+item 4A.2.
+
+The `testjvm` service runs Penpot's `backend/scripts/test-repl`, merged
+with pull request #12808. pdv's `testjvm` contributes to it, one pull
+request each: kaocha with the repository's `tests.edn`, its exit
+statuses, the check that names a JVM needing a restart, and an exit
+after two hours without a call.
+
+**Why.** `test-repl` has shipped, and the `clj_test` and `clj_eval`
+tools already call it; a second test JVM would mean two locks and two
+ways to run the same tests. pdv's additions are what `test-repl` lacks
+for an agent: a focused run that selects tests as CI does, and exit
+statuses that say what went wrong.
+
+**Left out.** pdv's harness as a replacement for `test-repl`: it would
+change the tools Penpot has just shipped. An open-ended JVM with no
+idle exit, as the plan had: a forgotten one holds 2 GiB.
+
+## D15. Full and cold backend test runs are isolated
+
+Date: 2026-12-10. Where: `new-devenv.md`, problem 58, sections 5.7
+and 8, item 4A.1.
+
+`test backend` without `--focus`, and any cold run, goes through
+Penpot's `scripts/run-isolated`: a private PostgreSQL and Valkey,
+removed after the run. Focused runs stay in `testjvm`, on the
+workspace's test database, under `test-repl`'s lock.
+
+**Why.** The audit consumers read only below the oldest transaction
+open in the whole cluster, so a run on a shared cluster fails whenever
+another workspace has one open. No lock per database prevents it.
+Penpot's own testing notes now tell agents to run isolated, and pdv's
+`testjvm cold` does the same.
+
+**Left out.** Isolating focused runs too: each would pay for a new
+cluster and lose the warm JVM. Keeping only the lock per checkout: it
+does not prevent the failure.
+
+## D16. `jobs` and `report` are phase 4A commands
+
+Date: 2026-12-10. Where: `new-devenv.md`, sections 5.14, 5.16, 5.17
+and 8, items 4A.5 and 4A.6.
+
+`jobs [count]` lists the newest rows of the workspace's job table for
+its tenant; `report` prints the bug-report checklist with the
+workspace's container, tenant and commands filled in.
+
+**Why.** The open question was whether they existed; pdv now has both,
+as `jobs` and `bug-report`. Both are small, and both answer questions
+that otherwise need a `psql` line and knowledge of the tenant.
+
+**Left out.** Leaving them in pdv only: they depend on nothing
+specific to pdv, and every contributor reports devenv bugs.
+
+## D17. The backend moves to G1, after a spike
+
+Date: 2026-12-10. Where: `new-devenv.md`, problem 53, sections 5.9 and
+8, item 1.30, spike 0.31; `new-devenv-release-1.md`, prerequisites.
+
+`_env` drops Shenandoah, so the devenv backend runs G1, as the release
+image does, once spike 0.31 reproduces the keyword loss. The backend's
+heap limit ships after it.
+
+**Why.** pdv's author reports that Shenandoah breaks keyword identity
+under heap pressure, with errors that look like data errors. The
+plan's heap limit would make that pressure routine. G1 is what
+production runs, so the devenv gets closer to it.
+
+**Left out.** Moving without the spike: the report is one person's,
+and the change touches every backend developer. pdv's override in
+`_JAVA_OPTIONS`: a workaround, not a fix.
+
+## D18. Editors reach the container through Penpot, not pdv's bridges
+
+Date: 2026-12-10. Where: `new-devenv.md`, problems 54 to 57 and 59,
+sections 5.4, 5.12, 5.16 and 8, items 1.31 to 1.33.
+
+Three more of pdv's workarounds become Penpot changes: the backend's
+nREPL published on loopback with cider-nrepl from the `:dev` alias
+(1.32), clojure-lsp in the image (1.33), and a frontend release build
+that leaves the directories and `config.js` in place (1.31). pdv's
+bundle verdict goes into `svc status`, and its backend restart is the
+model for `svc restart`.
+
+**Why.** Each fixes a failure every contributor can meet, conflicts
+with no principle, and lets pdv drop code: the host bridge and its
+`python3`, the second nREPL server, the Serena fallback for
+clojure-lsp, and the repairs after a build. The nREPL port goes on
+loopback whatever `bind` says, as Penpot already does for opencode.
+
+**Left out.** pdv's path translator for clojure-lsp, which stays
+pdv's: a host editor still needs it to run the image's clojure-lsp,
+but it is an editor integration, not a change to the devenv.
+Publishing the nREPL on every interface: it evaluates any code.
