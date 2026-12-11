@@ -7,21 +7,21 @@ it. The decisions behind the shape of this release are D19 to D22 in
 
 ## Outcome
 
-A developer runs `pdv run --services frontend,backend`, opens a file in
+A developer runs `pdv ws start --services frontend,backend`, opens a file in
 the editor against the local backend, and the services left out use no
 memory and no CPU: no exporter process, no storybook server, no
-`:storybook` compile. `pdv run` with no flags, and `./manage.sh
+`:storybook` compile. `pdv ws start` with no flags, and `./manage.sh
 run-devenv`, both give the recorded workspace, checked by the parity
 harness.
 
 pdv covers every devenv command of `manage.sh` from this release:
-`run`, `stop`, `drop`, `attach`, `logs`, `agent`, `image pull`, `image
-build`, plus `exec`. `manage.sh` itself is not changed (D22).
+`ws start`, `ws stop`, `ws drop`, `ws attach`, `ws logs`, `ws exec`,
+`agent`, `image pull`, `image build` and `help`. `manage.sh` itself is not changed (D22).
 
 Beside it, each shipping when its own checks pass: heap limits for every
 JVM (track B) and an opt-in warm start (track C).
 
-**Out of scope**: `svc`, profiles, `--with` and `--without`, a
+**Out of scope**: `pdv svc`, profiles, `--with` and `--without`, a
 configuration file, modes (`static`, `run`, `remote`), `pdv serve`, and
 the removal of `manage.sh`'s devenv commands. All of them are later
 phases.
@@ -38,7 +38,7 @@ phases.
 | Python 3.11 or newer on the host of whoever runs pdv | pdv is Python, standard library only (D20) | `python3 -c 'import sys, tomllib; print(sys.version)'` prints 3.11 or newer |
 
 The harness is called `scripts/devenv-parity` below; item 1.14 sets the
-real name. It takes the command to test: `--cmd pdv` runs `pdv run`,
+real name. It takes the command to test: `--cmd pdv` runs `pdv ws start`,
 `--cmd manage` runs `./manage.sh run-devenv`, and both compare with the
 same recording.
 
@@ -131,34 +131,37 @@ and the host side of 1.32 lives here, written once in pdv (D22).
 
 - **Files**: `devenv/` (the commands and their argument parsing),
   `docker/devenv/docker-compose.nrepl.yml` (new; added only by pdv).
-- **Does**: `run` with `--ws N`, `--repo PATH`, `--sync`, `--attach`,
+- **Does**: `ws start` with `--ws N`, `--repo PATH`, `--sync`, `--attach`,
   `--agentic`, `--serena-context`, `--opencode-config DIR`, `--workdir
   DIR`, `--git-user-name`, `--git-user-email`, `-e KEY=VAL`,
-  `--recreate`, `--clean`, `--no-clean`; `stop` (`--ws N`, `--all`),
-  `drop`, `attach`, `logs`, `exec --ws N -- <command>` (as `penpot`, with
+  `--recreate`, `--clean`, `--no-clean`; `ws stop` (`--ws N`,
+  `--all`), `ws drop`, `ws attach`, `ws logs`, `ws exec --ws N -- <command>` (as `penpot`, with
   the environment of the image's `bashrc`), `agent <claude, opencode,
-  vscode or codex>`, `image pull`, `image build`. `run` creates what is
-  missing; there is no `create`. `run` forwards every `PENPOT_DEVENV_*`
+  vscode or codex>`, `image pull`, `image build`, and `help` (also `pdv` with no
+  arguments). `ws start` creates what is missing; there is no `create`.
+  It returns once the session exists and prints the workspace's URLs.
+  A mistyped command, service or flag exits 2 with the closest match and
+  acts on nothing. `ws start` forwards every `PENPOT_DEVENV_*`
   variable and `JAVA_OPTS` set in the caller's environment to the start
   script, and `--clean`/`--no-clean` as `PENPOT_DEVENV_CLEAN_CACHE`
   (`always`, `never`), for tracks B and C.
 - **Acceptance**
-  - `pdv run` with no flags passes the live harness, rootful and
+  - `pdv ws start` with no flags passes the live harness, rootful and
     rootless.
-  - `exec` (1.11): `pdv exec --ws 1 -- id -un` prints `penpot`, and
-    `pdv exec --ws 1 -- emcc --version` works without a login shell.
-  - Network (1.16): with the devenv network removed, `pdv run --ws 1`
+  - `ws exec` (1.11): `pdv ws exec --ws 1 -- id -un` prints `penpot`, and
+    `pdv ws exec --ws 1 -- emcc --version` works without a login shell.
+  - Network (1.16): with the devenv network removed, `pdv ws start --ws 1`
     recreates the container and starts; its volumes are the same ones.
     `--recreate` does the same on demand.
   - Image notice (1.20): with a container older than the local image, or
-    a local image behind the registry, `run` prints one line naming
+    a local image behind the registry, `ws start` prints one line naming
     `pdv image pull` or `--recreate`, and goes on.
   - `config.js` (1.21): with `frontend/resources/public/js/config.js`
-    missing, `run` writes it on the host from `PENPOT_FLAGS` before the
+    missing, `ws start` writes it on the host from `PENPOT_FLAGS` before the
     container starts; an existing file is left as it is.
-  - `stop` (1.28): `pdv stop --ws 1` and `--all` also remove containers
+  - `ws stop` (1.28): `pdv ws stop --ws 1` and `--all` also remove containers
     that are already stopped; volumes are kept.
-  - Infra (1.29): `run` on a second workspace while the infra runs
+  - Infra (1.29): `ws start` on a second workspace while the infra runs
     leaves the Postgres container's id unchanged; Postgres is recreated
     only when a mount source of the running container is gone.
   - nREPL (1.32, host side): the backend's nREPL is published on
@@ -167,23 +170,23 @@ and the host side of 1.32 lives here, written once in pdv (D22).
     that file and its compose call is unchanged.
   - `agent claude --ws 1` launches the client against ws1 as
     `start-coding-agent` does.
-  - `JAVA_OPTS=-Xmx2g pdv run --ws 1` reaches the container's start
+  - `JAVA_OPTS=-Xmx2g pdv ws start --ws 1` reaches the container's start
     script.
 - **Verify**
   ```bash
   scripts/devenv-parity --live --cmd pdv --ws 1
   scripts/devenv-parity --live --cmd manage --ws 1
-  pdv exec --ws 1 -- id -un                                   # expected: penpot
+  pdv ws exec --ws 1 -- id -un                                   # expected: penpot
   # every devenv container stopped with `docker stop` (kept, not removed), then:
-  docker network rm penpot_shared && pdv run --ws 1           # ws1 recreated, volumes kept
-  pdv stop --ws 1 && docker ps -a --filter name=penpot-devenv-ws1 --format '{{.Names}}'   # expected: nothing
+  docker network rm penpot_shared && pdv ws start --ws 1           # ws1 recreated, volumes kept
+  pdv ws stop --ws 1 && docker ps -a --filter name=penpot-devenv-ws1 --format '{{.Names}}'   # expected: nothing
   ```
 
 #### P3 — `--services` and the version check (S, *live*)
 
 Item 1.8, second half, and item 1.26b. Needs A1.
 
-- **Files**: `devenv/` (`run`).
+- **Files**: `devenv/` (`ws start`).
 - **Does**: parses `--services LIST`; rejects an unknown name with the
   list of known ones; `--agentic` adds `mcp,serena`; passes the list as
   `PENPOT_DEVENV_SERVICES`. Before `compose up`, when a list was given:
@@ -199,15 +202,15 @@ Item 1.8, second half, and item 1.26b. Needs A1.
     `PENPOT_DEVENV_SERVICES`, which is not the same as leaving it unset.
   - With an image older than the release (no label), `--services` exits
     non-zero with the `pdv image pull` message and no container is
-    created; a plain `pdv run` on the same image works as today.
+    created; a plain `pdv ws start` on the same image works as today.
 - **Verify**
   ```bash
-  pdv run --ws 1 --services frontend,nope; echo "exit=$?"
+  pdv ws start --ws 1 --services frontend,nope; echo "exit=$?"
   docker ps -a --filter name=penpot-devenv-ws1 --format '{{.Names}}'   # expected: nothing new
 
-  DEVENV_TAG=<tag before the image release> pdv run --ws 1 --services frontend,backend; echo "exit=$?"
+  DEVENV_TAG=<tag before the image release> pdv ws start --ws 1 --services frontend,backend; echo "exit=$?"
   docker ps -a --filter name=penpot-devenv-ws1 --format '{{.Names}}'   # expected: nothing
-  DEVENV_TAG=<tag before the image release> pdv run --ws 1             # works as today
+  DEVENV_TAG=<tag before the image release> pdv ws start --ws 1             # works as today
   ```
 
 #### P4 — Rootless Docker (M, *live*, rootless machine)
@@ -215,7 +218,7 @@ Item 1.8, second half, and item 1.26b. Needs A1.
 Item 1.17, as `ref/pdv`'s `acl` does it (section 5.16, "Rootless
 Docker"). After P2.
 
-- **Files**: `devenv/` (a step of `run` before the instance starts,
+- **Files**: `devenv/` (a step of `ws start` before the instance starts,
   and after the copy of a wsN).
 - **Does**: measures the container user's host uid with a one-shot
   container; when it is not the host user's, grants it read and write,
@@ -223,15 +226,15 @@ Docker"). After P2.
   the workspace, without following symbolic links. Needs `setfacl` on the
   host and says so when it is missing. Does nothing on rootful Docker.
 - **Acceptance**
-  - On a rootless machine, `pdv run --services frontend,backend` in
+  - On a rootless machine, `pdv ws start --services frontend,backend` in
     ws0, in a copied wsN and in a slot linked to a worktree needs no
     manual step, and the watchers start without `EACCES`.
   - On a rootful machine, no ACL is written (`getfacl` shows none on a
     sample file).
 - **Verify**
   ```bash
-  pdv run --ws 1 --services frontend,backend
-  pdv exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 | grep -c EACCES   # expected: 0
+  pdv ws start --ws 1 --services frontend,backend
+  pdv ws exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 | grep -c EACCES   # expected: 0
   getfacl -p ~/.penpot/penpot_workspaces/ws1/frontend/package.json
   ```
 
@@ -245,7 +248,7 @@ Docker"). After P2.
   described; a table maps each `manage.sh` devenv command to its `pdv`
   one; the `manage.sh` pages are left as they are. No document mentions
   a flag that does not exist.
-- **Verify**: `pdv run --help` lists `--services`, `--clean` and
+- **Verify**: `pdv ws start --help` lists `--services`, `--clean` and
   `--no-clean`; `pdv --help` lists every command of P2.
 
 ### Track A — The start path, inside the container
@@ -277,12 +280,12 @@ own legacy start otherwise.
   - With `exporter` alone, the exporter window has its two panes.
   - With the variable set and empty, the session has one shell window
     and runs no setup and no service.
-- **Verify** (after P3 lands, through `pdv run`; before, by setting the
+- **Verify** (after P3 lands, through `pdv ws start`; before, by setting the
   variable in `docker exec -e`)
   ```bash
   scripts/devenv-parity --live --cmd manage --ws 1
-  pdv run --ws 1 --services frontend,backend
-  pdv exec --ws 1 -- tmux list-windows -t penpot -F '#W'
+  pdv ws start --ws 1 --services frontend,backend
+  pdv ws exec --ws 1 -- tmux list-windows -t penpot -F '#W'
   # expected: frontend watch, backend
   ```
 
@@ -302,8 +305,8 @@ Item 1.4.
     URL, as today.
 - **Verify**
   ```bash
-  pdv run --ws 1 --services frontend,backend
-  pdv exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 \
+  pdv ws start --ws 1 --services frontend,backend
+  pdv ws exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 \
     | grep -oE '\[:(main|worker|storybook)\] Build completed' | sort -u
   # expected: [:main] and [:worker] only
   ```
@@ -329,8 +332,8 @@ in each window that uses it.
   - `--services backend` runs no frontend or exporter setup.
 - **Verify**
   ```bash
-  pdv run --ws 1
-  pdv exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 | grep -c 'pnpm install'   # expected: 0
+  pdv ws start --ws 1
+  pdv ws exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 | grep -c 'pnpm install'   # expected: 0
   ```
 
 ### Track B — Heap limits
@@ -351,7 +354,7 @@ Item 1.2b. Values from spike 0.2.
   The JVM takes the last `-Xmx`, so a caller's limit wins.
 - **Acceptance**
   - Every devenv JVM shows the configured maximum; none shows a quarter
-    of the host's memory. This holds for a start by `pdv run` and by
+    of the host's memory. This holds for a start by `pdv ws start` and by
     `./manage.sh run-devenv`.
   - With `JAVA_OPTS="-Xmx2g"` set for the session, the backend and both
     shadow-cljs JVMs show 2 GiB.
@@ -361,13 +364,13 @@ Item 1.2b. Values from spike 0.2.
     `OutOfMemoryError` in any log.
 - **Verify**
   ```bash
-  pdv run --ws 1
-  pdv exec --ws 1 -- bash -c \
+  pdv ws start --ws 1
+  pdv ws exec --ws 1 -- bash -c \
     'for p in $(pgrep -f "app.main|shadow.cljs.devtools.cli"); do
        echo "$p $(/opt/jdk/bin/jcmd $p VM.flags | grep -o "MaxHeapSize=[0-9]*")"; done'
 
-  pdv stop --ws 1
-  JAVA_OPTS=-Xmx2g pdv run --ws 1      # forwarded by P2
+  pdv ws stop --ws 1
+  JAVA_OPTS=-Xmx2g pdv ws start --ws 1      # forwarded by P2
   # same command: expected MaxHeapSize=2147483648 for each
   ```
 
@@ -380,7 +383,7 @@ Item 1.3. The collector and flags from spike 0.3.
   JVM's committed heap is within 1.5 times its used heap.
 - **Verify**
   ```bash
-  pdv exec --ws 1 -- bash -c \
+  pdv ws exec --ws 1 -- bash -c \
     'for p in $(pgrep -f shadow.cljs.devtools.cli); do /opt/jdk/bin/jcmd $p GC.heap_info | head -3; done'
   ```
 
@@ -406,7 +409,7 @@ Item 1.7.
   and build mode) and clears when it differs. The stamp is written to a
   temporary name and renamed.
 - **Acceptance**
-  - Default: a restart recompiles everything, as today, by `pdv run`
+  - Default: a restart recompiles everything, as today, by `pdv ws start`
     and by `./manage.sh run-devenv`.
   - `auto`, nothing changed: a second start compiles a handful of files
     and the editor opens a file in under a minute; also after a branch
@@ -414,8 +417,8 @@ Item 1.7.
   - `auto`, after a change to `deps.edn` or the lockfile: cold again.
 - **Verify**
   ```bash
-  PENPOT_DEVENV_CLEAN_CACHE=auto pdv run --ws 1      # forwarded by P2
-  pdv exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 | grep -E '\[:main\] Build completed'
+  PENPOT_DEVENV_CLEAN_CACHE=auto pdv ws start --ws 1      # forwarded by P2
+  pdv ws exec --ws 1 -- tmux capture-pane -p -t 'penpot:frontend watch' -S -5000 | grep -E '\[:main\] Build completed'
   # second start: the "(N files, M compiled" figure is small
   ```
 
@@ -442,8 +445,8 @@ its own lines, which task 0 names. No stream edits `manage.sh`.
 ## Done when
 
 The phase 2 table of `new-devenv.md`, section 7. In short: the harness
-passes with no `--services`, for `pdv run` and for `./manage.sh
-run-devenv`; `pdv run --services frontend,backend` opens the editor with
+passes with no `--services`, for `pdv ws start` and for `./manage.sh
+run-devenv`; `pdv ws start --services frontend,backend` opens the editor with
 no exporter process and no `:storybook` build; `pdv` runs from any
 directory and from a workspace runs that workspace's code; Andrey's
 workdir setup works; each devenv command of
@@ -463,7 +466,7 @@ the changed paths; and, for B and C, their own rows.
   infra, so a workspace started by one is stopped, attached or dropped by
   the other.
 - **Image.** `--services` needs the image release; an older image
-  refuses it with the `pdv image pull` message, and `pdv run` without it
+  refuses it with the `pdv image pull` message, and `pdv ws start` without it
   keeps working.
 - **Volumes.** None created or changed in this phase.
 - **Heap limits (B).** A developer who hits an `OutOfMemoryError` raises

@@ -65,10 +65,10 @@ Terms the plans use:
 - **pdv**: the new command, in Python (D19, D20). It replaces
   `manage.sh`'s devenv commands; the release builds stay in `manage.sh`.
 - **`ref/pdv`**: the colleague's tool, read from `ref/pdv/`.
-- **`svc`**: pdv's service command, from phase 3 (`pdv svc ensure`,
+- **`pdv svc`**: pdv's service command, from phase 3 (`pdv svc ensure`,
   `pdv svc stop`, `pdv svc status`).
 - **Workspace** (`ws0`, `ws1`, …): one devenv instance with its own
   checkout, container and ports.
-- **Parity harness**: the check that `pdv run` and `./manage.sh
+- **Parity harness**: the check that `pdv ws start` and `./manage.sh
   run-devenv`, with no configuration, both give the recorded workspace;
   every phase must pass it.

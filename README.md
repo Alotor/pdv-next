@@ -18,7 +18,7 @@ with no configuration gives the same workspace as today.
 The first release (phase 2) is pdv's commands, with selective startup:
 
 ```
-pdv run --services frontend,backend
+pdv ws start --services frontend,backend
 ```
 
 starts the frontend and the backend, and the services left out use no

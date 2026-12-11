@@ -27,7 +27,7 @@ dependency-free.
   still needs no packages, whatever its language.
 - **Expose only what the CLI already does.** A gateway tool appears
   only when the CLI operation behind it has shipped. `workspace_start`
-  takes no `branch` or `database` parameter until `pdv run --branch`
+  takes no `branch` or `database` parameter until `pdv ws start --branch`
   and `--db` exist.
 - **Open issues found in review**, to answer in the design before any
   code:
@@ -39,7 +39,7 @@ dependency-free.
     and target), removal when the agent that filed them is gone, and a
     notification path that does not assume waybar.
   - The host Playwright MCP process (section 2, "Where Playwright MCP
-    runs") needs a PID file, a stop on `pdv stop` and `pdv drop`,
+    runs") needs a PID file, a stop on `pdv ws stop` and `pdv ws drop`,
     and an authentication token: on the bridge address, every container
     on `penpot_shared` can drive the developer's browser.
   - Every existing `mcp__penpot__*` permission rule in the clients'
@@ -50,7 +50,7 @@ dependency-free.
 
 ## 2. Design
 
-**The problem.** Today the workspace comes first: `pdv run --agentic
+**The problem.** Today the workspace comes first: `pdv ws start --agentic
 --ws N`, then `pdv agent <client> --ws N`, which writes an MCP
 configuration with that workspace's ports (Penpot MCP, Serena, the
 browser's debugging port). The agent connects to them when it starts. The
@@ -76,7 +76,7 @@ The gateway does two things.
 
 - **Its own tools**, always there, which call the CLI: list workspaces,
   start one (`profile`, `branch`, `database`), use one, stop one;
-  `svc` status, ensure, run, stop, logs; `test`; `scratch`; `exec`; a
+  `pdv svc` status, ensure, run, stop, logs; `test`; `scratch`; `exec`; a
   browser screenshot.
 - **The tools of the workspace it is bound to**, forwarded under the
   names the guidance already uses (below). The agent calls
@@ -159,7 +159,7 @@ stale in silence. The snapshot makes a check possible:
 - It starts already bound when the agent is launched inside a workspace
   directory, or when `pdv agent <client> --ws N` sets it. So the present
   order keeps working, with the same configuration.
-- Binding records the agent in the workspace's status. `ps` shows who
+- Binding records the agent in the workspace's status. `pdv ws list` shows who
   uses what, and `workspace_start` with `--ws new` takes its slot under a
   lock, so two agents cannot grab the same one.
 - *Extra.* Binding to a workspace on a remote machine opens its tunnel
@@ -193,7 +193,7 @@ on the mode the client is in:
    set to `ask`). Nothing starts. The gateway records a request: which
    agent, which profile, branch and database, and what it will cost
    ("`agent` profile, about 6.5 GiB; 9 GiB free").
-2. The request shows in the desktop bar and in `pdv ps`.
+2. The request shows in the desktop bar and in `pdv ws list`.
 3. The developer answers in a terminal, with
    `pdv approve <id>` or `pdv deny <id>`. A click on the
    request in the bar opens `approve <id>` in a terminal window, where
@@ -219,7 +219,7 @@ min_free_memory = "4g"
 request shows them.
 
 Requests are small files: under the workspace for a service, under
-`~/.penpot/` for a workspace that does not exist yet. `ps` reads both,
+`~/.penpot/` for a workspace that does not exist yet. `pdv ws list` reads both,
 which is how the bar sees them.
 
 **What the approval rests on.** The rule is enforced where the agent's
@@ -234,12 +234,12 @@ boundary: the agent runs as the same user.
   its request and runs the command from its shell to be helpful. It is
   not proof that a person answered: an agent can open a terminal of
   its own and type into it.
-- **`pdv run` itself does not ask.** It behaves as today for every
+- **`pdv ws start` itself does not ask.** It behaves as today for every
   caller: a script, the parity harness, a command sent over SSH
   (section 5.12). Asking whenever there is no terminal would stop all
   of those.
 - **The client's deny rules are the enforcement.** The shared settings
-  of each client deny `pdv run`, `pdv approve` and `pdv deny`,
+  of each client deny `pdv ws start`, `pdv approve` and `pdv deny`,
   and `docker exec`, to the agent: for Claude Code, `permissions.deny`
   entries in the project settings. This is the strongest layer there
   is, because the client refuses the command before any shell runs. It
@@ -305,7 +305,7 @@ agent ─stdio─► gateway ──HTTP──► 172.18.0.1:8931  Playwright MCP
 
 - **The host starts Playwright MCP** in its HTTP mode:
   `npx @playwright/mcp --cdp-endpoint=http://127.0.0.1:<debug port>
-  --host <bridge gateway> --port <playwright port>`. `pdv run` starts
+  --host <bridge gateway> --port <playwright port>`. `pdv ws start` starts
   it for a workspace whose agent runs in the container, and `approve`
   does when an agent's request for the browser is approved. One per
   workspace, on port 8931 + 10000·N. Without `--cdp-endpoint` it
@@ -364,7 +364,7 @@ and tool must be easy to place.
 | Configure every slot in advance (`penpot-ws0` … `serena-ws5`) | Eighteen servers, most of them failing at start; duplicate tool lists when several are up. |
 | A fixed port that forwards to the chosen workspace | One port means one binding for all agents, and the client still fails at start if nothing answers. |
 | Restart the agent with a new configuration once the workspace is up | Needs the person; the point is that the agent decides. |
-| No MCP, only the CLI | Works for `svc` and `test`. Serena and Playwright have no CLI, and tools lose their descriptions. |
+| No MCP, only the CLI | Works for `pdv svc` and `test`. Serena and Playwright have no CLI, and tools lose their descriptions. |
 | One gateway entry per upstream (`penpot`, `serena`, `playwright`) | Keeps today's server names, but the three processes of one agent would have to share a binding, with nothing reliable to key it on. |
 
 **Risks.**
@@ -395,13 +395,13 @@ Needs the devenv's services on demand (phase 3) and agent tooling
 | # | Change |
 |---|---|
 | 5.1 | Gateway: one static entry for every client; its own tools over the CLI; forwarding of the Penpot MCP, Serena and Playwright MCP to the bound workspace, under the existing tool names |
-| 5.2 | Binding: from the directory or `pdv agent`, by `workspace_use`, shown in `ps` |
+| 5.2 | Binding: from the directory or `pdv agent`, by `workspace_use`, shown in `pdv ws list` |
 | 5.3 | Its own instructions, and the upstream ones returned on binding |
 | 5.4 | Tool snapshot in the repository; `scripts/check-tool-refs` for the guidance and a snapshot check, both in `scripts/ci`; Playwright MCP pinned |
 | 5.5 | Requests: `workspace_start`, and `service_ensure` for a service set to `ask`, wait for `approve` / `deny`, typed in a terminal or opened from the bar; both refuse without a terminal; `[agents]` settings; `start_on_use` per service |
-| 5.6 | Client settings: access to workspace and scratch directories; deny rules for `pdv run`, `pdv approve`, `pdv deny` and `docker exec` |
+| 5.6 | Client settings: access to workspace and scratch directories; deny rules for `pdv ws start`, `pdv approve`, `pdv deny` and `docker exec` |
 | 5.7 | The per-workspace MCP files, templates and generator retired; docs and `mem:devenv/core` updated |
-| 5.8 | A host browser for an agent in the container: `[browser] location`; the host runs Playwright MCP in HTTP mode on the bridge gateway's address, one port per workspace, started by `pdv run` or `pdv approve`; the gateway in the container forwards to it |
+| 5.8 | A host browser for an agent in the container: `[browser] location`; the host runs Playwright MCP in HTTP mode on the bridge gateway's address, one port per workspace, started by `pdv ws start` or `pdv approve`; the gateway in the container forwards to it |
 
 Outcome: an agent can be started before any workspace exists and gets one
 through the developer's approval; one MCP configuration for every client
@@ -440,5 +440,5 @@ and workspace; the guidance's tool names are checked.
 | Agent browser | Two places, set by `[browser] location`: the developer's Chrome on the host, as today and by default; or inside the container, as an optional service (M7). An agent in the container reaches a host browser through a Playwright MCP that the host runs, forwarded by the gateway over HTTP (section 5.8). browse (D25) reaches the developer's browser without the gateway, so this applies only if the gateway is picked up. |
 | MCP gateway | Adopted: an agent can start first and choose its workspace. One `devenv` server; forwarded tools keep the names the guidance uses. |
 | Agents and new workspaces | An agent always asks first, through the gateway. The developer approves or denies in a terminal, or from the bar, which opens one: `approve` and `deny` refuse without a terminal. That stops an accidental self-approval, not a deliberate one. |
-| Agents and the shell | `pdv run` asks nothing, for any caller. The clients' shared settings deny `pdv run`, `pdv approve`, `pdv deny` and `docker exec` to agents; those deny rules are the enforcement, and a client without them makes the request advisory. |
+| Agents and the shell | `pdv ws start` asks nothing, for any caller. The clients' shared settings deny `pdv ws start`, `pdv approve`, `pdv deny` and `docker exec` to agents; those deny rules are the enforcement, and a client without them makes the request advisory. |
 | Services started by a tool call | Per service: the Penpot MCP starts by itself; Serena and the browser go through the same approval. |

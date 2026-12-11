@@ -493,3 +493,98 @@ matches what it is.
 their tests, and `pdv` is a package with a launcher. `docker/devenv/`:
 it is the image's build context, and its files are copied into the
 image, while `pdv` runs on the host from the checkout.
+
+## D28. Workspace commands under `pdv ws`, and help on every path
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.17 and 8, and
+every command in the plans.
+
+What acts on a workspace's container is under `pdv ws`: `ws start`
+(was `pdv run`), `ws stop`, `ws drop`, `ws attach`, `ws logs`, `ws
+exec`, `ws list` (was `pdv ps`). What acts on services stays under
+`pdv svc`. `agent`, `serve`, `config`, `image` and the new `profiles
+list` stay at the top level. There is no `pdv start` or `pdv stop`.
+`pdv`, `pdv help` and `pdv help COMMAND` print the help. A mistyped
+command, service, profile or flag exits 2 with the closest known name
+and acts on nothing. The plans write `pdv svc` everywhere; no bare
+`svc` command exists.
+
+This renames the commands named in D19 and in D22 to D26.
+
+**Why.** A simulated session typed `pdv stop storybook exporter` for
+`pdv svc stop storybook exporter`: two commands one word apart, one of
+them stopping a whole workspace. Grouping by what a command acts on
+makes the two read differently, and refusing what it cannot parse
+means a slip never stops more than was asked. Profiles are for users
+who will not read a TOML file (D26), so they need a command that lists
+them.
+
+**Left out.**
+- `pdv stop NAME…` as a shortcut for `pdv svc stop`: one command with
+  two meanings.
+- Top-level shortcuts beside the group (`pdv start`): they bring the
+  clash back.
+- `pdv config --profiles`: harder to find than a command of its own.
+- A bare `svc` on the host or in the container: a generic name on the
+  `PATH` for a few saved characters.
+
+## D29. Service states, the status view, and stopping
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.4, 5.5, 5.17
+and 8.
+
+- States: `stopped`, `installing`, `starting`, `ready`, `failed`. A
+  build that breaks after the first compile leaves the service `ready`
+  with the failure in its build field.
+- `pdv svc status` prints a table for people (header, one row per
+  service, URLs) and JSON with `--json`. It exits 0 when nothing
+  failed, starting services included, and 1 when a service failed or
+  exited or the workspace is down. `pdv svc ensure` keeps 0, 2, 3, 4
+  and 5.
+- The build column shows how long the current compile has run beside
+  the last compile of the same kind, recorded in
+  `.devenv/run/builds.json` when the log is read.
+- `pdv svc stop NAME` closes the window and also stops the services
+  that need NAME, and says so.
+- An install belongs to its module: stopping one of two services that
+  wait on it leaves it running.
+
+**Why.** The JSON example had no state for a service that runs but is
+not ready, which is what a developer sees for the first three minutes.
+The exit status lets a script tell "still starting" from "broken" from
+"not running" without parsing. A stopped service that keeps a dead pane
+reads as a crash to whoever is attached, and storybook left running
+without the frontend it builds from serves stale output.
+
+**Left out.**
+- `starting` covering installs: the most common slow step would be
+  invisible.
+- A separate exit status for a workspace that is down: the message
+  says it, and 1 already means "act on this".
+- Refusing to stop a service others need, or stopping only the one
+  named.
+- A dead pane left after a stop.
+
+## D30. Workspace copies start cold; starts warn on memory
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.8, 5.11, 5.17
+and 8.
+
+A new or synced wsN gets `.git` and the working files, with uncommitted
+and untracked ones, never git-ignored files. `pdv ws start` returns
+once the tmux session exists and prints the URLs; `--wait` (phase 3)
+waits for readiness with `pdv svc ensure`'s statuses. When the profile's
+estimate and what already runs exceed the memory available, it prints
+one line and starts anyway.
+
+**Why.** Ignored files are caches, build output and `node_modules`:
+copying them makes a copy faster to start but carries stale state and
+files owned by another user, which the cache clear and rootless
+Docker already trip on (section 5.7, item 1.17). A start
+that blocks for a cold compile hides the URLs and the next step; the
+wait belongs to the command built for it. A refusal on memory would
+stop scripts on an estimate.
+
+**Left out.** Copying the caches, by default or with a flag; waiting
+for readiness by default; refusing a start that does not fit without
+`--force`.

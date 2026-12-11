@@ -8,10 +8,10 @@ earlier single plan.
 
 | Design | Why it waits | Pick it up when |
 |---|---|---|
-| Remote control: `--remote`, `tunnel`, `ps --all` (section 1) | a shorter way to type `ssh host 'pdv …'` and `ssh -L`, which work without it | someone works on a remote machine daily |
-| Status widget: bar script and web dashboard (section 2) | `ps` and `svc status` answer the same questions on demand | `ps` is not enough to keep an eye on several workspaces |
+| Remote control: `--remote`, `tunnel`, `pdv ws list --all` (section 1) | a shorter way to type `ssh host 'pdv …'` and `ssh -L`, which work without it | someone works on a remote machine daily |
+| Status widget: bar script and web dashboard (section 2) | `pdv ws list` and `pdv svc status` answer the same questions on demand | `pdv ws list` is not enough to keep an eye on several workspaces |
 | Scratch checkouts and the 64-database Valkey (section 3) | the incident behind it, worktrees under `ws1/tmp/` breaking Serena, is fixed by item 1.12 | Serena's fix proves insufficient, or agents keep building checkouts inside workspaces |
-| Branch-change automation: status loop, `on_change`, `svc apply` (section 4) | replaced by the warning `svc status` gives on demand (section 5.6) | the warning is not enough |
+| Branch-change automation: status loop, `on_change`, `pdv svc apply` (section 4) | replaced by the warning `pdv svc status` gives on demand (section 5.6) | the warning is not enough |
 | Extras (section 5) | conveniences over something that already works | someone wants one |
 | Seed sets: a database filled from a repository of `.penpot` files (section 6) | the fixtures live in a private repository; the default seed and `db clone` cover users, tokens and realistic data | a public set of fixtures exists, or several developers need the same data |
 
@@ -54,7 +54,7 @@ pdv --remote devbox attach --ws 1
 
 `--remote NAME` runs `ssh HOST 'pdv --repo PATH …'`, with a
 terminal for `attach` and for `approve` and `deny`. Every command works, JSON passes through,
-and authentication and encryption are SSH's. `ps --all` also asks each
+and authentication and encryption are SSH's. `pdv ws list --all` also asks each
 configured remote over one shared connection per host, so the widget
 lists local and remote workspaces together.
 
@@ -115,7 +115,7 @@ path = "/home/alotor/penpot"
    `pdv --remote devbox test e2e --project default`. A failure
    prints a report URL that opens through the tunnel, with image diffs,
    the video and the step-by-step trace.
-4. `pdv ps --all` puts the remote's workspaces in the same bar as the local
+4. `pdv ws list --all` puts the remote's workspaces in the same bar as the local
    ones.
 
 Cost on the laptop: none beyond the browser. From: M7.
@@ -125,13 +125,13 @@ Cost on the laptop: none beyond the browser. From: M7.
 The design had a status loop writing `.devenv/state.json` in every
 container, read by a bar script and a dashboard. The roadmap computes
 status on demand instead (section 5.5), so a widget would poll
-`ps --json`.
+`pdv ws list --json`.
 
-**Widget.** A thin UI over `ps --json`; actions call `svc`.
+**Widget.** A thin UI over `pdv ws list --json`; actions call `pdv svc`.
 
 | Option | Notes |
 |---|---|
-| Bar script (first) | `ps --format waybar` prints what a waybar custom module expects (text, tooltip, class); clicks call `svc`, and a click on a request opens its confirmation in a terminal (section 5.8). The same "script prints text" pattern covers SwiftBar/xbar on macOS and Argos on GNOME, one small formatter each. |
+| Bar script (first) | `pdv ws list --format waybar` prints what a waybar custom module expects (text, tooltip, class); clicks call `pdv svc`, and a click on a request opens its confirmation in a terminal (section 5.8). The same "script prints text" pattern covers SwiftBar/xbar on macOS and Argos on GNOME, one small formatter each. |
 | Web dashboard (extra) | `pdv dashboard` serves one page on localhost from a small built-in web server. Works on every OS and through a tunnel; has room for logs, screenshots and test reports. It shows requests but does not answer them: an agent could call its address. |
 | Native tray app | Needs a GUI toolkit and one build per desktop. Not planned. |
 
@@ -332,7 +332,7 @@ raises the same action.
 | `on_change` | Behaviour |
 |---|---|
 | `off` | as today |
-| `notify` (default) | the action appears under `pending` in the status and as an alert; `svc apply` runs it |
+| `notify` (default) | the action appears under `pending` in the status and as an alert; `pdv svc apply` runs it |
 | `apply` | the action runs automatically |
 
 `[defaults]` sets it for all services; a service section overrides it; a
@@ -371,20 +371,20 @@ the detection must handle an unreadable `.git` without errors.
 
 ## 5. Extras
 
-- **Idle stop.** `svc ensure storybook --ttl 30m` stops the service when
+- **Idle stop.** `pdv svc ensure storybook --ttl 30m` stops the service when
   nothing asked for it in that time. It also suits `testjvm`, which
   otherwise runs until stopped.
 - **`wasm = "prebuilt"`.** For workspaces that do not touch
   `render-wasm`: copy the built artifacts from ws0 when the
   `render-wasm` tree is identical. Saves 5 GB and the 65 s build.
-- **Switching backends in a running workspace.** `svc ensure backend`
+- **Switching backends in a running workspace.** `pdv svc ensure backend`
   starts the local backend, and the shared infra if it is down, and
-  points nginx at it; `svc stop backend` points it back at the deployed
+  points nginx at it; `pdv svc stop backend` points it back at the deployed
   one. The session does not carry over: each backend has its own users.
   Without it, the same switch is a restart with another service list.
 - **`db snapshot NAME` and `db restore NAME`.** Save and restore named
   states of a workspace's own database.
-- **`ps --all`**: also lists the workspaces of every configured remote
+- **`pdv ws list --all`**: also lists the workspaces of every configured remote
   (section 1).
 
 ## 6. Seed sets
@@ -422,7 +422,7 @@ written for `ref/pdv` is converted once.
   second run imports nothing.
 - **A changed set warns.** An input hash covers the set's text, every
   staged file and every remote source. When it differs from the one the
-  last seed recorded, `svc status` and `db status` say so and name
+  last seed recorded, `pdv svc status` and `db status` say so and name
   `db reset`. Nothing is dropped (principle 6).
 - **`force_db_reset: true` asks for the rebuild.** A changed set then
   drops the database, empties the bucket, recreates both and seeds
