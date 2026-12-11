@@ -8,7 +8,7 @@ earlier single plan.
 
 | Design | Why it waits | Pick it up when |
 |---|---|---|
-| Remote control: `--remote`, `tunnel`, `ps --all` (section 1) | a shorter way to type `ssh host './manage.sh …'` and `ssh -L`, which work without it | someone works on a remote machine daily |
+| Remote control: `--remote`, `tunnel`, `ps --all` (section 1) | a shorter way to type `ssh host 'pdv …'` and `ssh -L`, which work without it | someone works on a remote machine daily |
 | Status widget: bar script and web dashboard (section 2) | `ps` and `svc status` answer the same questions on demand | `ps` is not enough to keep an eye on several workspaces |
 | Scratch checkouts and the 64-database Valkey (section 3) | the incident behind it, worktrees under `ws1/tmp/` breaking Serena, is fixed by item 1.12 | Serena's fix proves insufficient, or agents keep building checkouts inside workspaces |
 | Branch-change automation: status loop, `on_change`, `svc apply` (section 4) | replaced by the warning `svc status` gives on demand (section 5.6) | the warning is not enough |
@@ -18,9 +18,23 @@ earlier single plan.
 ## 1. Remote control
 
 *Extra, as a whole.* Everything in this section is a shorter way to
-type `ssh host './manage.sh …'` and `ssh -L`, which work without it.
+type `ssh host 'pdv …'` and `ssh -L`, which work without it.
 The one part that is not an extra is the `bind` setting, which ships
 with the configuration in M2.
+
+**The case for it.** From the meeting with Andrey Antukh on
+2026-12-11. For heavy parallel work, with several agents and
+workspaces at once, the laptop is the limit: two workspaces compiling
+at the same time already use it up. Andrey's answer is a rented
+or dedicated server, 64 GB for roughly 50 to 100 € a month, which
+costs less over three years than a bigger laptop and has more cores.
+He already works that way for his own projects: one opencode client
+connected to opencode servers on several machines, local and remote,
+with the sessions of each in one place, also from his phone. browse
+(`new-devenv.md`, section 5.13) completes it: an agent on the remote
+machine drives the developer's browser on the laptop, with the
+developer's logins. A local pdv that controls a remote one is the same
+idea for the devenv, and it is what this section designs.
 
 **Transport: SSH.** The CLI is the whole interface, so remote control is
 running the same command on the other machine.
@@ -32,14 +46,14 @@ path = "/home/alotor/penpot"
 ```
 
 ```
-./manage.sh --remote devbox run-devenv --ws 1 --profile agent
-./manage.sh --remote devbox svc ensure storybook --ws 1
-./manage.sh --remote devbox ps --json
-./manage.sh --remote devbox attach-devenv --ws 1
+pdv --remote devbox run --ws 1 --profile agent
+pdv --remote devbox svc ensure storybook --ws 1
+pdv --remote devbox ps --json
+pdv --remote devbox attach --ws 1
 ```
 
-`--remote NAME` runs `ssh HOST 'cd PATH && ./manage.sh …'`, with a
-terminal for `attach-devenv` and for `approve` and `deny`. Every command works, JSON passes through,
+`--remote NAME` runs `ssh HOST 'pdv --repo PATH …'`, with a
+terminal for `attach` and for `approve` and `deny`. Every command works, JSON passes through,
 and authentication and encryption are SSH's. `ps --all` also asks each
 configured remote over one shared connection per host, so the widget
 lists local and remote workspaces together.
@@ -52,18 +66,24 @@ opened at `https://localhost:<port>`: the public URI, the Caddy site name
 and the certificate are all for `localhost`.
 
 ```
-./manage.sh --remote devbox tunnel --ws 1
+pdv --remote devbox tunnel --ws 1
 ```
 
 opens `ssh -N -L` for that workspace's ports (app, storybook, MCP, Serena,
-browser debugging) and prints the URLs. `https://localhost:13449` then
+browser debugging, browse's relay) and prints the URLs. With the relay
+forwarded, the browse extension on the laptop connects to
+`localhost` and an agent on the remote drives the laptop's browser.
+browse does not encrypt that link itself, so it goes through the
+tunnel, or through Tailscale or WireGuard, never the open network.
+`https://localhost:13449` then
 works locally as for a local workspace. An agent on the laptop reaches
 the workspace through the gateway, which opens the tunnel when it binds.
 Limit: a remote workspace and a local one with the same number
 want the same local ports, so they cannot both be open. Use different
 numbers.
 
-**Requirements.** The remote needs what any host needs: Docker and `uv`.
+**Requirements.** The remote needs what any host needs: Docker and
+Python 3.11 or newer for pdv.
 
 **Code.** The remote has its own checkout as its ws0. Code arrives by git
 or by working on the remote directly. The CLI does not sync source between
@@ -85,16 +105,17 @@ host = "alotor@devbox"
 path = "/home/alotor/penpot"
 ```
 
-1. `./manage.sh --remote devbox run-devenv --ws 3 --profile agent`. On
+1. `pdv --remote devbox run --ws 3 --profile agent`. On
    the remote, `bind = "127.0.0.1"` keeps its ports closed to the network.
-2. `./manage.sh --remote devbox tunnel --ws 3`. The application opens at
+2. `pdv --remote devbox tunnel --ws 3`. The application opens at
    `https://localhost:33449` on the laptop. An agent on the laptop
-   binds to that workspace through the gateway.
+   binds to that workspace through the gateway; an agent on the remote
+   drives the laptop's browser through browse's forwarded relay.
 3. Visual tests there:
-   `./manage.sh --remote devbox test e2e --project default`. A failure
+   `pdv --remote devbox test e2e --project default`. A failure
    prints a report URL that opens through the tunnel, with image diffs,
    the video and the step-by-step trace.
-4. `ps --all` puts the remote's workspaces in the same bar as the local
+4. `pdv ps --all` puts the remote's workspaces in the same bar as the local
    ones.
 
 Cost on the laptop: none beyond the browser. From: M7.
@@ -111,20 +132,20 @@ status on demand instead (section 5.5), so a widget would poll
 | Option | Notes |
 |---|---|
 | Bar script (first) | `ps --format waybar` prints what a waybar custom module expects (text, tooltip, class); clicks call `svc`, and a click on a request opens its confirmation in a terminal (section 5.8). The same "script prints text" pattern covers SwiftBar/xbar on macOS and Argos on GNOME, one small formatter each. |
-| Web dashboard (extra) | `./manage.sh dashboard` serves one page on localhost from a small built-in web server. Works on every OS and through a tunnel; has room for logs, screenshots and test reports. It shows requests but does not answer them: an agent could call its address. |
+| Web dashboard (extra) | `pdv dashboard` serves one page on localhost from a small built-in web server. Works on every OS and through a tunnel; has room for logs, screenshots and test reports. It shows requests but does not answer them: an agent could call its address. |
 | Native tray app | Needs a GUI toolkit and one build per desktop. Not planned. |
 
 ## 3. Scratch checkouts
 
 **Scratch: a disposable checkout.** For "run the tests of another commit
-without disturbing my working tree". Journey 6.13 shows it in use.
+without disturbing my working tree". The journey at the end of this section shows it in use.
 
 ```
-./manage.sh scratch create <commit-or-branch> [--modules backend,common]
-./manage.sh test backend --in <id> [--focus NS]
-./manage.sh scratch list
-./manage.sh scratch rm <id>
-./manage.sh scratch flush [--older-than 2d]
+pdv scratch create <commit-or-branch> [--modules backend,common]
+pdv test backend --in <id> [--focus NS]
+pdv scratch list
+pdv scratch rm <id>
+pdv scratch flush [--older-than 2d]
 ```
 
 - **What it is:** a plain export of the commit
@@ -187,8 +208,8 @@ A scratch answers each one without touching the working tree.
 **One scratch: is the failure mine?**
 
 ```
-./manage.sh scratch create develop --modules backend,common
-./manage.sh test backend --in s1 --focus backend-tests.rpc-file-test
+pdv scratch create develop --modules backend,common
+pdv test backend --in s1 --focus backend-tests.rpc-file-test
 ```
 
 1. The first command exports `develop` (backend and common only, about
@@ -206,12 +227,12 @@ The branch has twelve commits. Three scratches cut the search to a
 quarter in one round:
 
 ```
-./manage.sh scratch create feature-x~9 --modules backend,common   # s2
-./manage.sh scratch create feature-x~6 --modules backend,common   # s3
-./manage.sh scratch create feature-x~3 --modules backend,common   # s4
-./manage.sh test backend --in s2 --focus backend-tests.rpc-file-test
-./manage.sh test backend --in s3 --focus backend-tests.rpc-file-test
-./manage.sh test backend --in s4 --focus backend-tests.rpc-file-test
+pdv scratch create feature-x~9 --modules backend,common   # s2
+pdv scratch create feature-x~6 --modules backend,common   # s3
+pdv scratch create feature-x~3 --modules backend,common   # s4
+pdv test backend --in s2 --focus backend-tests.rpc-file-test
+pdv test backend --in s3 --focus backend-tests.rpc-file-test
+pdv test backend --in s4 --focus backend-tests.rpc-file-test
 ```
 
 4. Each scratch has its own test database and Valkey number, so the three
@@ -229,10 +250,10 @@ quarter in one round:
    try it there:
 
    ```
-   ./manage.sh scratch create staging-2.19.x --modules backend,common   # s5
+   pdv scratch create staging-2.19.x --modules backend,common   # s5
    git diff develop...feature-x -- backend common \
-     | patch -p1 -d "$(./manage.sh scratch path s5)"
-   ./manage.sh test backend --in s5
+     | patch -p1 -d "$(pdv scratch path s5)"
+   pdv test backend --in s5
    ```
 
    A scratch is a plain directory, so it can be edited. It has no git,
@@ -248,8 +269,8 @@ quarter in one round:
 
 **At the end**
 
-9. `./manage.sh scratch list` shows the five with commit, size and age.
-   `./manage.sh scratch flush` removes them and their test databases.
+9. `pdv scratch list` shows the five with commit, size and age.
+   `pdv scratch flush` removes them and their test databases.
 
 Against what happens today, with the figures measured in ws1 (section
 3.4):
@@ -368,7 +389,7 @@ the detection must handle an unreadable `.git` without errors.
 
 ## 6. Seed sets
 
-*From pdv's seed profiles (`new-devenv.md`, section 5.16). Called seed
+*From `ref/pdv`'s seed profiles (`new-devenv.md`, section 5.16). Called seed
 sets here, because a profile in the devenv is a set of services.*
 
 A seed set fills a database the devenv created, `own` or a named one,
@@ -387,7 +408,7 @@ with realistic data. It is one file in a fixture repository that lists:
   database that is seeded and usable;
 - `force_db_reset`: see below.
 
-pdv writes the sets in YAML, which Babashka reads natively. The format
+`ref/pdv` writes the sets in YAML, which Babashka reads natively. The format
 here follows the language decision (`new-devenv.md`, section 5.2).
 
 **How it works**
@@ -403,7 +424,7 @@ here follows the language decision (`new-devenv.md`, section 5.2).
   `db reset`. Nothing is dropped (principle 6).
 - **`force_db_reset: true` asks for the rebuild.** A changed set then
   drops the database, empties the bucket, recreates both and seeds
-  again before the backend starts, as pdv does for every profile. The
+  again before the backend starts, as `ref/pdv` does for every profile. The
   key is how the developer asks, for sets whose database holds nothing
   but the seed: an agent's fixtures, a test run. A rebuild and not a
   merge, because an import assigns new file ids and a merge would leave
@@ -416,7 +437,7 @@ here follows the language decision (`new-devenv.md`, section 5.2).
 - **Heap.** Some hub files need a 2 GiB backend to import. That is the
   `heap` of `[backend]` in the configuration, not a key of the set.
 
-**Why it waits.** pdv's fixture repository is private, so Penpot cannot
+**Why it waits.** `ref/pdv`'s fixture repository is private, so Penpot cannot
 depend on it, and the default seed already gives a person and an agent
 their accounts. `db clone` will give realistic data for a migration.
 This becomes a proposal once a public set of fixtures exists, or several

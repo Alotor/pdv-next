@@ -1,9 +1,11 @@
 # New devenv: research and design
 
-Date: 2026-11-11, revised 2026-11-12 after reading pdv (section 5.16),
-and 2026-11-19 after two reviews and after reading pdv again at
-`0ca38d7`.
-Scope: `manage.sh`, `docker/devenv/`, the tmux startup
+Date: 2026-11-11, revised 2026-11-12 after reading `ref/pdv` (section 5.16),
+and 2026-11-19 after two reviews and after reading `ref/pdv` again at
+`0ca38d7`; 2026-12-11 after a meeting with Andrey Antukh, which made
+the CLI a new command, `pdv`, in Python (decisions D19 to D26).
+Scope: `manage.sh` and the `pdv` command that replaces its devenv
+commands, `docker/devenv/`, the tmux startup
 chain, JVM settings, the frontend watch/compile pipeline, workspace disk
 usage and data, and how agents work with all of it.
 
@@ -46,12 +48,15 @@ anything.
   language servers from starting.
 
 Most of this comes from a handful of specific defaults, not from the
-bash script. They can be fixed before any rewrite (phases 0 to 2).
+bash script. Fixing them does not wait for the new command: the fixes
+live in the scripts the container runs, which both commands use.
 
-**The first release** (phase 2): a developer can start just the
-frontend and the backend, open a file in the editor, and the services
-left out use no memory and no CPU. A default start gives the same
-workspace as today.
+**The first release** (phase 2): `pdv`, a new command in Python that
+replaces `manage.sh`'s devenv commands. With it a developer can start
+just the frontend and the backend, open a file in the editor, and the
+services left out use no memory and no CPU. A default start gives the
+same workspace as today, and `manage.sh` keeps working unchanged until
+its devenv commands are removed.
 
 **A day with the new devenv**
 
@@ -67,27 +72,26 @@ workspace as today.
 | Running tests | a new JVM for every run, or Penpot's `test-repl` and `run-isolated` typed by hand in the container | one command: a warm test JVM for focused runs, a disposable database for full ones |
 | Reviewing a pull request | stop your work, or start a second 11 GiB workspace | a second workspace with a compiled-once frontend, about 2 GiB, optionally with an empty database of its own |
 | A branch with a migration | it changes the database every workspace shares | it runs against a database of its own |
-| Giving an agent a task | start a workspace, then the agent, then watch the memory | `start-coding-agent claude --ws new`: you confirm the cost in your terminal, a lean workspace starts and the agent is launched in it; 6.5 GiB with a live frontend, 2 GiB without |
+| Giving an agent a task | start a workspace, then the agent, then watch the memory | `pdv agent claude --ws new`: you confirm the cost in your terminal, a lean workspace starts and the agent is launched in it; 6.5 GiB with a live frontend, 2 GiB without |
 | Several agents at once | four full workspaces need 44 GiB | you and three agents with live frontends: about 27 GiB at today's sizes, an estimated 19–23 GiB with the heap limits, less when a task needs no frontend; `ps` lists every workspace with branch, memory and state |
 | A 16 GB laptop | barely holds one workspace | one working workspace and a small second one, with a memory ceiling that keeps the laptop usable |
 
 **How**
 
-- **Start from pdv**, a colleague's wrapper over `manage.sh` that
+- **Start from `ref/pdv`**, a colleague's wrapper over `manage.sh` that
   already selects services, limits the heap, keeps the caches and
-  handles rootless Docker. Each of its workarounds becomes a small pull
-  request to Penpot, and its parity harness becomes the regression
-  check of every phase (section 5.16).
-- **Selective startup in bash first.** The first release changes
-  the start script, the watch scripts and `manage.sh`. No new tool and
-  no new language.
-- **A service command, `svc`**, to start and stop services on demand.
-  tmux stays as the UI. The same command works on the host, inside the
-  container, and for agents (`--json`). Status is computed when asked;
-  no background process watches the services.
-- **A port of the devenv half of `manage.sh` only if it pays.** Whether
-  to port, and to which language, is decided once `svc` works (section
-  5.2).
+  handles rootless Docker. Each of its workarounds becomes part of
+  `pdv` or a small pull request to Penpot's scripts, and its parity
+  harness becomes the regression check of every phase (section 5.16).
+- **A new command, `pdv`, in Python** (section 5.2). It replaces the
+  devenv commands of `manage.sh` with a shorter set of its own, runs
+  from any directory, and is tested. `manage.sh` is frozen meanwhile,
+  keeps its release builds, and loses its devenv commands once `pdv`
+  covers them.
+- **A service command, `pdv svc`**, to start and stop services on
+  demand. tmux stays as the UI. The same command works on the host,
+  inside the container, and for agents (`--json`). Status is computed
+  when asked; no background process watches the services.
 - **Per-developer configuration** in one file: which services start,
   memory limits, profiles, Penpot flags, per-workspace overrides.
 - **A database setting per workspace**: shared as today, an empty one
@@ -97,14 +101,22 @@ workspace as today.
   workspace can point at an environment such as `hourly.penpot.dev` and
   run no backend or database (section 5.15).
 - **Agents in a workspace of their own**, started with
-  `start-coding-agent --ws new` after the developer confirms (section
-  5.8), and a `test` command so they stop starting their own JVMs.
+  `pdv agent --ws new` after the developer confirms (section 5.8), and
+  a `test` command so they stop starting their own JVMs.
+- **Several checkouts in one container** for those who work that way:
+  `pdv serve` picks the checkout whose frontend nginx serves, with one
+  backend for all (section 5.11).
+- **Agents that test in the developer's own browser**, through browse,
+  so a pull request gets a user-level test run before review (section
+  5.13).
 
 **What stays the same**
 
-- *Which services run* does not change unless asked: `./manage.sh
-  run-devenv` with no parameters starts the same services in the same
-  tmux session. Nobody has to change how they work.
+- *Which services run* does not change unless asked: `pdv run` with
+  no parameters starts the same services in the same tmux session as
+  `./manage.sh run-devenv`, which keeps working until its removal is
+  announced. Moving to `pdv` is learning a shorter set of command
+  names (section 5.17), not a new way of working.
 - *What each service costs* improves for everyone: the heap limits and
   the shared download caches apply to whoever configures nothing.
 - The one exception is the cache clear at every start, which stays on by
@@ -114,25 +126,24 @@ workspace as today.
 
 **What it asks for**
 
-- No new requirement on the host for phases 0 to 3. Whether the
-  configuration file of phase 4 brings one depends on the language
-  decision (section 5.2).
-- The work comes in phases that each ship alone. The first three need
-  no new tooling and already lower memory and let developers drop
-  services at start.
-- Phase 2 does not start from zero. pdv already does most of it outside
-  the repository, and the phase moves that into Penpot as small pull
-  requests.
+- Python 3.11 or newer on the host, from phase 2, for `pdv`. Linux
+  distributions in use ship it; macOS needs an install, as it already
+  does for agentic mode (problem 29).
+- The work comes in phases that each ship alone. The first release
+  already lowers memory and lets developers drop services at start.
+- Phase 2 does not start from zero. `ref/pdv` already does most of it
+  outside the repository; the phase writes it again in `pdv`, inside
+  Penpot, with tests.
 
 **Order** (section 7): phase 0, independent fixes, any time → phase 1,
 the baseline → phase 2, selective startup (the first release) → phase
-3, services on demand → phase 4, chosen by need: agent tooling,
-configuration and profiles, databases of their own, disk and git,
-browser and visual tests, deeper frontend work. One image release
-carries every image change of phases 0 to 2.
+3, services on demand → phase 4, chosen by need: browser tests by
+agents first, then agent tooling, configuration and profiles,
+databases of their own, disk and git, deeper frontend work. One image
+release carries every image change of phases 0 to 2.
 
 This is research and design: nothing in it is in the repository yet,
-and only the pdv part runs anywhere. The sizes above are sums of what
+and only the `ref/pdv` part runs anywhere. The sizes above are sums of what
 each service measures today (section 3.1), so they should only go down
 with the heap limits. The targets, and everything the plan has read but
 not run, are checked by spikes, each group just before the phase that
@@ -456,7 +467,7 @@ and they are what stopped Serena from starting in this workspace
 
 32. **Rootless Docker is not handled.** The container user has no rights
     on the mounted repository there, and watchers fail with `EACCES`
-    unless ACLs are granted first. pdv does that today; `manage.sh` does
+    unless ACLs are granted first. `ref/pdv` does that today; `manage.sh` does
     not (section 5.16).
 
 ### Data
@@ -488,7 +499,7 @@ and they are what stopped Serena from starting in this workspace
 
 ### Start-up, image and untracked files
 
-These nine come from pdv, which works around each one (section 5.16).
+These nine come from `ref/pdv`, which works around each one (section 5.16).
 Those marked "seen here" were checked in this repository; the others
 are its author's report.
 
@@ -509,7 +520,7 @@ are its author's report.
     The image's environment names `/opt/cargo`, which belongs to root.
     The entrypoint copies it to `~/.cargo` and `bashrc` points shells
     there, but a command run through `docker exec` does not read
-    `bashrc` and keeps `/opt/cargo`. pdv's author reports render-wasm
+    `bashrc` and keeps `/opt/cargo`. `ref/pdv`'s author reports render-wasm
     builds that fail with "Permission denied" when they need a crate
     missing from the vendored set. (The files were read here; the
     failure was not reproduced.)
@@ -525,7 +536,7 @@ are its author's report.
     does not reach the other. (Seen here.)
 43. **clojure-lsp reports every RPC handler as an unused public var.**
     The `sv/defmethod` hook declares a var that only the dispatch at run
-    time resolves. pdv's author found no clj-kondo setting that reaches
+    time resolves. `ref/pdv`'s author found no clj-kondo setting that reaches
     that linter. clojure-lsp documents excludes for it (`:exclude`,
     `:exclude-when-defined-by`), read from the clj-kondo configuration,
     which is tracked; whether one matches a var declared through the
@@ -567,20 +578,20 @@ are its author's report.
     not run.)
 49. **The image and the branch start a workspace together.**
     `start-tmux.sh` is baked into the image
-    (`docker/devenv/Dockerfile:547`), while the scripts it calls come
+    (`docker/devenv/Dockerfile:595`), while the scripts it calls come
     from the branch mounted in the container. An older image with a
     newer branch, or the reverse, can start a workspace that neither
     side expected (section 5.4, "Who owns startup").
 
-### Found in pdv after the first reading
+### Found in `ref/pdv` after the first reading
 
-pdv's changes up to `0ca38d7` (2026-11-18) work around three more. They
-were read in pdv and in this repository, not run.
+`ref/pdv`'s changes up to `0ca38d7` (2026-11-18) work around three more. They
+were read in `ref/pdv` and in this repository, not run.
 
 50. **The backend calls an admin console that no devenv runs.** The
     `admin-console` flag is on by default (`common/src/app/common/flags.cljc`),
     and the backend calls `PENPOT_ADMIN_CONSOLE_URI`, which `_env` points
-    at a service nothing starts. pdv's author reports that every profile
+    at a service nothing starts. `ref/pdv`'s author reports that every profile
     read then fails with "nitrate is unreachable". The frontend already
     turns the flag off when `PENPOT_DEVENV=true`
     (`frontend/src/app/config.cljs`); the backend has no such default.
@@ -599,14 +610,14 @@ were read in pdv and in this repository, not run.
     every running backend. When the checkout that started it is removed,
     the container cannot start again. (The compose file was read here.)
 
-### Found in pdv and Penpot at `e58008e` and `9333065`
+### Found in `ref/pdv` and Penpot at `e58008e` and `9333065`
 
-pdv up to `e58008e` (2026-12-09) adds development tools that work
+`ref/pdv` up to `e58008e` (2026-12-09) adds development tools that work
 around six more; Penpot's own test notes, up to `9333065`
 (2026-12-10), record problem 58 as well. Read, not run.
 
 53. **Shenandoah can break keyword identity in the backend.** `_env`
-    selects Shenandoah in its generational mode. pdv's author reports
+    selects Shenandoah in its generational mode. `ref/pdv`'s author reports
     that under heap pressure a keyword compiled into the backend stops
     being the interned instance, so lookups such as `(:family-id row)`
     read nil until the JVM restarts. The errors look like data errors
@@ -641,16 +652,16 @@ around six more; Penpot's own test notes, up to `9333065`
     A transaction open in any database, another workspace's test run
     included, holds them back, and the audit-consumer, GC and
     `rpc-audit` tests fail. A lock per test database does not prevent
-    it. Penpot's `mem:backend/testing` and pdv's manual both record it.
+    it. Penpot's `mem:backend/testing` and `ref/pdv`'s manual both record it.
 59. **An in-JVM restart can leave the backend half dead.**
     `(app.main/restart)` reloads the vendored promesa under live
     channels and can park the message bus loop; graph sync, websocket
     notifications and realtime collaboration then stay dead until the
-    process restarts. (pdv's author's report.)
+    process restarts. (`ref/pdv`'s author's report.)
 
 ### Found in Penpot at `45cdf36`
 
-Penpot up to `45cdf36` (2026-12-11) adds no problem to this list; pdv
+Penpot up to `45cdf36` (2026-12-11) adds no problem to this list; `ref/pdv`
 has no commit after `e58008e`. Three changes move parts of the design.
 Read, not run.
 
@@ -674,96 +685,107 @@ Read, not run.
 | **Service** | Something the devenv runs inside a workspace that keeps running until stopped: a watcher or a server. `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`, `media-processor`, `wasm`, `plugins`, `frontend-tests`, `testjvm`, `browser`. Builds, installs and test runs are not services: they are the repository's own scripts, called directly. |
 | **Mode** | How a service in the list runs. `frontend`: `watch`, `static`. `exporter`: `watch`, `run`. `backend`: `local`, `remote`. A service outside the list does not run. |
 | **Profile** | A named set of services and settings (for example `agent`). |
+| **`pdv`** | The new command this plan builds (section 5.2). The colleague's tool it starts from is `ref/pdv`. |
 | **Status** | What `svc status` and `ps` compute when asked, from tmux, ports, log files and the container's cgroup. Nothing runs in the background to keep it. |
 
 Principles:
 
-1. **Same services by default.** No parameters, no local config: what
-   starts is what starts today, on every workspace.
+1. **Same services by default.** No parameters, no local config: `pdv
+   run` starts what `./manage.sh run-devenv` starts today, on every
+   workspace. A different default is one line in the developer's own
+   file (section 5.3).
 2. **Cheaper for everyone by default.** Memory limits and compile fixes
    are not behind a flag.
 3. **One CLI, both sides.** Every command works on the host and inside the
    container with the same output, because agents run in both places.
 4. **The CLI is the API.** The tmux menu, scripts and agents all go
    through it; there is no second implementation to keep in step.
-5. **Nothing new on the host unless it pays for itself.** No package
-   manager, no lockfile and no new tool until a feature needs one.
+5. **Nothing new on the host unless it pays for itself.** Python 3.11
+   is the one addition, because `pdv` is written in it. No package
+   manager, no lockfile and no other tool until a feature needs one.
 6. **Never remove data without being asked.**
 7. **The developer decides what is expensive.** A workspace for an
    agent starts only after the developer confirms it.
 8. **Write each feature once.** Nothing is built in bash to be ported
    and then replaced.
 
-### 5.2 The CLI and its language
+### 5.2 The CLI: `pdv`
 
-**Phases 0 to 2 stay in bash.** They change the start script, the watch
-scripts, `_env` and a few functions of `manage.sh`. Selective startup
-needs nothing more, and the parity harness checks it whatever the
-language.
+**A new command, in Python** (D19, D20). `pdv` replaces the devenv
+commands of `manage.sh` with a set of its own (section 5.17). It is
+not a drop-in replacement: it keeps what the devenv does, and drops
+what is there for compatibility only. Python 3.11 or newer, the
+standard library only: no package manager, no lockfile. The
+configuration file is TOML, read with `tomllib`. nREPL calls (the
+shadow-cljs servers, the test JVM) go through a small bencode client
+of its own.
 
-**`svc` is the first new code that is not a script** (phase 3). It runs
-inside the container, where Python 3 and Babashka are both in the image,
-so its language adds nothing to the host. The host side of `svc` is a
-`docker exec -u penpot` into that code.
+**It ships first** (D21). Phase 2 is `pdv`'s first release: the
+commands that replace `manage.sh`'s devenv commands, with `--services`
+among them. The scripts the container runs stay bash: the branch's
+`start-workspace.sh`, the watch scripts, `_env`, `start-dev`. They read
+`PENPOT_DEVENV_*` variables and do not care which command started them.
+`svc` (phase 3) is part of `pdv`: on the host, `pdv svc` runs the same
+code inside the container through `docker exec -u penpot`.
 
-**The port of the rest of `manage.sh`** is decided at the end of phase 3,
-from what is left: once `svc` exists, the host commands are start,
-stop, attach, the rootless grant and the copy of a workspace. The port
-pays when the configuration file and profiles of phase 4B arrive, since
-those are data handling, which bash does poorly.
+**Where it lives, and how it is found** (D23, D27). The code is in
+Penpot, in `devenv/` at the root, so each branch carries the `pdv` that
+matches its scripts. Three folders share the name and do not overlap:
+`devenv/` is `pdv`'s code, `docker/devenv/` builds the image and holds
+the files it copies, and `.devenv/` holds agentic mode's files and,
+ignored by git, a workspace's runtime state (logs, locks,
+`config.env`). The command on the `PATH` is a small launcher, installed once
+by a script in that directory. The launcher finds the checkout, as
+`ref/pdv` does, in this order:
 
-**Language.** The choice was Python run through `uv`, and the only
-reason for `uv` and third-party packages was the MCP gateway, which is
-now a separate proposal (`new-devenv-gateway.md`). Without it the CLI
-needs no packages, and the decision is reopened between two options:
+1. `--repo PATH`,
+2. `PENPOT_REPO`,
+3. the Penpot checkout of the current directory (its git top level,
+   when it has `docker/devenv/`), a workspace copy or a linked
+   worktree included,
+4. the `repo` key of the developer's file (section 5.3).
 
-| | Python, standard library only | Babashka |
-|---|---|---|
-| On the host | Python 3.11 or newer for `tomllib`. macOS ships 3.9 with the command-line tools, so macOS needs an install either way | `bb`, one static binary; not there today |
-| In the container | Python 3, in the image | Babashka 1.13, in the image |
-| Configuration format | TOML (`tomllib` reads it; nothing writes it, and nothing needs to) | EDN, read natively; Babashka has no built-in TOML reader |
-| nREPL calls (shadow-cljs server, test JVM) | a small bencode client to write | the built-in bencode library |
-| Already in the repository | `scripts/test_*.py`, `.devenv/scripts/merge-mcp-config.py` | `scripts/paren-repair`, `backend/scripts/prefetch-templates.clj` |
-| Fits | the most common language among contributors outside the Clojure core | the team's language; one runtime for scripts and nREPL |
+It then runs that checkout's `pdv` code. So `pdv` works from any
+directory: from a folder that holds Penpot, a fork and other projects,
+as Andrey works, the configured `repo` answers. A checkout older than
+`pdv` gets a message that names `manage.sh`. With a Python older than
+3.11, the launcher says how to install one and stops.
 
-Either way: no lockfile, no package manager, the same code on both
-sides, and unit tests for the pure parts (instances, ports, config
-layers). The decision is recorded in section 8 when it is taken, at the
-start of phase 3 for `svc`.
+**`manage.sh` is frozen** (D22). It gets no new work. Its release
+builds (`build-*-bundle`, `build-*-docker-image`, `version`) stay,
+because CI calls them and they are not the devenv. Its devenv commands
+keep working until `pdv` covers every one; then they print where they
+went for one release, and are removed (item 3.9). Until then, a change
+to a shared file (the image, the compose files, the branch's scripts)
+keeps `./manage.sh run-devenv` working, and the parity harness checks
+both commands.
 
 ```
-manage.sh                  thin entry point: devenv commands → the CLI, rest unchanged
-scripts/devenv/
+devenv/
+  launcher                 the command on the PATH: finds the checkout, runs its pdv
   config                   config layers → one resolved configuration → config.env
   instance                 Instance(n): ports, names, paths, db numbers (pure)
   compose                  docker compose calls for infra and instances
   workspace                workspace creation, sync, slot allocation
   services                 service registry and svc
-  agents                   start-coding-agent, client settings
-tests for the pure parts
+  agents                   pdv agent, client settings
+  tests/                   unit tests
 ```
 
-What stays in bash: the release build functions (`build-*-bundle`,
-`build-*-docker-image`), because CI calls them and they are simple and
-linear; and the wrappers inside the container (`_env`, `start-dev`,
-`scripts/watch`).
+`instance` replaces `manage.sh`'s `instance-port`,
+`instance-env-overrides`, `instance-test-db-name` and friends with one
+value. It is the part most worth testing: port arithmetic, the 16-bit
+overflow rule, names.
 
-`instance` replaces `instance-port`, `instance-env-overrides`,
-`instance-test-db-name` and friends with one value. It is the part
-most worth testing: port arithmetic, the 16-bit overflow rule, names.
-
-Tests: unit tests for the pure parts, plus a check that the compose
-command lines match what the bash version produces for ws0, ws1 and ws5.
-The parity harness that comes from pdv (section 5.16) checks the result
-and not the command: it starts a workspace and compares container
-state, published ports, mounts and tmux windows with a recorded
-reference. It does not depend on the language of what it tests.
-Anything that touches files shared between host and container is tried
-on both rootful and rootless Docker (section 5.16).
-
-If the port is done, it goes one command at a time. A ported command
-replaces its bash, the rest keeps running in bash, and the harness
-passes after each step.
+Tests: unit tests for the pure parts, and a check that the compose
+command lines `pdv` builds match those of `manage.sh` for ws0, ws1 and
+ws5, as long as `manage.sh` has them. The parity harness that comes
+from `ref/pdv` (section 5.16) checks the result and not the command:
+it starts a workspace and compares container state, published ports,
+mounts and tmux windows with a recorded reference. It does not depend
+on the language of what it tests. Anything that touches files shared
+between host and container is tried on both rootful and rootless
+Docker (section 5.16).
 
 **Files shared between host and container.** `config.env`, the logs and
 the lock files live in the workspace mount, written from one side and
@@ -784,24 +806,25 @@ read from the other.
 
 **Before the configuration file** (phases 2 and 3), settings are
 `PENPOT_DEVENV_*` environment variables with defaults in the scripts
-that read them, plus flags of `run-devenv`. The file of this section
+that read them, plus flags of `pdv run`. The file of this section
 comes in phase 4B and writes the same variables.
 
 **Layers**, later wins:
 
 1. `docker/devenv/defaults.env` — as today, still read by compose.
 2. `docker/devenv/devenv.toml` — committed defaults.
-3. `devenv.local.toml` at the ws0 repository root — gitignored, per
-   developer, written by hand. No program writes it.
+3. `~/.config/pdv/config.toml` — the developer's own file, written by
+   hand; no program writes it. It lives outside every checkout, so it
+   serves all of them, every workspace and `pdv` run from any directory
+   (D23).
 4. Environment variables and command-line flags.
 
-The format is TOML with a Python CLI, EDN with Babashka (section 5.2);
-the examples below are TOML. Each file is checked when it is read, so a
-misspelt key or a wrong value is an error that names the file and the
-key, not a silent default.
+The format is TOML (section 5.2). Each file is checked when it is
+read, so a misspelt key or a wrong value is an error that names the
+file and the key, not a silent default.
 
 **How settings reach the container.** A workspace's container cannot see
-ws0's `devenv.local.toml`, and the scripts inside it are bash. So the host
+the developer's file, and the scripts inside it are bash. So the host
 resolves the layers and writes the result to
 `<workspace>/.devenv/config.env`, a plain `KEY=VALUE` file inside the
 repository mount, written atomically (section 5.2). The scripts in the
@@ -814,8 +837,8 @@ starts. Consequences:
 - A changed setting takes effect at the next start of that service; the
   container is not recreated. Settings that belong to the container itself
   (`memory`, `bind`, `database`) need a stop and start.
-- `./manage.sh config --ws N` prints the resolved values and where each
-  came from.
+- `pdv config --ws N` prints the resolved values and where each came
+  from.
 
 **Keys**
 
@@ -828,7 +851,7 @@ starts. Consequences:
 | `[backend]` | `heap` | size | to be measured (~1g) |
 | `[backend]` | `db_pool` | number | 20, as today |
 | `[backend]` | `mode` | `local`, `remote` | `local` |
-| `[backend]` | `remote_uri` | address of a deployed backend; set in `devenv.local.toml` | none |
+| `[backend]` | `remote_uri` | address of a deployed backend; set in the developer's file | none |
 | `[frontend]` | `mode` | `watch`, `static` | `watch` |
 | `[frontend]` | `shadow_heap` | size | to be measured (2–3g) |
 | `[frontend]` | `clean_cache` | `always`, `auto`, `never` | `always` |
@@ -841,13 +864,19 @@ starts. Consequences:
 | `[agents]` | `default_profile` | a profile name | `agent` |
 | `[container]` | `memory` | size | none |
 | `[container]` | `bind` | address | `0.0.0.0` |
+| `[container]` | `workdir` | a host directory, mounted at `/home/penpot/workdir`; its `penpot` is ws0's checkout (workdir mode, section 5.11) | none |
+| `[container]` | `opencode_config` | a host directory, mounted as the container's `~/.config/opencode` | none |
+| `[pdv]` | `repo` | the main checkout, used when `pdv` runs outside any checkout (section 5.2); developer's file only | none |
 | `[ws.N]` | any key, as `section.key`; the keys of `[defaults]` are written bare | | overrides for one workspace |
 | `[profile.NAME]` | any key, written the same way | | a named set. In the developer's file, a table with a shipped profile's name adds to it key by key |
 
 **Example** of a developer's file:
 
 ```toml
-# devenv.local.toml
+# ~/.config/pdv/config.toml
+
+[pdv]
+repo = "~/code/penpot"
 
 [defaults]
 services = ["frontend", "backend"]
@@ -857,6 +886,7 @@ clean_cache = "auto"
 
 [container]
 memory = "8g"
+opencode_config = "~/code/penpot-opencode"   # mounted at every start
 
 [ws.1]
 services = ["frontend", "backend", "mcp"]
@@ -874,19 +904,19 @@ flags = ["disable-onboarding"]
 flags = ["enable-subscriptions"]
 ```
 
-**Flags of `run-devenv`**
+**Flags of `pdv run`**
 
 ```
-./manage.sh run-devenv --services frontend,backend          # exactly these (phase 2)
-./manage.sh run-devenv --services frontend:static,backend   # with a mode (phase 3)
-./manage.sh run-devenv --clean                              # clear caches for this start
-./manage.sh run-devenv --ws 1 --profile agent               # phase 4B
-./manage.sh run-devenv --with storybook                     # phase 4B
-./manage.sh run-devenv --without storybook,exporter         # phase 4B
+pdv run --services frontend,backend          # exactly these (phase 2)
+pdv run --services frontend:static,backend   # with a mode (phase 3)
+pdv run --clean                              # clear caches for this start
+pdv run --ws 1 --profile agent               # phase 4B
+pdv run --with storybook                     # phase 4B
+pdv run --without storybook,exporter         # phase 4B
 ```
 
 `--services` gives the whole list, like the `services` key, and is the
-flag pdv's users already type. It is the one way to choose services in
+flag `ref/pdv`'s users already type. It is the one way to choose services in
 the first release, so the combinations people use can be seen before
 any profile is named. A name may carry its mode after a colon. `--with`
 and `--without` add to or drop from the list a profile gives, and come
@@ -905,8 +935,22 @@ and served as files.
 
 **Profiles.** The committed file ships four: `full`, `frontend`,
 `backend` and `agent` (section 6). Everything else is a service list,
-a mode or a flag of `run-devenv`. A combination that keeps coming up
-becomes a profile later.
+a mode or a flag of `pdv run`. A combination that keeps coming up
+becomes a profile later. Profiles are for every kind of contributor: a
+named set is easier than a service list for someone who does not know
+the services, and it is the one way agents ask for a set (D26).
+
+A profile with no services is a shell in the container with nothing
+started, which is how some developers work: they start what they need
+by hand, or run their agent there. One line makes it their default:
+
+```toml
+[profile.shell]
+services = []
+
+[defaults]
+profile = "shell"
+```
 
 **A profile never names something the code does not have.** A service or
 a key that does not exist is an error, in a profile as anywhere else; it
@@ -974,7 +1018,7 @@ the configuration file in phase 4B.
 | | Default |
 |---|---|
 | Services started | same as today |
-| Tools needed on the host | same as today, for phases 0 to 3 |
+| Tools needed on the host | Python 3.11 for `pdv`; `manage.sh` needs nothing new |
 | Rootless Docker | works with no manual step: write access is granted at start |
 | A container left on a removed network | recreated at start, volumes kept |
 | `config.js` for agentic mode | written from `PENPOT_FLAGS` when missing |
@@ -989,7 +1033,7 @@ the configuration file in phase 4B.
 | Cache clear on every start | **unchanged** (`clean_cache = "always"`) |
 | Ports bound to all interfaces | **unchanged** |
 | One database shared by all workspaces | **unchanged** (`database = "shared"`) |
-| How an agent is launched | **unchanged**: `start-coding-agent --ws N` keeps working; `--ws new` is added |
+| How an agent is launched | **unchanged**: `pdv agent <client> --ws N` does what `start-coding-agent` does; `--ws new` is added |
 
 ### 5.4 Services
 
@@ -1087,12 +1131,12 @@ svc fix-permissions         make build files writable by penpot again
 svc browser screenshot      PNG of the headless browser (section 5.13)
 ```
 
-On the host, `./manage.sh svc … [--ws N]` runs the same code inside the
+On the host, `pdv svc … [--ws N]` runs the same code inside the
 container through `docker exec -u penpot`. Inside the container there is
 one workspace, so there is no `--ws`. On the host the default workspace is
 inferred from the current directory: run from
 `~/.penpot/penpot_workspaces/ws1`, the target is ws1. A slot linked to
-a worktree is found the way pdv's tools find it: the git top level of
+a worktree is found the way `ref/pdv`'s tools find it: the git top level of
 the current directory is matched against the tree each running
 container's `/home/penpot/penpot` mount resolves to.
 
@@ -1125,7 +1169,7 @@ every outcome has its exit status and its JSON:
   whose build failed.
 
 **Process host: tmux.** Each running service is one tmux window, created
-by `svc start` and removed by `svc stop`. `attach-devenv` keeps working.
+by `svc start` and removed by `svc stop`. `pdv attach` keeps working.
 
 - `tmux pipe-pane` writes each window to
   `<workspace>/.devenv/logs/<service>.log`. The directory is inside the
@@ -1160,7 +1204,7 @@ by `svc start` and removed by `svc stop`. `attach-devenv` keeps working.
   (`pane_dead`, `pane_dead_status`). `start-tmux.sh` types the command
   into a shell instead, and the shell outlives it: tmux then shows an
   idle shell and a running watcher alike, because the watch scripts are
-  bash themselves. pdv keeps the typed form, reads the pane's process
+  bash themselves. `ref/pdv` keeps the typed form, reads the pane's process
   tree to tell the two apart, and waits for the shell to finish loading
   the image's `bashrc` before it types. That check is the alternative
   if the team wants a shell left in every window.
@@ -1183,8 +1227,8 @@ by `svc start` and removed by `svc stop`. `attach-devenv` keeps working.
   survives a start (problem 45).
 
 **Who owns startup.** `start-tmux.sh` is baked into the image
-(`docker/devenv/Dockerfile:547`), while the watch scripts, `_env` and
-`manage.sh` come from the branch mounted in the container. The two are
+(`docker/devenv/Dockerfile:595`), while the watch scripts, `_env` and
+`pdv` come from the branch mounted in the container. The two are
 updated apart: a developer can run a new image on an old review branch,
 or an old image on a new branch. So:
 
@@ -1196,14 +1240,15 @@ or an old image on a new branch. So:
   name of its own: `start-tmux.sh` is the file the image is built from,
   so it is the stub. The stub ships in the
   image release (section 7) before anything depends on it.
-- **`manage.sh` checks before launching.** A service selection
+- **`pdv` checks before launching.** A service selection
   (`--services`, a profile) needs both the stub in the image and the
-  branch-side script. `manage.sh` reads the image's devenv version label
+  branch-side script. `pdv` reads the image's devenv version label
   (the Dockerfile has only a `maintainer` label today; the image release
   adds this one) and the branch's script; when either is missing, it stops with a
-  message that names what to update (`pull-devenv`, or the branch)
+  message that names what to update (`pdv image pull`, or the branch)
   before it creates the container. A start with no selection always
-  works, on the legacy path if needed.
+  works, on the legacy path if needed. `./manage.sh run-devenv` never
+  makes a selection, so it always works.
 - Both mixed combinations are tested: new image with an old branch
   (legacy windows, a selection refused), old image with a new branch (a
   selection refused before launch, a plain start as today).
@@ -1256,9 +1301,9 @@ the last of ws1–ws5 leaves it running, and starting ws1 alone starts
 it. With `backend.mode = "remote"`, a workspace needs no infra at all.
 The rule:
 
-- `run-devenv` starts the infra when the workspace has a local backend
+- `pdv run` starts the infra when the workspace has a local backend
   (or `testjvm`), and only then.
-- Every `stop-devenv` counts the running workspaces that still have a
+- Every `pdv stop` counts the running workspaces that still have a
   local backend, and stops the infra when the count is zero.
 - `svc ensure backend` in a workspace started without infra starts it
   first.
@@ -1268,7 +1313,7 @@ The rule:
   Postgres only when a mount source of the running container is gone,
   since that container could not start again. A change to the infra
   configuration takes effect once the infra has come down.
-- `stop-devenv` selects its targets from `docker ps -a`, so a container
+- `pdv stop` selects its targets from `docker ps -a`, so a container
   that stopped outside the devenv is removed too, with its volumes kept
   (problem 51).
 
@@ -1291,7 +1336,7 @@ only replace the status and readiness code, at the price of a changed
 daily workflow. The team is used to tmux and it causes no trouble.
 process-compose stays the alternative to revisit if the tmux status code
 proves unreliable; the registry and the `svc` interface do not depend on
-tmux. Zellij was proposed together with pdv. It is not taken now, for
+tmux. Zellij was proposed together with `ref/pdv`. It is not taken now, for
 the reasons in the table; the registry would let it come later as a
 second process host.
 
@@ -1332,9 +1377,9 @@ the services. `svc status` reads, at the moment it is called:
 }
 ```
 
-`./manage.sh ps [--json]` runs `svc status` in every running workspace
+`pdv ps [--json]` runs `svc status` in every running workspace
 and adds the ones that are down. It costs one `docker exec` per running
-workspace. pdv's `status` (problem 38) becomes this command:
+workspace. `ref/pdv`'s `status` (problem 38) becomes this command:
 for a workspace that is down or broken it shows the container's state
 and its last log lines. A container that exited with 0, or with 143
 (the SIGTERM of `docker stop`, a daemon restart or a host shutdown), is
@@ -1402,7 +1447,7 @@ idempotent, waits for readiness and returns the URL, with the exit
 statuses of section 5.4. `svc logs` and the log files replace pane
 capture.
 
-**Tests.** `./manage.sh test <module> [--focus NS]` is the one way to
+**Tests.** `pdv test <module> [--focus NS]` is the one way to
 run the tests of the four Clojure and ClojureScript modules.
 `scripts/ci` runs nine modules (`frontend`, `backend`, `common`,
 `render-wasm`, `exporter`, `mcp`, `plugins`, `library`,
@@ -1466,7 +1511,7 @@ A managed command for it, scratch checkouts, is kept for later
 root and leaves root-owned build output in the workspace (problem 24).
 Two layers keep that from happening:
 
-- **A sanctioned entry:** `./manage.sh exec [--ws N] -- <command>` runs
+- **A sanctioned entry:** `pdv exec [--ws N] -- <command>` runs
   the command in the workspace's container as `penpot`, in the matching
   directory. `svc` and `test` do the same. Agents get one rule: never
   call `docker exec` directly.
@@ -1482,7 +1527,7 @@ it; the two layers above do not depend on it.
 
 **Guidance.** A skill (`.agents/skills/devenv-services/`) and
 `mem:devenv/core` tell agents to use `svc ensure`, `test` and `exec`
-(pdv's `skills/pdv/SKILL.md` is a model for its recipes),
+(`ref/pdv`'s `skills/pdv/SKILL.md` is a model for its recipes),
 and not to start their own JVMs or worktrees inside the workspace, or
 call `docker exec`. An agent that needs the API reads its account from
 `.devenv/agent.json`, written when the workspace has a database of its
@@ -1494,10 +1539,10 @@ own (section 5.14).
 `start-coding-agent <client> --ws N`, which writes an MCP configuration
 with that workspace's ports. That order stays, and becomes cheaper:
 
-- `start-coding-agent <client> --ws N` starts the workspace when it is
+- `pdv agent <client> --ws N` starts the workspace when it is
   down, with the `agent` profile unless the developer gives another,
   then launches the client in it.
-- `start-coding-agent <client> --ws new`, and `run-devenv --ws new`,
+- `pdv agent <client> --ws new`, and `pdv run --ws new`,
   take a new slot.
 
 **The developer confirms.** Before a workspace is started for an agent,
@@ -1512,7 +1557,7 @@ Free memory: 9.1 GiB. Continue? [y/N]
 With no terminal, it starts nothing and says so; `--yes` answers for a
 script. The question is in the command the developer runs, so it needs
 no request files and no approval command. It is not a security
-boundary: an agent that can run shell commands can run `run-devenv`
+boundary: an agent that can run shell commands can run `pdv run`
 itself, and the client's permission prompt for shell commands is the
 guard there.
 
@@ -1528,7 +1573,7 @@ work, local commits and, later, a database of its own. So:
   and the slot's directory is created before the lock is released, so
   two requests at once get two slots.
 - A start interrupted after the directory exists leaves a used slot; it
-  is reopened by number or removed with `drop-devenv --ws N`.
+  is reopened by number or removed with `pdv drop --ws N`.
 - With every slot used, `--ws new` stops with a message that lists the
   slots and their state.
 
@@ -1562,7 +1607,7 @@ the effective value is checked with `jcmd <pid> VM.flags`
 40) and `bashrc` (line 5) set `JAVA_OPTS` too, and the entrypoint's
 value is what every process of the container inherits. All three change
 to add to the value they find, so a limit set from outside also
-arrives. pdv gets past the assignments today with one cap for every JVM
+arrives. `ref/pdv` gets past the assignments today with one cap for every JVM
 in `_JAVA_OPTIONS`, which the JVM reads by itself. That variable also
 overrides a limit given on a command line and prints a notice at every
 JVM start, so it stays a workaround.
@@ -1575,10 +1620,10 @@ baseline in section 3.1 had no export running, so the exporter's
 Chromium pool is not in it. A limit becomes a default only if it meets
 the agreed numbers.
 
-pdv's cap is `-Xmx768m`, in daily use by its author and far below the
+`ref/pdv`'s cap is `-Xmx768m`, in daily use by its author and far below the
 sizes proposed here. Whether a cold compile of all three builds passes
 at that size is not known; spike 0.2 starts from it. The backend's need
-also depends on the data: pdv's author raises it to 2 GiB to import
+also depends on the data: `ref/pdv`'s author raises it to 2 GiB to import
 large files from the Penpot hub, which fail at 768 MiB. The `heap` key
 of `[backend]` covers that case from the configuration file, and spike
 0.2 includes such an import.
@@ -1599,7 +1644,7 @@ may trim the non-heap half. Backend workers are not a memory lever
 (appendix A).
 
 The backend's collector changes first. `_env` selects Shenandoah, and
-pdv's author reports that it breaks keyword identity under heap
+`ref/pdv`'s author reports that it breaks keyword identity under heap
 pressure (problem 53), which a limit makes routine. Item 1.30 moves the
 backend to G1, as the release image runs, once spike 0.31 has
 reproduced the loss; the backend's limit ships after it.
@@ -1707,17 +1752,17 @@ leave headroom, and make the error message name the config key to raise.
    The default stays `always` by decision. If `auto` proves reliable, the
    team can switch the default with one word.
 
-   pdv has run for months with the caches kept: its default is this
+   `ref/pdv` has run for months with the caches kept: its default is this
    key's `never`, with `--clean` to clear, and its author proposes that
    as Penpot's default. That use is the first evidence for spike 0.5,
-   which may reopen the decision. pdv builds the wasm only when the
+   which may reopen the decision. `ref/pdv` builds the wasm only when the
    output file is missing, so a branch switch that changes Rust leaves
    an old renderer in place until `--clean`. Here cargo runs at every
    start and sees the changed sources, so `auto` covers that case.
 2. **Take `:storybook` out of `watch:app:main`**; the storybook service
    starts and stops it (section 5.4). Saves ~500 file compiles at start
    and on every shared change when storybook is not running. Phase 2
-   ships the form pdv uses: the watcher starts with `main worker`, and
+   ships the form `ref/pdv` uses: the watcher starts with `main worker`, and
    with `storybook` too when the service list names it. Starting and
    stopping the build inside the running server comes with `svc` in
    phase 3.
@@ -1787,7 +1832,7 @@ output and in caches that every workspace downloads again.
      `git fetch ws1` brings the work of ws1, and `git fetch --all` the
      work of every workspace. The remote is a host path, so the fetch
      runs on the host.
-   - **`run-devenv --ws N --branch REF` chooses the branch.** Today a
+   - **`pdv run --ws N --branch REF` chooses the branch.** Today a
      new workspace always starts from ws0's current branch, which does
      not fit reviewing someone else's work. With `--branch`, the copy
      of `.git` is followed by a checkout of REF as `wsN/REF`, and ws0's
@@ -1797,7 +1842,7 @@ output and in caches that every workspace downloads again.
    - **A slot that links to a git worktree keeps working.** `manage.sh`
      mounts whatever `wsN` resolves to, so a symbolic link from the
      slot to a worktree made by hand gives a worktree workspace today,
-     and pdv's author works that way. Git on the host sees its commits
+     and `ref/pdv`'s author works that way. Git on the host sees its commits
      at once. Git inside the container is the unsolved half: the
      worktree's `.git` file names a host path the container does not
      have. The plan leaves such a slot as it is. A worktree gets no
@@ -1807,27 +1852,53 @@ output and in caches that every workspace downloads again.
      to decide anything, so such a slot loses no feature: the
      dependency check of section 5.6 hashes files.
    - **Workdir mode is ws0's; its main checkout cannot be a
-     worktree.** Since `151d53d2d7` (2026-12-06), `run-devenv --workdir
-     DIR` mounts a host directory at `/home/penpot/workdir` and its
-     `DIR/penpot` at `/home/penpot/penpot`, so sibling repositories are
-     visible in the container. It is ws0 only (no `--ws`, no `--sync`),
-     and refuses a checkout with a `.git` file. The plan keeps it as it
-     is: a workspace stays a full clone, and workdir mode is another way
-     to run ws0.
-   - **Nginx can serve another checkout's frontend.** Since
-     `6510146edf` (2026-12-11), `select-worktree NAME` inside the
-     container makes nginx serve the frontend and static files of
-     `~/penpot`, `~/workdir/NAME` or `~/workdir/worktrees/NAME`, the
-     first that has a `.git` and a built `js/main.js`. A worktree
-     qualifies: the command checks that `.git` exists and runs no git.
-     The backend stays the one already running. `nginx.conf` includes
+     worktree.** Since `151d53d2d7` (2026-12-06), `./manage.sh
+     run-devenv --workdir DIR` mounts a host directory at
+     `/home/penpot/workdir` and its `DIR/penpot` at
+     `/home/penpot/penpot`, so sibling repositories are visible in the
+     container. It is ws0 only (no `--ws`, no `--sync`), and refuses a
+     checkout with a `.git` file. `pdv run` carries it with the same
+     rules, as the flag `--workdir DIR` and as the key `[container]
+     workdir`, so it applies at every start without typing it (D23).
+     The opencode configuration directory goes the same way
+     (`--opencode-config DIR`, `[container] opencode_config`).
+   - **Several checkouts in one container** (D24). Since `6510146edf`
+     (2026-12-11), Penpot's `select-worktree NAME` inside the container
+     makes nginx serve the frontend and static files of `~/penpot`,
+     `~/workdir/NAME` or `~/workdir/worktrees/NAME`, the first that has
+     a `.git` and a built `js/main.js`. A worktree qualifies: the
+     command checks that `.git` exists and runs no git. The backend
+     stays the one already running. `nginx.conf` includes
      `/etc/nginx/penpot-checkout.conf`, which sets `$penpot_checkout`;
      the command replaces that file with sudo after `nginx -t` on a
      candidate, reloads, and restores the old file if the reload fails.
-     This is Penpot's way to look at several checkouts with one backend
-     and one database; a workspace remains the way to get a backend and
-     ports of its own. The plan keeps it as it is, and `svc status`
-     names the served checkout (section 5.5).
+     `pdv serve NAME` runs it from the host or the container; `pdv
+     serve` alone prints the checkout being served, and `svc status`
+     names it too (section 5.5). Item 3.10.
+
+     This is how Andrey works: one container in workdir mode, one
+     backend, one opencode server for every branch, and a worktree per
+     task under `~/workdir/worktrees/`, created by the agent (journey
+     6.14). Backend work fits it well, because each test run gets its
+     own database (section 5.7). A change to the schema or to the API
+     still needs a workspace, since every checkout shares the backend
+     and its database. Frontend work is the hard part:
+
+     - A checkout is served only once its frontend is built, and a
+       watcher per checkout costs a shadow-cljs JVM each (section 3.1).
+       Built output costs nothing between builds. The question is how
+       quickly a checkout's frontend can be rebuilt after a change with
+       no watcher running: a compile from that checkout's kept cache
+       pays a JVM start every time, while a watcher started on demand
+       and stopped when idle pays it once. Spike 0.32 measures both;
+       the answer decides whether `pdv serve` builds before serving,
+       and how.
+     - `select-worktree` serves one checkout at a time. An agent
+       testing one pull request while the developer reviews another
+       needs two; today that is a second workspace (journey 6.13). A
+       second nginx server in the same container, on a port of its own,
+       is the option if spike 0.32 makes built checkouts cheap enough to
+       keep several.
    - **Considered: worktrees for every new workspace.** Commits would
      be in the main repository at once, and the copy of `.git` saved.
      Against it: the main `.git` must be mounted in every container at
@@ -1836,9 +1907,9 @@ output and in caches that every workspace downloads again.
      be locked against a prune run from a container; and the CLI would
      carry two layouts for good, since existing clones stay. A fetch
      gives the same result for one command.
-5. **`./manage.sh du`** shows sizes per workspace and category,
+5. **`pdv du`** shows sizes per workspace and category,
    including per-workspace databases and buckets;
-   **`./manage.sh clean <category>`** removes one (stale targets, old
+   **`pdv clean <category>`** removes one (stale targets, old
    caches in home volumes, logs). Databases have their own `db reset`.
 
 Expected size of an extra workspace: from ~23 GB to roughly 4–8 GB,
@@ -1855,13 +1926,46 @@ loopback whatever `bind` says, as Penpot already does for the opencode
 ports; the backend's nREPL (item 1.32) is one of them.
 
 Remote control (`--remote NAME`, `tunnel`, `ps --all`) is a shorter way
-to type `ssh host './manage.sh …'` and `ssh -L`, which work without it.
+to type `ssh host 'pdv …'` and `ssh -L`, which work without it.
 Its design is kept for later (`new-devenv-later.md`).
 
 ### 5.13 Browser and visual tests
 
+**An agent in the developer's own browser: browse** (D25).
+[browse](https://github.com/anomalyco/browse) is an MCP server that
+runs next to the agent, and an extension in the developer's browser
+(Chromium family; Firefox over WebDriver BiDi, in beta) that connects
+to it. The agent opens its own tabs, grouped and in the background,
+reads, clicks, types, takes screenshots and records network traffic.
+When a person must act (a login, a password manager, a 2FA prompt), it
+hands the tab back and continues when told. The extension can connect
+to an agent on another machine.
+
+This is how Andrey gets the most out of agents: a user-level test
+suite for a pull request, run by an agent in a real browser before
+review, which finds bugs that review misses. It is also the answer to
+problem 23 without the MCP gateway.
+
+- **An agent on the host** needs nothing from the devenv: browse is
+  installed on the host and paired once.
+- **An agent in the container** (opencode) runs browse in the
+  container. Its relay port is published on loopback, one per
+  workspace like the other ports, and the developer pairs their
+  browser with that workspace once. browse's own traffic is not
+  encrypted, so it stays on loopback, or goes through `ssh -L`, Tailscale
+  or WireGuard for a remote machine (`new-devenv-later.md`).
+- The browser opens the workspace's public URI, as the developer does.
+- **In the image**, at a pinned version with its updates off
+  (`OPENCODE_BROWSER_AUTO_UPDATE=off`), so every workspace runs the
+  same release. Its MCP entry is added to the agent configuration the
+  devenv already writes.
+- None of this needs `svc`, so it can ship right after phase 2 (item
+  4E.1). Spike 0.33 checks that it drives Penpot: the canvas, the
+  self-signed certificate, a file opened and edited.
+
 **`browser` service.** Optional, stopped by default, inside the
-container.
+container. For agents that run with nobody watching, and for live
+inspection when the developer's browser is not wanted.
 
 - The container already has Chrome for Testing 151 and a headless shell
   (from `playwright install chromium`). No image change.
@@ -1876,10 +1980,9 @@ container.
 - It is off by default, and the developer starts it: it costs memory,
   and it gives full control of a browser.
 - The developer's Chrome on the host stays the default browser for an
-  agent on the host, as today. An agent inside the container cannot
-  reach the host's browser (problem 23); for it, this service is the
-  browser. Reaching the host's browser from the container is part of
-  the gateway proposal (`new-devenv-gateway.md`).
+  agent on the host, as today. An agent inside the container reaches
+  the developer's browser through browse (above); this service is the
+  browser for one that should not.
 
 Details to solve:
 
@@ -1919,7 +2022,7 @@ What exists already:
 Flow:
 
 ```
-./manage.sh test e2e --project default --grep "text editor"
+pdv test e2e --project default --grep "text editor"
 ```
 
 - runs the suite in the workspace with the HTML reporter,
@@ -1991,13 +2094,13 @@ database = "own"
 ```
 
 ```
-./manage.sh run-devenv --ws 2 --db own
-./manage.sh run-devenv --ws 2 --db ws2_scratch   # a clean database beside ws2's own
-./manage.sh db status              # which database each workspace uses, with sizes; unused ones listed
-./manage.sh db reset --ws 2        # empty the workspace's current database and seed it again
-./manage.sh db verify --ws 2       # open every file of that database with this branch's code
-./manage.sh db drop ws2_scratch    # remove a database and its bucket that no workspace uses
-./manage.sh db clone --ws 2 --as ws2_migration   # later: copy what ws2 uses now, and switch to it
+pdv run --ws 2 --db own
+pdv run --ws 2 --db ws2_scratch   # a clean database beside ws2's own
+pdv db status              # which database each workspace uses, with sizes; unused ones listed
+pdv db reset --ws 2        # empty the workspace's current database and seed it again
+pdv db verify --ws 2       # open every file of that database with this branch's code
+pdv db drop ws2_scratch    # remove a database and its bucket that no workspace uses
+pdv db clone --ws 2 --as ws2_migration   # later: copy what ws2 uses now, and switch to it
 ```
 
 **How it works**
@@ -2012,8 +2115,8 @@ database = "own"
   the test databases (`penpot_test`, `penpot_test_wsN`) are refused.
   Each database the devenv creates records the workspace that created
   it and when, in a `devenv_meta` table, which the backend's migrations
-  ignore. pdv names its databases after the worktree directory; the
-  plan names them after the workspace, its unit, and takes pdv's names
+  ignore. `ref/pdv` names its databases after the worktree directory; the
+  plan names them after the workspace, its unit, and takes `ref/pdv`'s names
   through the name value.
 - **Creating them is existing code.** The database is created the way
   `ensure-instance-test-database` creates test databases today, and the
@@ -2025,7 +2128,7 @@ database = "own"
 - **The default seed.** An owner with a team, so a person can log in,
   and an agent user with an access token, so an agent can call the API.
   It runs in the container once the backend answers, over the backend's
-  nREPL (port 6064), with Penpot's own commands; pdv's `share/seed.clj`
+  nREPL (port 6064), with Penpot's own commands; `ref/pdv`'s `share/seed.clj`
   does this today and is the starting point. Port 6063 is the JSON
   command REPL (`app.srepl/json-repl`) and cannot evaluate Clojure
   forms. `backend/scripts/manage.py` is not used: it has no command for
@@ -2036,7 +2139,7 @@ database = "own"
   workspace, mode `0600` and ignored by git, as the MCP configurations
   in `.devenv/mcp/` are: the host-facing URL, the email, the token and
   the database name. Inside the container the URL is always
-  `https://localhost:3449`. `db reset` writes the file again. From pdv,
+  `https://localhost:3449`. `db reset` writes the file again. From `ref/pdv`,
   which writes `.pdv-agent.json` at the root of the tree.
 - **Tools follow the workspace.** `scripts/psql` today takes `--ws` only
   with `--test`, for the test database, and always opens the main
@@ -2044,12 +2147,12 @@ database = "own"
   database name, so `scripts/psql --ws 2` opens `penpot_ws2` when ws2 has
   its own. `jobs` (item 4A.5) does the same.
 - **Nothing is dropped automatically.** A database outlives
-  `stop-devenv` and the workspace's switch to another one. `db status`
+  `pdv stop` and the workspace's switch to another one. `db status`
   and `du` list the databases no workspace uses, with the workspace that
   created them; only `db drop` removes one, and it refuses a database in
   use. `db reset` acts on the workspace's current database and refuses
-  `shared`. pdv drops the database of a worktree that is gone; the plan
-  does not (principle 6). pdv also rebuilds a database when its seed
+  `shared`. `ref/pdv` drops the database of a worktree that is gone; the plan
+  does not (principle 6). `ref/pdv` also rebuilds a database when its seed
   changes; the plan warns instead, unless the seed set asks for the
   rebuild (`new-devenv-later.md`, section 6).
 - **Sessions.** Two workspaces with different databases have different
@@ -2057,7 +2160,7 @@ database = "own"
   (problem 48). Phase 4C needs the session isolation that phase 3
   decides (section 5.15).
 - **Richer data later.** Seeding from a repository of `.penpot` files,
-  as pdv does with its fixture profiles, is kept for later
+  as `ref/pdv` does with its fixture profiles, is kept for later
   (`new-devenv-later.md`, section 6).
 
 **`db verify`: the files against this branch's code.** A file in the
@@ -2069,7 +2172,7 @@ workspace's database read-only: `app.binfile.common/get-file` with
 nothing for a file that needs no migration. Nothing is written, so a
 second run tests the same stored state. It prints one row per file with
 its verdict and the schema paths of a failure, and exits 3 when any
-file fails. From pdv's `seed verify`, which checks the files its seed
+file fails. From `ref/pdv`'s `seed verify`, which checks the files its seed
 imported.
 
 **`db clone`: a copy of the current data, later.** It copies the
@@ -2137,14 +2240,14 @@ that is already deployed, such as `https://hourly.penpot.dev`.
 **Where the address is set.** On the command line from phase 3:
 
 ```
-./manage.sh run-devenv --services frontend,backend:remote \
+pdv run --services frontend,backend:remote \
   --backend-uri https://hourly.penpot.dev
 ```
 
 and from phase 4B in the developer's own file:
 
 ```toml
-# devenv.local.toml
+# ~/.config/pdv/config.toml
 [backend]
 mode = "remote"
 remote_uri = "https://hourly.penpot.dev"
@@ -2279,7 +2382,7 @@ same answer.
 7. The MCP server and plugins against a remote backend were not looked
    at.
 
-### 5.16 Existing tooling to merge: pdv
+### 5.16 Existing tooling to merge: `ref/pdv`
 
 The full comparison, area by area, is in `plan-vs-pdv.md`.
 
@@ -2324,33 +2427,36 @@ the caller's worktree, found by matching the git top level against each
 container's mount, so they need no `--ws`.
 
 **It is the first part of this plan, built outside the repository.** Its
-author states the same goal: everything pdv does works around something
+author states the same goal: everything `ref/pdv` does works around something
 in Penpot, and its `CONTRIBUTING.md` gives, for each workaround, the
-change to Penpot that makes it unnecessary. Mapping:
+change to Penpot that makes it unnecessary. In this plan a workaround
+on the host side becomes part of `pdv`, written again in Python (D19);
+one in the container's scripts becomes a pull request to those
+scripts. Mapping:
 
-| pdv | In this plan | What the plan does with it |
+| `ref/pdv` | In this plan | What the plan does with it |
 |---|---|---|
 | `--services LIST`, and its own window plan in place of `start-tmux.sh` | service list at start (item 1.8) | The same change to Penpot on both sides: the start script reads a list (the branch's `start-workspace.sh`, section 5.4). `--services` is the one way to choose services in the first release (phase 2); `--with` and `--without` come with profiles (phase 4B). |
 | the storybook build compiled only when storybook is selected | `:storybook` out of the app watcher (item 1.4) | Shipped in this form in phase 2. Starting and stopping the build in the running server comes in phase 3. |
 | one heap cap for every JVM, in `_JAVA_OPTIONS` | heap limits (item 1.2) | The plan keeps one limit per service, with the caller's limit winning. It takes the finding that the image's `bashrc` resets `JAVA_OPTS` too, and adds `entrypoint.sh`, which does the same (section 5.9). |
-| caches kept at start, `--clean` to clear | `clean_cache` (item 1.7) | pdv is the `never` value, with months of use. The `auto` stamp stays (section 5.10). |
+| caches kept at start, `--clean` to clear | `clean_cache` (item 1.7) | `ref/pdv` is the `never` value, with months of use. The `auto` stamp stays (section 5.10). |
 | `acl` | rootless Docker (item 1.17) | Adopted as written; details below. |
 | `status`, and a start that waits and reports | `ps` and `svc status` (phase 3) | Not written in bash first: it becomes `ps`, computed on demand (section 5.5), with the state and last log lines of a workspace that is down. |
 | `start` and `stop` of windows in a running instance | `svc start`, `svc stop` (phase 3) | A working first version. Section 5.4 builds on its checks of a tmux pane. |
-| `test/parity.sh` | tests of the port (section 5.2), the "nothing changes" rule (section 7) | Adopted as the regression check of every phase, from phase 1; see below. |
+| `test/parity.sh` | the check that `pdv` and `manage.sh` give the recorded workspace (section 5.2), the "nothing changes" rule (section 7) | Adopted as the regression check of every phase, from phase 1; see below. |
 | a wsN slot that links to a git worktree | workspaces and git (section 5.11) | Keeps working as today, from the host. The plan keeps clones for its own workspaces and adds a git remote for each. |
 | the recreate on a removed network, `safe.directory`, the cargo home, the image check, `config.js`, the clojure-lsp setting, the skills link, the tmux setting | — | New to this plan: problems 37 to 45, items 1.16 and 1.18 to 1.24, in phase 0 and the image release. |
-| a database and bucket per worktree, `pdvwt_<slug>`, by default; `--db NAME` | databases of their own (section 5.14, phase 4C) | Opt-in, per workspace (`penpot_wsN`), with a name value that takes pdv's names. The database of a removed worktree is listed as unused, not dropped. |
+| a database and bucket per worktree, `pdvwt_<slug>`, by default; `--db NAME` | databases of their own (section 5.14, phase 4C) | Opt-in, per workspace (`penpot_wsN`), with a name value that takes `ref/pdv`'s names. The database of a removed worktree is listed as unused, not dropped. |
 | the built-in profile seeded over the backend's nREPL (`seed.clj`); `.pdv-agent.json` | the default seed and the agent's credentials (item 4C.2) | Adopted: the engine is the starting point; the credentials go to `.devenv/agent.json`. |
 | `seed verify` | `db verify` (item 4C.5), spike 0.23 | Adopted, over every file of the database. |
 | profiles in a fixture repository, `bundle save`, the rebuild when a profile changes | seed sets (`new-devenv-later.md`, section 6) | Kept for later. A changed set warns; `force_db_reset` in the set asks for the rebuild. |
 | `backend_heap` in a profile | `heap` of `[backend]` (section 5.9) | The setting stays in the configuration; the 2 GiB import goes into spike 0.2. |
 | the admin console off in the backend, `stop` of stopped containers, the shared Postgres left alone, exit 0 and 143 as stopped | — | New to this plan: problems 50 to 52, items 1.27 to 1.29, and section 5.5. Item 1.27 has since landed in Penpot. |
-| `testjvm` | the `testjvm` service and `test backend` (items 4A.1, 4A.2) | Built on Penpot's `test-repl`, which has shipped; pdv's reload, exit statuses, restart detection and idle exit are taken into it. pdv's `cold` under `run-isolated` is the plan's full-suite run (section 5.7). |
+| `testjvm` | the `testjvm` service and `test backend` (items 4A.1, 4A.2) | Built on Penpot's `test-repl`, which has shipped; `ref/pdv`'s reload, exit statuses, restart detection and idle exit are taken into it. `ref/pdv`'s `cold` under `run-isolated` is the plan's full-suite run (section 5.7). |
 | `eval` | `test-repl eval` and the `clj_eval` tool, both in Penpot | Already there; `--target backend` is a call to the backend's nREPL, which item 1.32 publishes. |
 | G1 in place of Shenandoah for the backend | item 1.30, spike 0.31 | New to this plan: problem 53. Gates the backend's heap limit. |
 | `repl`: cider-nrepl and a bridge to a host port | item 1.32 | New to this plan: problem 54. The port is published on loopback and cider-nrepl goes into the `:dev` alias, so no bridge is needed. |
-| `lsp`: clojure-lsp run in the container | item 1.33, in the image release | New to this plan: problem 55. With clojure-lsp in the image, pdv's path translator stays pdv's. |
+| `lsp`: clojure-lsp run in the container | item 1.33, in the image release | New to this plan: problem 55. With clojure-lsp in the image, `ref/pdv`'s path translator stays `ref/pdv`'s. |
 | `build-frontend` repairing `config.js` and write access | item 1.31 | New to this plan: problem 56. |
 | `stop --watchers` and its bundle verdict | the `static` mode and `svc status` (phase 3) | The verdict (none, dev build, stale or current release) goes into `svc status` for a frontend in `static` mode (problem 57). |
 | `restart --services backend` | `svc restart backend` (phase 3) | Taken: a full process restart, never `(app.main/restart)` (problem 59). |
@@ -2359,20 +2465,20 @@ change to Penpot that makes it unnecessary. Mapping:
 | `status` warnings: a mount source renamed or repointed, a stale label, idle panes | `ps` and `svc status` (phase 3) | Taken into `ps`. |
 | `skills/pdv/SKILL.md` | the skill of item 4A.4 | The model for its recipes. |
 
-**What pdv did not have, and now has.** An earlier description of the
+**What `ref/pdv` did not have, and now has.** An earlier description of the
 colleague's tooling listed `jobs`, `report`, `slim` and `fatten`. At
-`0ca38d7` pdv had none of them; at `e58008e` it has `jobs` and
+`0ca38d7` `ref/pdv` had none of them; at `e58008e` it has `jobs` and
 `bug-report`, and `slim` and `fatten` are its `stop --watchers` and
 `start --watchers`. Here they are `jobs`, `report`, and `svc stop` and
 `svc start` with the watchers named.
 
-**The harness.** `test/parity.sh` is what lets pdv change safely, and it
+**The harness.** `test/parity.sh` is what lets `ref/pdv` change safely, and it
 does not depend on the language of what it tests.
 
-- *Offline*, it compares the windows pdv would create with the ones
+- *Offline*, it compares the windows `ref/pdv` would create with the ones
   `start-tmux.sh` creates, and checks the rules for the service
   selection, the caches and the heap. No container is touched.
-- *Live*, it brings one workspace up twice, with pdv and with
+- *Live*, it brings one workspace up twice, with `ref/pdv` and with
   `./manage.sh run-devenv`, and compares container state, published
   ports, mounts and tmux windows. With `--fast` it also checks that a
   recreate keeps every volume, that the repairs work, that a JVM
@@ -2385,15 +2491,18 @@ does not depend on the language of what it tests.
 
 In this plan the harness moves into the repository in phase 1, before
 the first change to the start path (item 1.14), and becomes the check behind "nothing changes
-for someone who configures nothing" (section 7). One thing changes
+for someone who configures nothing" (section 7). It takes the command
+to test (`--cmd pdv` or `--cmd manage`), and both must match one
+recording: `pdv run` with no configuration, and `./manage.sh
+run-devenv` for as long as it exists (D22). One thing changes
 first. The reference it compares with is the `manage.sh` of the same
 checkout, and the offline mode reads `start-tmux.sh` line by line. Both
 stop working once phase 2 changes those files. So the reference becomes
 a recording: the windows, ports, mounts and state of a workspace started
 from the commit before phase 2, kept with the tests. The harness is
-adapted from a pinned pdv revision, `0ca38d7` or later, named in the
-pull request, so a later change to pdv cannot change what the recording
-means. Its checks of pdv's database naming are left out, since the plan
+adapted from a pinned `ref/pdv` revision, `0ca38d7` or later, named in the
+pull request, so a later change to `ref/pdv` cannot change what the recording
+means. Its checks of `ref/pdv`'s database naming are left out, since the plan
 names databases its own way. Its paths are relative to
 the workspace and the home directory, because the mount sources differ
 from one machine to another.
@@ -2406,21 +2515,23 @@ like code: each changed line must be something the phase says it
 changes. Any other pull request
 leaves the recording alone, and the harness fails if the result moved.
 
-**How it moves in.** One pull request per workaround. They do not depend
-on each other, so the order is free. Meanwhile pdv stays outside the
-repository and keeps working. Its maintainer retires each workaround
+**How it moves in.** The host-side workarounds arrive together, in
+`pdv`'s first release (phase 2); the container-side ones are one pull
+request each, in any order. Meanwhile `ref/pdv` stays outside the
+repository and keeps working, with its own `pdv` command; a machine
+that has both installs one under another name (D19). Its maintainer retires each workaround
 once Penpot has shipped the replacement and they have verified it,
-not when a pull request merges, and pdv passes the flag through from
-then on. Several of pdv's controls (starting and stopping windows of a
+not when a pull request merges, and `ref/pdv` passes the flag through from
+then on. Several of `ref/pdv`'s controls (starting and stopping windows of a
 running instance, `status`) are replaced only by `svc` and `ps` in
-phase 3, so pdv stays useful at least until then; whether it ends as a
+phase 3, so `ref/pdv` stays useful at least until then; whether it ends as a
 thin alias or goes is its maintainer's call. Both are MPL 2.0, so code
 can be copied.
 
 Not carried over, because the move makes them unnecessary: loading
-`manage.sh` from outside by sourcing it; the start script pdv generates
+`manage.sh` from outside by sourcing it; the start script `ref/pdv` generates
 and copies into the container; `_JAVA_OPTIONS`; the copy of `config.js`
-kept in the home volume. From pdv's seeding: the bash half
+kept in the home volume. From `ref/pdv`'s seeding: the bash half
 (`lib/pdv-seed.sh`), by principle 8; a database named after the
 worktree by default, and its removal with the worktree (principle 6);
 the database choice and the heap kept in the worktree's git directory.
@@ -2434,14 +2545,14 @@ the database choice and the heap kept in the worktree's git directory.
    the tests in it with `clojure.test`, and `test-repl eval` evaluates
    in it. Calls take turns through a lock per port, because they share
    the workspace's test database. The PR explains why tests cannot run
-   in the live backend (the test helpers redefine global state). pdv's
+   in the live backend (the test helpers redefine global state). `ref/pdv`'s
    `testjvm` does the same job its own way, with clj-reload and kaocha.
    In this plan, Penpot's script is the base, because it has shipped:
    - It becomes a service, `testjvm`, on demand, with the `[tests]` heap
      limit. That answers the PR's question "tmux window or on demand?".
    - `test backend --focus` uses it; full-suite and cold runs start
      their own JVM under `run-isolated` (section 5.7).
-   - From pdv it takes, one pull request each against `test-repl`:
+   - From `ref/pdv` it takes, one pull request each against `test-repl`:
      kaocha with the repository's `tests.edn`, so a focused run selects
      tests as CI does; the exit statuses that tell a failing test from a
      failed reload, a timeout and a JVM that needs a restart; the
@@ -2461,8 +2572,8 @@ the database choice and the heap kept in the worktree's git directory.
 3. **Rootless Docker.** With rootless Docker the container's root is the
    host user, and every other container user, including `penpot`, maps to
    a sub-uid that has no rights on the mounted repository. Watchers then
-   fail with `EACCES`. pdv's `acl` is the working answer, and item 1.17
-   moves it into `run-devenv`:
+   fail with `EACCES`. `ref/pdv`'s `acl` is the working answer, and item 1.17
+   moves it into `pdv run`:
    - The container user's uid on the host is measured, not computed: a
      one-shot container creates a file and the host reads its owner. When
      it is the host user's own uid (rootful Docker), nothing is granted.
@@ -2478,7 +2589,7 @@ the database choice and the heap kept in the worktree's git directory.
    - A git worktree does not inherit the main checkout's ACL. Each tree
      is granted on its own.
    - A directory the host made can carry a mask that takes the write bit
-     from the container user. pdv then writes as root and gives the file
+     from the container user. `ref/pdv` then writes as root and gives the file
      to the directory's owner. The files of this plan that cross the
      boundary meet the same case: `config.env` from the host; the logs,
      stamps and lock files from the container. Each must be readable and
@@ -2501,7 +2612,7 @@ the database choice and the heap kept in the worktree's git directory.
    them.
 5. **Seeding.** The colleague's idea of filling a workspace's data from
    a git repository of `.penpot` files, through the backend's nREPL, is
-   now in pdv. Its engine gives `own` the default seed and `db verify`
+   now in `ref/pdv`. Its engine gives `own` the default seed and `db verify`
    (section 5.14, phase 4C); its profiles and fixture repository are
    kept for later (`new-devenv-later.md`, section 6).
 6. **An agent's setup guide.** `docs/setup-for-agents.md` takes an agent
@@ -2510,54 +2621,72 @@ the database choice and the heap kept in the worktree's git directory.
    that means success, and the failures to expect. It is the model for
    the setup documentation of journey 6.1 and phase 4A.
 
-**The language.** pdv is bash. Its author proposes Babashka for the
-port and accepts Python as the second choice. With the gateway out of
-the roadmap, the reason that kept the choice at Python is gone, and the
-question is open again (section 5.2), to be decided at the start of
-phase 3. pdv's author wrote its seeding in Babashka, run in the
-container with the image's `bb`. The plan takes that code, which
-favours Babashka: with Python, its driver would be written again. Either way the port, if it happens, goes one command at a time
-with the harness as judge, as the author proposes, and nothing before
-phase 3 needs it.
+**The language.** `ref/pdv` is bash. Its author proposed Babashka for
+a port and accepted Python as the second choice. `pdv` is Python (D20).
+`ref/pdv`'s seeding is Babashka and Clojure run inside the container
+with the image's `bb`, and stays so when it is taken (D12): `pdv`
+calls it in the container, as it calls the other scripts there, and
+does not write it again.
 
 ### 5.17 Commands and flags
 
-Every command and flag: the ones `manage.sh` has today and the ones this
-plan adds. "Today" means it exists and keeps its meaning. The "Since"
-column names the phase of section 7; the roadmap there is the one source
-for delivery order, and this table follows it.
+Every command and flag of `pdv`, and where each of `manage.sh`'s went
+(D19). The "Since" column names the phase of section 7; the roadmap
+there is the one source for delivery order, and this table follows it.
+"Phase 2" is `pdv`'s first release.
 
-**Common to several commands**
+**From `manage.sh` to `pdv`**
+
+| `manage.sh` | `pdv` |
+|---|---|
+| `run-devenv` | `pdv run` |
+| `run-devenv-agentic` | `pdv run --agentic` |
+| `create-devenv` | none: `pdv run` creates what is missing |
+| `attach-devenv` | `pdv attach` |
+| `stop-devenv` | `pdv stop` |
+| `drop-devenv` | `pdv drop` |
+| `log-devenv` | `pdv logs` |
+| `start-coding-agent <client>` | `pdv agent <client>` |
+| `pull-devenv` | `pdv image pull` |
+| `build-devenv` | `pdv image build` |
+| `select-worktree NAME`, inside the container | `pdv serve NAME`, from either side |
+| `version`, `build-*-bundle`, `build-*-docker-image` | stay in `manage.sh`: release builds, not the devenv |
+
+The devenv commands of `manage.sh` keep working until item 3.9 removes
+them. The MCP gateway proposal (`new-devenv-gateway.md`) brings
+commands of its own if it is built.
+
+**Common to every command**
 
 | Flag | Meaning | Since |
 |---|---|---|
-| `--ws N` | the workspace to act on, 0 to 5; default 0 | today |
+| `--ws N` | the workspace to act on, 0 to 5; default 0 | phase 2 |
 | | default taken from the current directory | phase 4B |
+| `--repo PATH` | the checkout to act on, when not the one of the current directory (section 5.2) | phase 2 |
 | `--json` | machine-readable output, on `svc status`, `ps`, `test`, `config`, `db status`, `du` | phase 3, and with each command after |
+| `-h`, `--help` | usage | phase 2 |
 
 **The devenv image**
 
 | Command | Flags | Since |
 |---|---|---|
-| `pull-devenv` | — | today |
-| `build-devenv` | `--tag TAG`, `--push`, `--local` (accepted, does nothing) | today |
+| `image pull` | — | phase 2 |
+| `image build` | `--tag TAG`, `--push` | phase 2 |
 
-**`run-devenv`: bring one workspace up**
+**`run`: bring one workspace up**
 
 | Flag | Meaning | Since |
 |---|---|---|
-| `--ws N` | target workspace | today |
-| `--sync` | copy the live repository into wsN before starting; not allowed on ws0 | today |
-| `--attach` | attach to the tmux session after starting | today |
-| `--agentic` | adds `mcp` and `serena` to the service list | today |
-| `--serena-context CTX` | context passed to Serena; default `desktop-app` | today |
-| `--opencode-config-dir DIR` | mount DIR as the container's opencode configuration | today |
-| `--workdir DIR` | ws0 only: mount DIR at `/home/penpot/workdir` and use `DIR/penpot` as the checkout; not with `--ws` or `--sync` | today |
-| `--git-user-name NAME`, `--git-user-email EMAIL` | git identity inside the container; default from the host | today |
-| `-e KEY=VAL` | environment variable for the attached tmux session | today |
-| `-h`, `--help` | usage | today |
-| `--recreate` | remove the container before starting; its volumes are kept | phase 0 |
-| `--services LIST` | start exactly these services | phase 2 |
+| `--sync` | copy the live repository into wsN before starting; not allowed on ws0 | phase 2 |
+| `--attach` | attach to the tmux session after starting | phase 2 |
+| `--agentic` | adds `mcp` and `serena` to the service list | phase 2 |
+| `--serena-context CTX` | context passed to Serena; default `desktop-app` | phase 2 |
+| `--opencode-config DIR` | mount DIR as the container's opencode configuration; also the key `[container] opencode_config` | phase 2; the key in phase 4B |
+| `--workdir DIR` | ws0 only: mount DIR at `/home/penpot/workdir` and use `DIR/penpot` as the checkout; not with `--ws` or `--sync`; also the key `[container] workdir` | phase 2; the key in phase 4B |
+| `--git-user-name NAME`, `--git-user-email EMAIL` | git identity inside the container; default from the host | phase 2 |
+| `-e KEY=VAL` | environment variable for the session | phase 2 |
+| `--recreate` | remove the container before starting; its volumes are kept | phase 2 |
+| `--services LIST` | start exactly these services; an empty list starts none | phase 2 |
 | `--clean`, `--no-clean` | override `clean_cache` for this start | phase 2 |
 | | a service may carry its mode: `frontend:static`, `exporter:run`, `backend:remote` | phase 3 |
 | `--backend-uri URL` | use a deployed backend for this start | phase 3 |
@@ -2572,16 +2701,14 @@ for delivery order, and this table follows it.
 
 | Command | Flags | Since |
 |---|---|---|
-| `run-devenv-agentic` | as `run-devenv`; the same as `run-devenv --agentic` | today |
-| `create-devenv` | — | today |
-| `attach-devenv` | `--ws N` | today |
-| `stop-devenv` | `--ws N` or `--all`; stops the shared infra when no running workspace needs it | today; the infra rule in phase 3 |
-| `drop-devenv` | `--ws N` or `--all`; also removes the image on a full teardown | today |
-| `log-devenv` | `--ws N` | today |
-| `start-coding-agent <claude, opencode, vscode or codex>` | `--ws N`, then anything else goes to the client | today |
+| `attach` | — | phase 2 |
+| `stop` | `--all`; removes stopped containers too, volumes kept; stops the shared infra when no running workspace needs it | phase 2; the infra rule in phase 3 |
+| `drop` | `--all`; also removes the image on a full teardown | phase 2 |
+| `logs` | — | phase 2 |
+| `agent <claude, opencode, vscode or codex>` | then anything else goes to the client | phase 2 |
 | | starts the workspace when it is down, after the developer confirms; `--ws new` | phase 4A |
-| `exec` | `--ws N`, then `-- <command>`; runs it in the container as `penpot` | phase 0 |
-| `config` | `--ws N`, `--json`; prints the resolved configuration and where each value came from | phase 4B |
+| `exec` | `-- <command>`; runs it in the container as `penpot` | phase 2 |
+| `config` | `--json`; prints the resolved configuration and where each value came from | phase 4B |
 
 **Services of one workspace**
 
@@ -2595,6 +2722,7 @@ for delivery order, and this table follows it.
 | `svc logs <name>` | `--since DURATION`, `--follow` | phase 3 |
 | `svc fix-permissions` | — | phase 3 |
 | `svc browser screenshot` | — | phase 4E |
+| `serve [NAME]` | serve NAME's frontend (section 5.11); with no name, print the checkout served | phase 3 |
 
 All of them take `--ws N` on the host and none inside the container.
 
@@ -2602,7 +2730,7 @@ All of them take `--ws N` on the host and none inside the container.
 
 | Command | Flags | Since |
 |---|---|---|
-| `ps` | `--json`; replaces pdv's `status` | phase 3 |
+| `ps` | `--json`; replaces `ref/pdv`'s `status` | phase 3 |
 | `du` | `--json` | phase 4D |
 | `clean <category>` | — | phase 4D |
 
@@ -2610,7 +2738,7 @@ All of them take `--ws N` on the host and none inside the container.
 
 | Command | Flags | Since |
 |---|---|---|
-| `test <frontend, common, exporter or backend>` | `--focus NS`, `--ws N`, `--json`; for `backend`, `--postgres-version 16` or `18` on an isolated run | phase 4A |
+| `test <frontend, common, exporter or backend>` | `--focus NS`, `--json`; for `backend`, `--postgres-version 16` or `18` on an isolated run | phase 4A |
 | `test e2e` | `--project NAME`, `--grep TEXT` | phase 4E |
 
 **Data**
@@ -2618,38 +2746,29 @@ All of them take `--ws N` on the host and none inside the container.
 | Command | Flags | Since |
 |---|---|---|
 | `db status` | `--json` | phase 4C |
-| `db reset` | `--ws N`; empties the workspace's database and seeds it again | phase 4C |
-| `db verify` | `--ws N`; opens every file with the branch's code | phase 4C |
+| `db reset` | empties the workspace's database and seeds it again | phase 4C |
+| `db verify` | opens every file with the branch's code | phase 4C |
 | `db drop` | `NAME`; refuses a database in use | phase 4C |
-| `db clone` | `--ws N --as NAME` | after 4C, when its checks are designed (section 5.14) |
-| `jobs` | `--ws N`, a count; recent backend tasks of the workspace's tenant | phase 4A |
-| `report` | `--ws N`; bug-report checklist with container and tenant filled in | phase 4A |
-
-**Release builds** — untouched by this plan.
-
-| Command | Flags | Since |
-|---|---|---|
-| `version` | — | today |
-| `build-bundle` | — | today |
-| `build-frontend-bundle`, `build-backend-bundle`, `build-exporter-bundle`, `build-mcp-bundle`, `build-media-processor-bundle`, `build-storybook-bundle`, `build-docs-bundle` | — | today |
-| `build-docker-images` | `--tag TAG` | today |
-| `build-frontend-docker-image`, `build-backend-docker-image`, `build-exporter-docker-image`, `build-mcp-docker-image`, `build-media-processor-docker-image`, `build-storybook-docker-image` | `--tag TAG` | today |
-| `build-imagemagick-docker-image` | `--tag TAG`, `--push`, `--local` (accepted, does nothing) | today |
+| `db clone` | `--as NAME` | after 4C, when its checks are designed (section 5.14) |
+| `jobs` | a count; recent backend tasks of the workspace's tenant | phase 4A |
+| `report` | bug-report checklist with container and tenant filled in | phase 4A |
 
 **Environment variables**
 
 | Variable | Meaning | Since |
 |---|---|---|
-| `DEVENV_TAG` | tag of the devenv image; default `latest` | today |
-| `PENPOT_WORKSPACES_DIR` | where wsN directories live; default `~/.penpot/penpot_workspaces` | today |
-| `PENPOT_FLAGS` | extra Penpot flags for the session | today |
-| | also written into `config.js` when the file is missing | phase 0 |
+| `PENPOT_REPO` | the checkout, when `pdv` runs outside one (section 5.2) | phase 2 |
+| `DEVENV_TAG` | tag of the devenv image; default `latest` | phase 2 |
+| `PENPOT_WORKSPACES_DIR` | where wsN directories live; default `~/.penpot/penpot_workspaces` | phase 2 |
+| `PENPOT_FLAGS` | extra Penpot flags for the session; also written into `config.js` when the file is missing | phase 2 |
 | | set from the `flags` key, for backend and frontend | phase 4B |
-| `JAVA_OPTS` | passed to release builds; inside the devenv `entrypoint.sh`, `bashrc` and `_env` replace it | today |
-| | inside the devenv, all three add to it, and a limit given in it wins over the default | phase 2 |
-| `BUILD_STORYBOOK`, `BUILD_WASM`, `SHADOWCLJS_EXTRA_PARAMS` | passed to release builds | today |
-| `PENPOT_PLUGIN_DEV` | passed to the tmux start script and read by nothing; removed | today → phase 3 |
+| `JAVA_OPTS` | inside the devenv, `entrypoint.sh`, `bashrc` and `_env` add to it, and a limit given in it wins over the default | phase 2 |
 | `PENPOT_DEVENV_*` | the settings of section 5.3 as variables, with defaults in the scripts; the config file writes them from phase 4B | phase 2 |
+
+`manage.sh`'s `PENPOT_PLUGIN_DEV` is read by nothing and is not
+carried over. `BUILD_STORYBOOK`, `BUILD_WASM` and
+`SHADOWCLJS_EXTRA_PARAMS` belong to the release builds and stay with
+them.
 
 ## 6. User journeys
 
@@ -2680,16 +2799,18 @@ and `--backend-uri`, the renderer with `wasm` in the list.
 
 ### 6.1 A new contributor, first day
 
-Nothing to learn, nothing to configure and nothing new to install.
+Nothing to configure, and one thing to install.
 
-1. `./manage.sh run-devenv --attach`, as the documentation says today.
-   The same services start in the same tmux session.
-2. What is different: the machine has more memory left, a status window
+1. `devenv/install` from the checkout puts the `pdv` launcher on
+   the `PATH`; it needs Python 3.11.
+2. `pdv run --attach`, as the documentation says. The same services
+   start in the same tmux session as `./manage.sh run-devenv --attach`.
+3. What is different: the machine has more memory left, a status window
    lists every service with its state, and logs are also in
    `.devenv/logs/`. The cold compile at start is still there; the
    warm-cache setting removes it.
-3. When the machine struggles, the first step is one flag:
-   `run-devenv --services frontend,backend`.
+4. When the machine struggles, the first step is one flag:
+   `pdv run --services frontend,backend`.
 
 Cost: 11 GiB today, lower with the heap limits. From: phase 2 (limits,
 `--services`), phase 3 (status window).
@@ -2701,11 +2822,11 @@ frontend, so the backend can be one that is already deployed. Wants
 storybook now and then, and a local backend for the changes that need it.
 
 ```
-./manage.sh run-devenv --services frontend,backend:remote \
+pdv run --services frontend,backend:remote \
   --backend-uri https://hourly.penpot.dev --attach
 ```
 
-or, from phase 4B, the same in `devenv.local.toml`:
+or, from phase 4B, the same in the developer's file:
 
 ```toml
 [defaults]
@@ -2755,11 +2876,11 @@ data is shared. From: phase 2 (warm starts, as an opt-in), phase 3
 Works on RPC handlers and the database. Needs the application to click
 through, but does not edit the frontend.
 
-1. `./manage.sh run-devenv --services frontend:static,backend`, or
+1. `pdv run --services frontend:static,backend`, or
    `--profile backend` from phase 4B. The frontend is compiled once and
    served as files; the only JVM left running is the backend.
 2. Edit and evaluate through the REPL as today.
-3. `./manage.sh test backend --focus backend-tests.db-test` runs in
+3. `pdv test backend --focus backend-tests.db-test` runs in
    the warm test JVM: no start-up wait per run.
 4. After a branch switch, `svc status` names what needs a restart:
    the backend when `deps.edn` or `_env` changed, the frontend's build
@@ -2777,14 +2898,14 @@ Cost: 2–3.5 GiB (backend 1–1.3, the rest 0.5, the test JVM up to its
 Works on components in storybook. Needs neither the backend nor the
 exporter.
 
-1. `./manage.sh run-devenv --services frontend,storybook`. The status
+1. `pdv run --services frontend,storybook`. The status
    window shows the storybook URL.
 2. Component and SCSS edits rebuild as today.
 3. Storybook does not need a backend. To see a component in the real
    application at `https://localhost:3449`, add `backend:remote` and a
    deployed backend's address to avoid starting one here.
 4. Visual tests of the design system:
-   `./manage.sh test e2e --project ds`. A failure prints the report URL
+   `pdv test e2e --project ds`. A failure prints the report URL
    with expected, actual and diff images.
 
 Cost: about 6.3 GiB (frontend 4.9, storybook 0.9, the rest 0.5). From:
@@ -2795,14 +2916,14 @@ window), phase 4E (the served report).
 
 Works on the Rust renderer.
 
-1. `./manage.sh run-devenv --services frontend,backend,wasm`. The `wasm`
+1. `pdv run --services frontend,backend,wasm`. The `wasm`
    service runs `render-wasm/watch`, which rebuilds the renderer on
    every Rust change. Today that is a command typed by hand in a spare
    window.
 2. With the warm-cache setting there is no `cargo clean` at start, so
    the first build of the day is incremental.
 3. Serena runs rust-analyzer when its language list names Rust.
-4. Visual regressions: `./manage.sh test e2e --project render-wasm`, then
+4. Visual regressions: `pdv test e2e --project render-wasm`, then
    the report with the image diffs.
 
 Cost: about 6.5 GiB with its local backend, plus the Rust build while it
@@ -2811,16 +2932,16 @@ phase 3 (`wasm` service), phase 4E (report).
 
 ### 6.6 Reviewing a pull request without stopping your own work
 
-1. `./manage.sh run-devenv --ws new --services frontend:static,backend`.
+1. `pdv run --ws new --services frontend:static,backend`.
    It asks for confirmation, prints the workspace it took, say ws2, and
    its URL. From phase 4D, `--branch feature-x` puts it on the branch.
 2. With `--db own` (phase 4C) it gets an empty database of its own, so
    whatever the branch does to data or schema stays there. Without it,
    it uses the shared database, as today.
 3. Open `https://localhost:23449`, try the change, run its tests:
-   `./manage.sh test backend --ws 2`. Use another browser profile than
+   `pdv test backend --ws 2`. Use another browser profile than
    your own workspace's, or the two log each other out (section 5.15).
-4. `./manage.sh stop-devenv --ws 2`. The workspace stays for the next
+4. `pdv stop --ws 2`. The workspace stays for the next
    review, reopened with `--ws 2`.
 
 Cost: about 2 GiB, plus one cold frontend compile. From: phase 4A
@@ -2833,7 +2954,7 @@ The case that started this plan: ws0 for the developer, three more
 workspaces with an agent each.
 
 1. ws0 as in journey 6.2, here with a local backend (6.5 GiB).
-2. Three agents, each with `./manage.sh start-coding-agent claude --ws
+2. Three agents, each with `pdv agent claude --ws
    new`. Each time the command shows the profile and its cost against
    the free memory, the developer answers `y`, a workspace with the
    `agent` profile starts, and the client is launched in it.
@@ -2841,7 +2962,7 @@ workspaces with an agent each.
    Each workspace has a backend, the Penpot MCP and a live frontend.
    The frontend is live because agents mostly edit code: they need
    their changes compiled and the compiler's errors after each edit.
-3. `./manage.sh ps` lists the four workspaces with branch, memory and
+3. `pdv ps` lists the four workspaces with branch, memory and
    state. An agent's broken build or dead service shows there.
 4. For a task that does not touch the frontend, `--services
    frontend:static,backend,mcp` gives a workspace a third of the size.
@@ -2852,8 +2973,8 @@ workspaces with an agent each.
 7. The agent's commits come to the main repository with
    `git fetch ws1`, on `ws1/<branch>`: then
    `git log develop..ws1/fix-x` from ws0 (phase 4D).
-8. At the end: `./manage.sh ps` shows what is left, with sizes;
-   `stop-devenv --ws N` clears it.
+8. At the end: `pdv ps` shows what is left, with sizes;
+   `pdv stop --ws N` clears it.
 
 Cost, per agent workspace, at today's sizes:
 
@@ -2890,7 +3011,7 @@ commands.
    (the build status says whether they compiled). With the browser
    service (phase 4E), the developer starts it and the agent takes a
    screenshot.
-7. Anything else inside the container: `./manage.sh exec -- <command>`.
+7. Anything else inside the container: `pdv exec -- <command>`.
 
 What it no longer does: start its own JVMs, create worktrees inside the
 workspace, call `docker exec`, capture tmux panes. From: phase 3
@@ -2898,12 +3019,12 @@ workspace, call `docker exec`, capture tmux panes. From: phase 3
 
 ### 6.9 A branch that changes the schema or the file format
 
-1. `./manage.sh run-devenv --ws 2 --db own`. The workspace gets an
+1. `pdv run --ws 2 --db own`. The workspace gets an
    empty database and bucket of its own, with a development user and
    an access token seeded.
 2. The migration runs against that database. Every other workspace keeps
    working on the shared data, untouched.
-3. `./manage.sh db verify --ws 2` opens every file with the branch's
+3. `pdv db verify --ws 2` opens every file with the branch's
    code and names the ones that fail.
 4. To start again: `db reset --ws 2`. For a clean database without
    losing this one: `--db ws2_scratch`.
@@ -2919,10 +3040,10 @@ and `--db` with the old name goes back to the untouched original
 ### 6.10 A laptop with 16 GB
 
 ```
-./manage.sh run-devenv --services frontend,backend
+pdv run --services frontend,backend
 ```
 
-with, from phase 4B, `[container] memory = "7g"` in `devenv.local.toml`.
+with, from phase 4B, `[container] memory = "7g"` in the developer's file.
 
 1. One working workspace as in journey 6.2: about 5.4 GiB against a
    deployed backend, 6.5 GiB with a local one, before the heap limits.
@@ -2930,19 +3051,19 @@ with, from phase 4B, `[container] memory = "7g"` in `devenv.local.toml`.
 3. The container limit keeps a runaway compile inside its workspace; the
    laptop stays usable.
 4. Disk: the shared caches mean a second workspace downloads nothing
-   again; `./manage.sh du` and `clean` show and reclaim the rest.
+   again; `pdv du` and `clean` show and reclaim the rest.
 
 From: phases 0 to 3; phase 4B for the memory limit, 4D for `du` and
 `clean`.
 
 ### 6.11 Working on the plugins runtime
 
-1. `./manage.sh run-devenv --services frontend,backend,plugins`, or in a
+1. `pdv run --services frontend,backend,plugins`, or in a
    running workspace `svc ensure plugins`.
 2. The service rebuilds the runtime on every change, and the application
    picks the new build up.
 3. An example plugin's own server, when needed:
-   `./manage.sh exec -- pnpm --dir plugins run start:plugin:contrast`.
+   `pdv exec -- pnpm --dir plugins run start:plugin:contrast`.
 4. `svc stop plugins` when done.
 
 Cost: about 6.5 GiB with its local backend, plus one Vite watcher (not
@@ -2952,10 +3073,10 @@ measured). From: phase 3.
 
 | Symptom | First step |
 |---|---|
-| Not sure what is running | `./manage.sh ps` |
-| The workspace does not come up | `ps` shows the container's state and its last log lines; for a container left on a removed network, `run-devenv --recreate` |
-| A service selection is refused at start | the message names what to update: the image (`pull-devenv`) or the branch |
-| A feature does not show | `./manage.sh config` shows the resolved `PENPOT_FLAGS` and where each word came from |
+| Not sure what is running | `pdv ps` |
+| The workspace does not come up | `ps` shows the container's state and its last log lines; for a container left on a removed network, `pdv run --recreate` |
+| A service selection is refused at start | the message names what to update: the image (`pdv image pull`) or the branch |
+| A feature does not show | `pdv config` shows the resolved `PENPOT_FLAGS` and where each word came from |
 | The application does not load | `svc status`; then `svc logs <service> --since 5m` |
 | The build is broken | `svc status` carries the file and line |
 | A service died | `svc restart <service>` |
@@ -2963,10 +3084,80 @@ measured). From: phase 3.
 | Serena has no language server | `svc status` names it; usually extra checkouts inside the workspace |
 | Odd behaviour after a branch switch | `svc status` for stale dependencies; if it persists, `svc restart frontend --clean` |
 | Logged out of one workspace when using another | separate browser profiles per workspace (section 5.15) |
-| The disk is full | `./manage.sh du`, `clean <category>` |
-| Reporting a bug | `./manage.sh report`, if the command is kept (section 8) |
+| The disk is full | `pdv du`, `clean <category>` |
+| Reporting a bug | `pdv report`, if the command is kept (section 8) |
 
 From: phases 0 to 4.
+
+### 6.13 An agent tests a pull request in your browser while you review another
+
+You are reviewing one pull request by hand. Another has a user-level
+test suite, written for it by a person or by an agent from its issue
+and its code, and an agent runs it.
+
+1. `pdv run --ws new --branch <pr-branch> --services
+   frontend:static,backend`: a workspace on that branch, with its
+   frontend built once and no watcher.
+2. `pdv agent opencode --ws 2`, with the task: run the suite against
+   the workspace's address with browse.
+3. The agent opens its tabs in your browser, grouped and collapsed, in
+   the background. You keep working in your own tabs. When a step
+   needs a login, it hands the tab to you; you log in with your
+   password manager and click **Continue**.
+4. It reports each case as passed or failed, with screenshots; a
+   failure points to the tab where it happened, still open.
+5. Meanwhile you review the other pull request in ws0, in your own
+   workspace or with `pdv serve` (journey 6.14).
+
+Both workspaces are `https://localhost` on different ports, so they
+share the session cookie until the session question of section 5.15 is
+decided. Until then, pair browse with a second browser profile.
+
+Cost: the second workspace, about 2 GiB; the browser is the one you
+already run. From: phase 4E.1 (browse, any time after phase 2), phase
+3 (`frontend:static`), 4A (`--ws new`), 4D (`--branch`; before it,
+`--sync` and a checkout in the workspace).
+
+### 6.14 Many worktrees in one container
+
+The way Andrey works: one container, one backend, one opencode server
+for every branch, and a worktree per task.
+
+1. Your own file says it once:
+   ```toml
+   [pdv]
+   repo = "~/work/penpot"
+
+   [container]
+   workdir = "~/work"            # Penpot, a fork, other projects
+   opencode_config = "~/work/penpot-opencode"
+
+   [defaults]
+   profile = "shell"             # services = [], section 5.3
+   ```
+2. `pdv run`, from any directory: ws0 in workdir mode, a shell, nothing
+   started. The opencode server runs in the container; its ports are
+   published on loopback, so a desktop or phone client pairs with one
+   server for every branch.
+3. The agent creates a worktree per task under `~/work/worktrees/`,
+   inside the container. Git in the container reads it; git on the host
+   does not, because the worktree records container paths (section
+   5.11).
+4. Backend work: `pdv svc ensure backend` once, and `pdv test backend`
+   in any worktree. An isolated run gets its own database, so branches
+   do not need workspaces to keep their tests apart.
+5. Frontend work: the worktree's frontend is built, then `pdv serve
+   <worktree>` makes nginx serve it against the running backend. `pdv
+   serve penpot` goes back. How the build follows your edits without a
+   watcher per worktree is spike 0.32.
+
+Limits: one backend and one database for every worktree, so a branch
+that changes the schema or the API needs a workspace (journey 6.9); one
+checkout is served at a time (section 5.11).
+
+Cost: one container; a frontend watcher only while one runs. From:
+phase 2 (`--workdir`, `--opencode-config`, `--services`), phase 3
+(`svc`, `pdv serve`), 4A (`test`), 4B (the file and the profile).
 
 ## 7. Roadmap
 
@@ -2982,16 +3173,17 @@ image release ──────────────────────
 phase 1  baseline
         │
         ▼
-phase 2  selective startup  (the first release)
+phase 2  pdv and selective startup  (the first release)
+        │
+        ├──► 4E.1 browse ─────────────────── any time after phase 2
+        ▼
+phase 3  services on demand ─── manage.sh's devenv commands point to pdv
         │
         ▼
-phase 3  services on demand ─── language decided at its start; port decided at its end
-        │
-        ▼
-phase 4  chosen by need, each with its own plan:
-         4A agent tooling     4B configuration and profiles
+phase 4  chosen by need, each with its own plan; 4E first:
+         4E browser and agent tests   4A agent tooling
+         4B configuration and profiles
          4C own databases     4D disk and git
-         4E browser and visual tests
          4F deeper frontend work (spikes) ── any time after phase 1
 ```
 
@@ -3004,21 +3196,24 @@ apply to all of them:
 
 - **Nothing changes for someone who configures nothing**, beyond what the
   phase says it changes. Checked by the parity harness (section 5.16,
-  item 1.14): it starts `./manage.sh run-devenv` with no config file and
-  compares container state, published ports, mounts and tmux windows
-  with the recorded reference.
+  item 1.14): it starts `pdv run` with no config file, and `./manage.sh
+  run-devenv` while it exists, and compares container state, published
+  ports, mounts and tmux windows with the recorded reference.
+- **`manage.sh` is not changed** (D22), until item 3.9 removes its
+  devenv commands. A change to a file it shares with `pdv` keeps
+  `./manage.sh run-devenv` passing the harness.
 - **The baseline script is run before and after**, on the reference
   machine, and both outputs go in the pull request. A phase that
   promises less memory or less time shows the two numbers.
 - **The automated tests pass**, and so does `scripts/ci` for the modules
   touched.
 - **It works on rootful and on rootless Docker.** The harness runs on
-  both: pdv's author has a rootless machine, and this plan was measured
+  both: `ref/pdv`'s author has a rootless machine, and this plan was measured
   on a rootful one.
 - **The release builds are untouched**: the bundle workflow in CI is
   green.
 - **The documents say what the code does**: the developer guide,
-  `mem:devenv/core`, and the usage text of `manage.sh`.
+  `mem:devenv/core`, and `pdv --help`.
 - **Its spikes are answered first**: the group of section 9 that gates
   the phase has its written answers before the work starts.
 - **A migration and rollback note.** For a developer with running
@@ -3029,7 +3224,7 @@ apply to all of them:
   `entrypoint.sh`, `init.sh`, `bashrc`, `tmux.conf`, `nginx.conf` or the
   `Caddyfile` waits for the next image release, so contributors pull
   once. A branch-side change that needs it says which image version.
-- **pdv keeps working.** A workaround leaves pdv when its maintainer has
+- **`ref/pdv` keeps working.** A workaround leaves `ref/pdv` when its maintainer has
   seen the replacement shipped and verified, not when the pull request
   merges.
 
@@ -3039,10 +3234,11 @@ and the reason is written down.
 
 ### Phase 0 — Independent fixes
 
-Fixes that do not depend on pdv, on the harness, or on each other. Each
-is a pull request of its own, in any order, and each runs its spike when
-it is picked up. A fix that touches the start path also passes the
-harness once phase 1 has landed it.
+Fixes that do not depend on `ref/pdv`, on `pdv`, on the harness, or on
+each other. Each is a pull request of its own, in any order, and each
+runs its spike when it is picked up. A fix that touches the start path
+also passes the harness once phase 1 has landed it. None touches
+`manage.sh` (D22).
 
 | # | Change | Where | Spike |
 |---|---|---|---|
@@ -3050,20 +3246,23 @@ harness once phase 1 has landed it.
 | 1.12 | Serena: analyse only the real source paths (not `tmp/`, not `external/`); memory limit for clojure-lsp. Starting it after the cold compile is a start-order change, so it goes with the branch's `start-workspace.sh` in phase 2 | `.serena/project.yml` or `.lsp/config.edn`, `docker/devenv/files/serena_config.yml` | 0.6, 0.7 |
 | 1.13 | Agentic mode on Pythons older than 3.11: lazy `tomllib` import in the MCP config script | `.devenv/scripts/merge-mcp-config.py` | — |
 | 1.22 | RPC handlers no longer reported as unused. First read what the hook `hooks.export/service-defmethod` (`.clj-kondo/hooks/export.clj`, registered for `app.util.services/defmethod`) expands to: an exclude can only match what it produces. Then an exclude in `.clj-kondo/config.edn`, or failing that the linter off in a committed `.lsp/config.edn`; the ignore rule then becomes `.lsp/*` plus `!.lsp/config.edn` | `.clj-kondo/config.edn` or `.lsp/config.edn`, `.gitignore` | 0.27 |
-| 1.23 | The `.claude/skills` link committed. The ignore rule becomes `/.claude/*` plus `!/.claude/skills`; the seeding in `manage.sh` is removed | `.claude/skills`, `.gitignore`, `manage.sh` | — |
-| 1.11 | `exec` command that enters the container as `penpot`, with the environment of the image's `bashrc`; agent rule "never `docker exec` directly"; cache clear fails loudly on undeletable files | `manage.sh`, `AGENTS.md`, `.serena/memories/devenv/core.md`, `frontend/package.json` | — |
-| 1.16 | A container whose network is gone is recreated at start, with its volumes kept; `--recreate` forces it | `manage.sh` | — |
-| 1.20 | A notice at start when the container's image is older than the local one, or the local one is behind the registry | `manage.sh` | — |
-| 1.21 | `config.js` written from `PENPOT_FLAGS` when it is missing, on the host before the container starts; the agentic pre-flight and the copy on first sync removed | `manage.sh` | — |
-| 1.28 | `stop-devenv` selects its targets from `docker ps -a`, so `--ws N` and `--all` remove a stopped container too, volumes kept (problem 51) | `manage.sh` | — |
-| 1.29 | `ensure-infra-up` never recreates running infra: `--no-recreate` without `--remove-orphans`; Postgres is recreated only when a mount source of the running container is gone (problem 52) | `manage.sh` | — |
+| 1.23 | The `.claude/skills` link committed. The ignore rule becomes `/.claude/*` plus `!/.claude/skills`. `manage.sh`'s seeding finds the link there and does nothing; it goes with item 3.9 | `.claude/skills`, `.gitignore` | — |
+| 1.11 | The cache clear fails loudly on a file it cannot delete, and names it. The rest of the item, `exec` and the agent rule, moved to phase 2 | `frontend/package.json` | — |
 | 1.30 | The backend on G1: `_env` drops `-XX:+UseShenandoahGC` and `-XX:ShenandoahGCMode=generational` (problem 53). Before the backend's heap limit (item 1.2) | `backend/scripts/_env` | 0.31 |
 | 1.31 | A frontend release build removes only the files it generates under `resources/public`, and leaves the directories and `config.js` in place, so they keep their owner, mode and ACL (problem 56) | `frontend/scripts/build` | — |
-| 1.32 | The backend's nREPL for host editors: published on `127.0.0.1`, offset per workspace like the other ports, and started with `cider-nrepl-handler` from the backend's `:dev` alias (problem 54) | `docker-compose.main.yml`, `manage.sh`, `backend/deps.edn` | — |
+| 1.32 | The backend's nREPL for host editors: started with `cider-nrepl-handler` from the backend's `:dev` alias, and published on `127.0.0.1`, offset per workspace, by a compose override file that only `pdv` adds from phase 2, so `manage.sh`'s compose call is unchanged (problem 54) | `backend/deps.edn`, `docker/devenv/docker-compose.nrepl.yml` | — |
 
-1.11, 1.16, 1.20, 1.21 and 1.28 to 1.32, and 1.33 of the image
-release, come from pdv (section 5.16); each leaves pdv as the last rule
-above says.
+1.30 to 1.32, and 1.33 of the image release, come from `ref/pdv`
+(section 5.16); each leaves `ref/pdv` as the last rule above says.
+
+**Moved to phase 2.** Six items of this phase only changed
+`manage.sh`. With `manage.sh` frozen (D22), each becomes behaviour of
+`pdv`'s commands in its first release (item 1.35), and keeps its
+number: the `exec` command and the agent rule "never `docker exec`
+directly" (1.11), the container recreated when its network is gone,
+and `--recreate` (1.16), the image notice (1.20), `config.js` written
+from `PENPOT_FLAGS` on the host (1.21), `stop` of stopped containers
+(1.28), and infra never recreated while it runs (1.29).
 
 **Landed in Penpot.** Three items of this phase shipped without this
 plan, and are kept here by number only:
@@ -3116,12 +3315,12 @@ image release.
 
 | # | Change | Where |
 |---|---|---|
-| 1.14 | The parity harness in the repository, adapted from a pinned pdv revision, with a recorded reference: the windows, ports, mounts and state of a workspace started from the commit before phase 2. Paths in the recording are relative to the workspace and the home directory, so one recording serves every machine | `scripts/`, from pdv's `test/parity.sh` |
+| 1.14 | The parity harness in the repository, adapted from a pinned `ref/pdv` revision, with a recorded reference: the windows, ports, mounts and state of a workspace started from the commit before phase 2. Paths in the recording are relative to the workspace and the home directory, so one recording serves every machine. It takes the command to test, `--cmd manage` or `--cmd pdv`, and both are judged against the same recording (section 5.16) | `scripts/`, from `ref/pdv`'s `test/parity.sh` |
 | 1.1 | Baseline script: memory per service, peak memory, time until the editor opens a file, disk per category (start from the sampler in appendix B) | `scripts/` |
 
 Spikes 0.13, 0.1 and 0.12 (section 9). Three people can run this at
 once: one adapts the harness, one measures a full start and a
-representative lean start (`--services frontend,backend`, through pdv),
+representative lean start (`--services frontend,backend`, through `ref/pdv`),
 one runs rootless on their own machine. Performance runs are
 sequential, on the reference machine.
 
@@ -3131,55 +3330,61 @@ start: windows, ports, mounts, peak memory, memory at rest, and the time
 until the editor opens a file. The acceptance thresholds of phase 2's
 heap limits are agreed and written down (section 5.9).
 
-### Phase 2 — Selective startup (the first release)
+### Phase 2 — `pdv` and selective startup (the first release)
 
 The execution plan is `new-devenv-release-1.md`. In outline:
 
 | # | Change | Track |
 |---|---|---|
-| 1.8 | Service list honoured by the branch's `start-workspace.sh`; `--services` on `run-devenv`; `mcp` in the list adds the `enable-mcp` flag, and the flag adds `mcp`, as today | A |
+| 1.34 | `pdv`'s core: the launcher on the `PATH` and the checkout lookup, `Instance(n)` (ports, names, paths, database numbers), the compose calls for infra and instance, unit tests; the compose command lines equal `manage.sh`'s for ws0, ws1 and ws5 (section 5.2) | P |
+| 1.35 | `pdv`'s commands: `run`, `stop`, `drop`, `attach`, `logs`, `exec`, `agent`, `image pull`, `image build`, with the phase 2 flags of section 5.17. They carry the items moved from phase 0 (1.11, 1.16, 1.20, 1.21, 1.28, 1.29) and the host side of 1.32 | P |
+| 1.8 | Service list honoured by the branch's `start-workspace.sh`; `--services` on `pdv run`; `mcp` in the list adds the `enable-mcp` flag, and the flag adds `mcp`, as today | A, P |
 | 1.4 | `:storybook` compiled by the app watcher only when the service list names storybook | A |
 | 1.25 | Dependencies installed once at start, before the watchers; `frontend/scripts/watch` no longer runs `pnpm install` | A |
-| 1.26b | `manage.sh` refuses a service selection the image or the branch cannot honour, before it creates anything | A |
-| 1.17 | Rootless Docker: write access granted before the container starts, and after the copy for a copied workspace | A |
+| 1.26b | `pdv run` refuses a service selection the image or the branch cannot honour, before it creates anything | P |
+| 1.17 | Rootless Docker: write access granted before the container starts, and after the copy for a copied workspace, by `pdv` | P |
 | 1.2b | Heap limits for backend, shadow-cljs and test JVMs, from measured peaks; `_env` adds to `JAVA_OPTS`, and a limit the caller gives wins over the default | B |
 | 1.3 | shadow-cljs JVMs return memory after the compile peak | B |
 | 1.7 | `clean_cache` (default `always`) with the `auto` stamp, for frontend, wasm and exporter; `--clean` / `--no-clean`. An opt-in experiment, gated by spike 0.5 | C |
 
-Track A owns the start path: `manage.sh`'s start functions, the branch's
-`start-workspace.sh`, the install step and the service-list variable of the
-watch scripts. Track B owns heap settings: `_env`'s `JAVA_OPTS`, the
-`JAVA_OPTS` line of each watch script, `scripts/ci`. The two agree first
-on the variables each watch script reads (`PENPOT_DEVENV_SERVICES`,
-`PENPOT_DEVENV_*_HEAP`), so neither edits the other's lines. Track C
-owns the cache-clear scripts in `package.json`. B and C can ship
-separately from A, each when its checks pass.
+Track P owns `devenv/` and `pdv`'s documents. Track A owns the
+start path inside the container: the branch's `start-workspace.sh`,
+the install step and the service-list variable of the watch scripts.
+Track B owns heap settings: `_env`'s `JAVA_OPTS`, the `JAVA_OPTS` line
+of each watch script, `scripts/ci`. Track C owns the cache-clear
+scripts in `package.json`. A and B agree first on the variables each
+watch script reads (`PENPOT_DEVENV_SERVICES`, `PENPOT_DEVENV_*_HEAP`),
+so neither edits the other's lines. B and C can ship separately from P
+and A, each when its checks pass. No track edits `manage.sh`.
 
 **Done when**
 
 | What | How to check |
 |---|---|
-| Default startup is unchanged | the harness passes offline and live against the recording, rootful and rootless |
-| The first release works | `run-devenv --services frontend,backend`: the editor opens a file against the local backend; `./manage.sh exec -- ps -eo args` shows no exporter process; the frontend log shows `:main` and `:worker` and no `:storybook` |
+| Default startup is unchanged | the harness passes offline and live against the recording, rootful and rootless, with `--cmd pdv` and with `--cmd manage` |
+| `pdv` covers the devenv | every row of section 5.17's table "From `manage.sh` to `pdv`" but `serve` works, and each `pdv` command works on a workspace `manage.sh` started |
+| `pdv` runs from anywhere | from a directory outside any checkout, with `PENPOT_REPO` set, `pdv run` starts that checkout's ws0; from ws1's directory, it runs ws1's `pdv` code; with Python older than 3.11, the launcher says how to install one and exits with an error |
+| The first release works | `pdv run --services frontend,backend`: the editor opens a file against the local backend; `pdv exec -- ps -eo args` shows no exporter process; the frontend log shows `:main` and `:worker` and no `:storybook` |
 | Leaving a service out saves its cost | the baseline of the lean start against the full one: the omitted services' memory is gone and the container's CPU is idle at rest |
-| Mixed versions are handled | old image with this branch: `--services` stops before creating the container, with a message naming `pull-devenv`; a plain start works. New image with an older branch: a plain start opens today's windows |
+| Mixed versions are handled | old image with this branch: `--services` stops before creating the container, with a message naming `pdv image pull`; a plain start works. New image with an older branch: a plain start opens today's windows |
 | Installs happen once | a start runs `pnpm install` once per module; restarting the frontend window runs none |
-| Rootless works for the changed paths | on a rootless setup, `--services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
+| Rootless works for the changed paths | on a rootless setup, `pdv run --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
 | Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on the backend, both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory |
 | A limit from outside wins (track B) | with `JAVA_OPTS="-Xmx2g"` set before the start, `jcmd <pid> VM.flags` shows `MaxHeapSize` of 2 GiB on the backend and on the shadow-cljs JVMs |
 | The limits pass the agreed thresholds (track B) | the thresholds of phase 1, measured on the reference machine: peak memory, cold start time to an editor with a file open, a real export, the frontend, backend and common tests, with no `OutOfMemoryError` in any log |
 | The shadow-cljs JVMs give memory back (track B) | `jcmd <pid> GC.heap_info` ten minutes after the cold compile: committed heap within 1.5 times the used heap (today about 2.5 times) |
 | The cache setting works (track C) | default: a restart recompiles everything, as today. With `auto`: a second start with the same dependencies compiles a handful of files and is usable in under a minute, also after a branch switch that changes none of them; after a change to `deps.edn` or the lockfile it is cold again |
+| Andrey's setup works | `pdv run --workdir <his folder> --opencode-config <his directory> --services ''` gives him a shell with his projects and his opencode configuration, as `manage.sh` does today; he tries it before the release |
 
 Risk: 1.2 changes a default for the whole team (section 5.9).
 
 ### Phase 3 — Services on demand
 
-Spikes first: 0.4, 0.11, 0.14, 0.15 and 0.16 (section 9).
+Spikes first: 0.4, 0.14, 0.15, 0.16 and 0.32 (section 9).
 
 | # | Change |
 |---|---|
-| 3.1 | The language of `svc` decided (section 5.2) and recorded in section 8 |
+| 3.1 | — (the language, decided before phase 2: D20) |
 | 3.2 | `svc` with one optional daemon end to end, one that has a shadow-cljs build so failed builds are covered: `start`, `ensure` with its exit statuses and lock, `stop`, `status`, `logs`; log files under `.devenv/logs/`; ignore rules for `.devenv/` |
 | 3.3 | The other services: `frontend`, `exporter`, `backend`, `mcp`, `serena` separate from `mcp` with its language list, `media-processor`, `wasm`, `plugins`, `frontend-tests`; the branch's `start-workspace.sh` starts the list through `svc` |
 | 3.4 | Modes: frontend `static`, exporter `run`; the storybook build inside the shadow-cljs server; `name:mode` in `--services` |
@@ -3187,7 +3392,8 @@ Spikes first: 0.4, 0.11, 0.14, 0.15 and 0.16 (section 9).
 | 3.6 | Dependency stamps and the migration warning (section 5.6) |
 | 3.7 | `backend.mode = "remote"` and `--backend-uri`: the nginx template, reloaded as root, in the next image release (section 5.15); the shared infra started and stopped by the rule of section 5.4; the session question of section 5.15 decided |
 | 3.8 | Docs: `devenv.md`, `agentic-devenv.md`, `.devenv/README.md`, `mem:devenv/core` |
-| 3.9 | Decision recorded: whether the rest of `manage.sh` is ported, and when (section 5.2) |
+| 3.9 | `manage.sh`'s devenv commands print the `pdv` command that replaces each, for one release, and are removed in the next; `manage.sh` keeps its release builds (D22) |
+| 3.10 | `pdv serve`: Penpot's `select-worktree` run from either side, the served checkout in `svc status`, and the build before serving that spike 0.32 settles (section 5.11, D24) |
 
 3.2 comes first and alone: it settles readiness and failure handling.
 After it, 3.3 to 3.7 can run in parallel, two or three at a time, on
@@ -3209,6 +3415,7 @@ backend.
 | Modes and the service list agree | `--services frontend:static,backend` serves a compiled frontend and runs no frontend process; a mode set for a service outside the list starts nothing |
 | The modes do what they say | `static`: no frontend JVM, the application loads, `svc ensure frontend` brings the watcher back. Exporter `run`: one JVM fewer and an export still works. Storybook: starting and stopping it adds and removes the `:storybook` build while the number of Java processes stays the same |
 | Stale dependencies are named | after a change to `backend/deps.edn`, `svc status` lists it under the backend; after `svc restart backend` it is gone; in a worktree slot, `svc status` runs without git errors |
+| Another checkout can be served | in workdir mode with a worktree under `~/workdir/worktrees/`: `pdv serve <worktree>` loads that checkout's frontend against the running backend; `svc status` names it; `pdv serve penpot` goes back; a worktree with no build is refused and the served checkout does not change |
 | A deployed backend works | with `--services frontend,backend:remote`: log in with a password, open and edit a file, upload an image and see it (the redirect to object storage) |
 | The infra follows the workspaces | start ws1 with `backend:remote` alone: no infra container runs; stop the last workspace with a local backend: the infra stops |
 | `ps` is complete | it lists two running workspaces and a stopped one with its state |
@@ -3219,7 +3426,8 @@ backend.
 
 Each option is independent of the others unless it says so, and each
 gets its own execution plan with its own acceptance tests when it is
-picked.
+picked. 4E is picked first (D25), and its item 4E.1 needs no `svc`, so
+it can start as soon as phase 2 has shipped.
 
 #### 4A — Agent tooling
 
@@ -3228,11 +3436,11 @@ Needs phase 3.
 | # | Change |
 |---|---|
 | 4A.1 | `test` for `frontend`, `common`, `exporter` and `backend`: dispatch per module, each module's shadow-cljs server reused when it runs (the exporter's nREPL port read from its file), heap limit, `enable-backend-asserts`, locks and `max_parallel`; full-suite and cold backend runs under `scripts/run-isolated`; `scripts/ci` calls it for those four |
-| 4A.2 | `testjvm` service on Penpot's `backend/scripts/test-repl`, used by `test backend --focus`; pdv's kaocha selection, exit statuses, restart check and idle exit added to the script, one pull request each (section 5.16) |
-| 4A.3 | `run-devenv --ws new`, `start-coding-agent --ws N` starting a stopped workspace, `--ws new`, the confirmation and `--yes`, the slot rules of section 5.8 |
-| 4A.4 | Skill and memory for agents, with pdv's `skills/pdv/SKILL.md` as the model |
-| 4A.5 | `jobs [count]`: the newest rows of the workspace database's `job` table for its tenant, from pdv's `jobs` |
-| 4A.6 | `report`: the bug-report checklist with the workspace's container, tenant and commands filled in, and placeholders when the workspace is down; from pdv's `bug-report` |
+| 4A.2 | `testjvm` service on Penpot's `backend/scripts/test-repl`, used by `test backend --focus`; `ref/pdv`'s kaocha selection, exit statuses, restart check and idle exit added to the script, one pull request each (section 5.16) |
+| 4A.3 | `pdv run --ws new`, `pdv agent --ws N` starting a stopped workspace, `--ws new`, the confirmation and `--yes`, the slot rules of section 5.8 |
+| 4A.4 | Skill and memory for agents, with `ref/pdv`'s `skills/pdv/SKILL.md` as the model |
+| 4A.5 | `jobs [count]`: the newest rows of the workspace database's `job` table for its tenant, from `ref/pdv`'s `jobs` |
+| 4A.6 | `report`: the bug-report checklist with the workspace's container, tenant and commands filled in, and placeholders when the workspace is down; from `ref/pdv`'s `bug-report` |
 
 **Done when**
 
@@ -3246,18 +3454,18 @@ Needs phase 3.
 | CI is unchanged | `scripts/ci` runs the same nine modules and gives the same results as before |
 | Test runs do not pile up | a second `test` in the same workspace while one runs gets a clear "busy" answer; the number of test JVMs never passes `max_parallel`; a killed run leaves no lock behind |
 | Slots are safe | a stopped slot with uncommitted changes is never taken by `--ws new`; two `--ws new` at the same moment get two different workspaces; a start killed halfway does not hand its slot to the next; with every slot used, the message lists them |
-| Nothing starts unconfirmed | `start-coding-agent claude --ws new` with no terminal starts nothing; answering `N` starts nothing; `--yes` starts it |
+| Nothing starts unconfirmed | `pdv agent claude --ws new` with no terminal starts nothing; answering `N` starts nothing; `--yes` starts it |
 | Agents use it | given three test tasks in a fresh session, an agent runs them through `test` and starts no JVM of its own |
 
 #### 4B — Configuration and profiles
 
-Needs phase 3 and the port decision (3.9).
+Needs phase 3.
 
 | # | Change |
 |---|---|
-| 4B.1 | The port of the remaining `manage.sh` devenv commands, if decided, one command at a time with the harness |
+| 4B.1 | The developer's file at `~/.config/pdv/config.toml`, with `[pdv] repo`, `[container] workdir` and `[container] opencode_config` (D23) |
 | 4B.2 | Config layers, checked when read → `<workspace>/.devenv/config.env`, written atomically; `config` command |
-| 4B.3 | Profiles: the mechanism, `--profile`, `[ws.N]` overrides, `--with` and `--without`; the four shipped profiles |
+| 4B.3 | Profiles: the mechanism, `--profile`, `[ws.N]` overrides, `--with` and `--without`; the four shipped profiles; the shell profile (no services) in the documentation (D26) |
 | 4B.4 | The `flags` key in every layer and in profiles; `config.js` and the backend's `PENPOT_FLAGS` written from the one list; a hand-written `penpotFlags` line left alone until a layer sets flags |
 | 4B.5 | `[container] memory` and `bind` |
 | 4B.6 | Workspace inferred from the current directory |
@@ -3268,15 +3476,15 @@ Spike 0.30 first.
 
 | What | How to check |
 |---|---|
-| Every existing command behaves as before | for each command and flag marked "today" in section 5.17: an automated test compares the `docker compose` command line and environment with what the bash version produced for ws0, ws1 and ws5; the parity harness passes after each ported command |
-| No config means no change | `./manage.sh config` with no file prints the defaults, and the workspace is the phase 3 workspace |
-| A clean machine works | with only what the language decision requires installed, `./manage.sh run-devenv` starts a workspace; without it, `manage.sh` prints how to install it and exits with an error |
-| The config file drives the settings | with a heap, a service list and a profile in `devenv.local.toml`: `config --ws 1` shows each value and the file it came from; `.devenv/config.env` holds them; after a restart `jcmd` shows the new heap |
+| The keys match the flags | with `[container] workdir` and `opencode_config` in the developer's file, `pdv run` gives the same container as `--workdir` and `--opencode-config` give |
+| No config means no change | `pdv config` with no file prints the defaults, and the workspace is the phase 3 workspace |
+| The file serves every checkout | with `repo` set, `pdv config` from a directory outside any checkout reports that checkout; from ws1's directory, ws1 |
+| The config file drives the settings | with a heap, a service list and a profile in `~/.config/pdv/config.toml`: `config --ws 1` shows each value and the file it came from; `.devenv/config.env` holds them; after a restart `jcmd` shows the new heap |
 | Mistakes are caught | a misspelt key or a wrong value stops with an error naming the file and the key |
 | Flags follow the configuration | with `enable-login-with-ldap` in a profile and `disable-login-with-ldap` in `[ws.1]`: `config --ws 1` shows the resolved list with `disable-login-with-ldap` last; `config.js` and the backend's `PENPOT_FLAGS` carry the same list; a service list with `mcp` gives `enable-mcp` on both sides |
 | A hand-written `config.js` survives | with a customised `penpotFlags` line and no `flags` key, a restart leaves the file byte for byte the same; after a `flags` key is added, the old file is in `config.js.bak` and the start has printed the words the configuration did not carry |
 | The shipped profiles run | a test loads every profile of the committed file and fails on a service or key the code does not have; by hand, each profile starts exactly its services in its modes |
-| The workspace follows the directory | run from the ws1 directory, `./manage.sh config` reports ws1 |
+| The workspace follows the directory | run from the ws1 directory, `pdv config` reports ws1 |
 | Container settings apply | `docker inspect` shows the memory limit; with `bind = "127.0.0.1"`, `docker port` shows loopback only |
 
 #### 4C — Databases of their own
@@ -3286,7 +3494,7 @@ Needs phase 3. Spike 0.23 first.
 | # | Change |
 |---|---|
 | 4C.1 | `--db own`, `--db NAME` and the `database` key: an empty database and bucket per workspace, or under a name, on the shared servers, recorded in `devenv_meta`; `db status` with the unused ones, `db reset`, `db drop` |
-| 4C.2 | The default seed: an owner with a team, and an agent user with an access token, created over the backend's nREPL from pdv's `share/seed.clj`; the agent's credentials in `.devenv/agent.json`, ignored by git |
+| 4C.2 | The default seed: an owner with a team, and an agent user with an access token, created over the backend's nREPL from `ref/pdv`'s `share/seed.clj`; the agent's credentials in `.devenv/agent.json`, ignored by git |
 | 4C.3 | `scripts/psql` follows the workspace: today `--ws` works only with `--test` and the main database is always `penpot`; it reads the workspace's database name |
 | 4C.4 | The session isolation decided in phase 3 (section 5.15), required here: two workspaces with different databases share the `localhost` cookie |
 | 4C.5 | `db verify`: every file of the database opened read-only with the branch's code, one verdict per file, exit 3 on a failure |
@@ -3300,7 +3508,7 @@ Needs phase 3. Spike 0.23 first.
 | `db verify` judges files | on a database with a file saved by a newer branch, run from an older one: that file fails, the others pass, the exit code is 3 |
 | `psql` reaches it | `scripts/psql --ws 2` opens `penpot_ws2` |
 | Sessions do not collide | logged in to ws0 and to a ws2 with its own database at once, by the decided means: both reload logged in; logging out of one leaves the other logged in |
-| Data is never dropped by accident | `stop-devenv` keeps the database and the bucket; only `db reset` empties them and `db drop` removes them; `db drop` refuses a database in use and `db reset` refuses `shared` |
+| Data is never dropped by accident | `pdv stop` keeps the database and the bucket; only `db reset` empties them and `db drop` removes them; `db drop` refuses a database in use and `db reset` refuses `shared` |
 | Migrations stay where they ran | a migration applied in ws2's database is absent from the shared one |
 
 `db clone` comes after, once spike 0.23's answers give it its checks
@@ -3321,25 +3529,32 @@ Needs phase 3. Spike 0.22 first.
 | What | How to check |
 |---|---|
 | Commits come back with a fetch | after a commit in ws1, `git fetch ws1` in the main repository shows it on `ws1/<branch>`; `git fetch --all` does the same for every workspace |
-| `--branch` works | `run-devenv --ws new --branch <ref>` comes up on that branch |
-| An extra workspace is smaller | `./manage.sh du` after its first full start: at most 8 GB (today about 23) |
+| `--branch` works | `pdv run --ws new --branch <ref>` comes up on that branch |
+| An extra workspace is smaller | `pdv du` after its first full start: at most 8 GB (today about 23) |
 | The pnpm store is shared | `pnpm install` in a second workspace downloads nothing |
 | `du` and `clean` are right | `du`'s totals match the file system within a few percent; `clean <category>` removes that category only |
 
-#### 4E — Browser and visual tests
+#### 4E — Browser and agent tests
 
-Needs phase 3. Spikes 0.24 to 0.26 first.
+First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33; the rest
+needs phase 3 and spikes 0.24 to 0.26.
 
 | # | Change |
 |---|---|
-| 4E.1 | `browser` service: headless Chromium, one debugging port per workspace |
-| 4E.2 | `svc browser screenshot` |
-| 4E.3 | `test e2e` with the HTML report served by nginx |
+| 4E.1 | browse for an agent in the container: in the image at a pinned version with its updates off, its relay port published on loopback per workspace, its MCP entry in the agent configuration the devenv writes, pairing documented; a skill for running a pull request's user-level test suite with it (section 5.13) |
+| 4E.2 | `browser` service: headless Chromium, one debugging port per workspace |
+| 4E.3 | `svc browser screenshot` |
+| 4E.4 | `test e2e` with the HTML report served by nginx |
+
+4E.1's image part goes in the next image release after phase 2.
 
 **Done when**
 
 | What | How to check |
 |---|---|
+| An agent in the container drives your browser | opencode in ws1, browse paired with your browser: it opens ws1's Penpot in a background tab, logs in after you take over and hand the tab back, opens a file and edits a shape; the screenshot shows the shapes |
+| A suite runs end to end | given a short user-level test suite for a pull request, the agent runs every case and reports each as passed or failed, with a screenshot for each failure |
+| Two workspaces keep their tabs apart | agents in ws1 and ws2, each paired with the developer's browser through its own relay port, each drives only the tabs it opened |
 | The browser service renders Penpot | `svc ensure browser`, open a file: the screenshot shows the shapes, so WebGL2 works without a GPU |
 | Each workspace has its own browser | two workspaces, two debugging ports, and an agent in each drives only its own |
 | A headless browser can be watched | `chrome://inspect` on the debugging port shows the page live and accepts a click |
@@ -3378,26 +3593,29 @@ feature:
 - **The baseline before phase 2** because every claim of less memory or
   less time is checked against it, and the harness is what lets the
   start path change safely.
-- **Selective startup as the first release** because it is the change
-  most people feel, it is already written in pdv, and it needs no new
-  tool or language.
-- **`svc` before any port** because it is the first new code, it runs
-  inside the container where both candidate languages already are, and
-  using it shows what is left of `manage.sh` to port.
+- **`pdv` with selective startup as the first release** because the
+  selection is the change most people feel and it is already written
+  in `ref/pdv`; building it in `manage.sh` first would be the work
+  twice (D21). The first release also has to cover every devenv
+  command, so nobody needs both tools.
+- **`svc` after the first release** because it builds on a start path
+  that the harness has already checked.
+- **Browser tests by agents first in phase 4** because they find bugs
+  before review, and browse needs nothing from `svc` (D25).
 - **Phase 4 by need** because each option answers a different
   complaint, and building one that nobody asks for costs more than it
   saves.
 - **Nothing is written twice.** No phase builds in bash what a later
-  one would port and then replace: status, profiles and the config file
-  wait for `svc` and the language decision.
+  one would replace: the selection is `pdv`'s from the start, and
+  status, profiles and the config file wait for `svc`.
 
 ### Working in parallel
 
 **What sets the pace.** Two things do not shrink with more agents or
 machines:
 
-- **The chain.** The harness (1.14) → track A of phase 2 → `svc`'s first
-  slice (3.2). Each step needs the one before it.
+- **The chain.** The harness (1.14) → tracks P and A of phase 2 →
+  `svc`'s first slice (3.2). Each step needs the one before it.
 - **Review.** Every pull request is reviewed and merged by a person. A
   rough rule: no more streams than the reviewer can take one pull
   request a day from. A review agent can do a first pass, and run the
@@ -3409,12 +3627,12 @@ needs it waits or asks its owner.
 
 | Phase | Streams | What each owns |
 |---|---|---|
-| 0 | as many as review allows | each fix owns its files; fixes that touch `manage.sh` (1.11, 1.16, 1.20, 1.21, 1.23, 1.28, 1.29, 1.32) go one after the other |
+| 0 | as many as review allows | each fix owns its files |
 | Image release | one | the image files |
 | 1 | three | the harness; the baseline and its measurements; rootless |
-| 2 | A, B, C | as listed in phase 2 |
+| 2 | P, A, B, C | as listed in phase 2 |
 | 3 | one for 3.2, then up to three | `svc` core and registry; the modes and nginx (3.4, 3.7); `ps`, the status window and the stamps (3.5, 3.6) |
-| 4 | one per option picked | each option owns its files; 4A and 4B both touch `manage.sh`'s argument handling and do not run together |
+| 4 | one per option picked | each option owns its files; 4A and 4B both touch `pdv`'s argument handling and do not run together |
 
 **Machines**
 
@@ -3433,12 +3651,12 @@ devenv image, and stays on the reference and rootless machines.
 
 - **One slot per agent.** The live harness removes the container of the
   workspace it tests, and two agents in one slot overwrite each other.
-- **Work inside the slot.** `manage.sh` takes the directory it runs from
-  as ws0, and container names are global (`penpot-devenv-wsN-main`). An
-  agent that runs its edited `manage.sh` with `--ws 0` from a checkout
-  of its own replaces the developer's ws0 container. So an agent works
-  in its `wsN` directory and runs `./manage.sh run-devenv --ws N` from
-  there, which also mounts its edited scripts.
+- **Work inside the slot.** Container names are global
+  (`penpot-devenv-wsN-main`), so an agent that starts ws0 from a
+  checkout of its own replaces the developer's ws0 container. An agent
+  works in its `wsN` directory and runs `pdv run --ws N` from there:
+  the launcher runs that checkout's edited `pdv` (section 5.2), and the
+  container mounts its edited scripts. It never passes `--ws 0`.
 - **Its own image tag.** A stream that changes the image builds it with
   its own `DEVENV_TAG`.
 - **Shared infra on a machine of its own.** A change to the infra compose
@@ -3455,50 +3673,51 @@ devenv image, and stays on the reference and rootless machines.
 
 | Question | Decision |
 |---|---|
-| Starting point | pdv (section 5.16). Its workarounds go into Penpot one pull request each, in phases 0 and 2. Its parity harness moves into the repository in phase 1 and judges every phase after. |
+| Starting point | `ref/pdv` (section 5.16). Its host-side workarounds become part of `pdv`; its container-side ones go into Penpot's scripts one pull request each. Its parity harness moves into the repository in phase 1 and judges every phase after, for `pdv` and for `manage.sh`. |
+| The CLI | A new command, `pdv`, in Python 3.11 with the standard library only, not a drop-in replacement for `manage.sh`: a shorter command set of its own, code in Penpot under `devenv/`, a launcher on the `PATH` that finds the checkout from any directory (sections 5.2 and 5.17; D19, D20, D23). |
+| `manage.sh` | Frozen. Its release builds stay; its devenv commands point to `pdv` for one release once `pdv` covers them, then go (item 3.9, D22). |
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
-| The first release | Selective startup, in bash: `--services`, the storybook build following the list, installs out of the watchers, rootless. Heap limits and warm caches ship beside it, each when its checks pass. |
-| Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. pdv's author proposes keeping the caches by default; spike 0.5, with pdv's months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
+| The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless. Heap limits and warm caches ship beside it, each when its checks pass (D21). |
+| Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
 | Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds are agreed before the trial. |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
-| Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. |
+| Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. A profile with no services gives a shell with nothing started (D26). |
 | The `mcp` service and its flag | They go together: the service adds `enable-mcp`, and the flag adds the service, as today. |
-| Who owns startup | The branch. The image's `start-tmux.sh` is a stub that runs the branch's script, or the legacy start. `manage.sh` refuses a selection the image or the branch cannot honour, before launching. |
-| tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with pdv, is not taken now. |
+| Who owns startup | The branch. The image's `start-tmux.sh` is a stub that runs the branch's script, or the legacy start. `pdv` refuses a selection the image or the branch cannot honour, before launching. |
+| tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with `ref/pdv`, is not taken now. |
 | Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file. |
 | Branch changes | `svc status` names the services whose dependency or environment files changed since they started. Nothing restarts by itself. |
 | Penpot flags | One list for backend and frontend, from a `flags` key in every layer and in profiles, edited by hand. The devenv's backend flags stay in `_env` as the base. `config.js` is written from the list once a layer sets flags; until then a hand-written line is left alone. No picker. |
-| Host requirements | Nothing new for phases 0 to 3. What the configuration file needs follows the language decision. |
+| Host requirements | Python 3.11 for `pdv`, from phase 2. Nothing else new. |
+| The developer's file | `~/.config/pdv/config.toml`, outside every checkout; workdir mode and the opencode configuration are keys of it as well as flags (D23). |
 | What starts by default | The same services as today, on every workspace. Fewer services through `--services`, later profiles. Memory and compile improvements apply to everyone. |
 | Where agents run | Both host and container. `svc` is first-class on both sides; logs live inside the repository mount. |
-| Agents and new workspaces | `start-coding-agent` and `run-devenv` take `--ws new`; the developer confirms the cost in their terminal. `--ws new` takes only a slot that was never used. |
+| Agents and new workspaces | `pdv agent` and `pdv run` take `--ws new`; the developer confirms the cost in their terminal. `--ws new` takes only a slot that was never used. |
 | Shared files and locks | Written to a temporary name and renamed; locks are `flock` on dedicated files (section 5.2). |
-| Shared infra | Started for a workspace with a local backend; stopped by the `stop-devenv` that leaves no running workspace needing it. |
+| Shared infra | Started for a workspace with a local backend; stopped by the `pdv stop` that leaves no running workspace needing it. |
 | Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A); Penpot has done that. |
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
-| Agent browser | The developer's Chrome, as today; or the optional `browser` service in the container (phase 4E). |
+| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). |
 | Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree by hand keeps working. |
+| Several checkouts in one container | Supported in workdir mode: `pdv serve` makes nginx serve a built checkout against the running backend (item 3.10, D24). How a checkout's frontend is rebuilt after a change is open (spike 0.32). |
 | Databases | Shared by default, as today. `own` (empty, `penpot_wsN`) or a database named by the developer, each with its own bucket, as opt-in. A copy of the current data (`db clone`) comes after, once its checks are designed. Nothing is dropped without `db reset` or `db drop`; unused databases are listed. |
-| Seeding | The default seed, an owner and an agent with a token, over the backend's nREPL, from pdv's `seed.clj`; the credentials in `.devenv/agent.json`. `db verify` opens every file with the branch's code. Seed sets from a repository of `.penpot` files are deferred: a changed set warns, and `force_db_reset` in the set asks for the rebuild. |
+| Seeding | The default seed, an owner and an agent with a token, over the backend's nREPL, from `ref/pdv`'s `seed.clj`; the credentials in `.devenv/agent.json`. `db verify` opens every file with the branch's code. Seed sets from a repository of `.penpot` files are deferred: a changed set warns, and `force_db_reset` in the set asks for the rebuild. |
 | Admin console | Off in the devenv backend by default, as in the frontend; `enable-admin-console` turns it on (item 1.27, landed in Penpot). |
-| Warm test JVM | Penpot's `backend/scripts/test-repl` (pull request #12808) is the base of the `testjvm` service. pdv's kaocha selection, exit statuses, restart check and idle exit go into it (item 4A.2, D14). |
+| Warm test JVM | Penpot's `backend/scripts/test-repl` (pull request #12808) is the base of the `testjvm` service. `ref/pdv`'s kaocha selection, exit statuses, restart check and idle exit go into it (item 4A.2, D14). |
 | Backend test isolation | Full-suite and cold backend runs go through Penpot's `scripts/run-isolated`, with a private PostgreSQL and Valkey; focused runs share the workspace's test database in `testjvm`, under its lock (section 5.7, D15). |
-| `jobs` and `report` | Commands of phase 4A, from pdv's `jobs` and `bug-report` (items 4A.5 and 4A.6, D16). |
+| `jobs` and `report` | Commands of phase 4A, from `ref/pdv`'s `jobs` and `bug-report` (items 4A.5 and 4A.6, D16). |
 | Backend collector | G1, as in the release image, once spike 0.31 reproduces the Shenandoah keyword loss; before the backend's heap limit (item 1.30, D17). |
-| Editor access | The backend's nREPL published on loopback with cider-nrepl, and clojure-lsp in the image; pdv's clojure-lsp path translator stays pdv's (items 1.32 and 1.33, D18). |
+| Editor access | The backend's nREPL published on loopback with cider-nrepl, and clojure-lsp in the image; `ref/pdv`'s clojure-lsp path translator stays `ref/pdv`'s (items 1.32 and 1.33, D18). |
 | Agent profile | Agents mostly edit code, so `agent` has a live frontend. A static frontend is one flag away for tasks that do not touch it. |
 | Optional services | The plugins runtime, the renderer and the media processor get their own services, off by default. |
-| MCP gateway | A separate proposal (`new-devenv-gateway.md`), picked up only if `start-coding-agent --ws new` proves not to be enough; if built, in `mcp/` on the TypeScript SDK. |
+| MCP gateway | A separate proposal (`new-devenv-gateway.md`), picked up only if `pdv agent --ws new` proves not to be enough; if built, in `mcp/` on the TypeScript SDK. |
 | Deferred | Scratch checkouts, branch-change automation, the status widget, remote control, the extras and seed sets (`new-devenv-later.md`). |
 | Deployed backend | Any workspace that needs neither an up-to-date backend nor its own database may use one, with `backend:remote` and an address set by the developer. |
 
 ### Open
 
-- **The CLI's language**, Python with the standard library only or
-  Babashka (section 5.2). Decided at the start of phase 3, for `svc`.
-  The seeding taken from pdv is Babashka and Clojure (section 5.16).
 - **Session isolation.** Every workspace and the deployed-backend proxy
   serve `https://localhost` on different ports, and cookies are scoped
   by host, not port. Distinct host names per workspace, or a browser
@@ -3511,6 +3730,11 @@ devenv image, and stays on the reference and rootless machines.
   as `select-worktree` does for the checkout: less to fill and
   validate, but a route change waits for an image release. Spike 0.15
   tries both by hand. Decided in phase 3, with item 3.7.
+- **Building a served checkout's frontend** (section 5.11, D24). A
+  compile from the checkout's kept cache after each change, a watcher
+  started on demand and stopped when idle, or a watcher per checkout.
+  Spike 0.32 measures the first two; decided with item 3.10. A second
+  nginx server for two checkouts at once is decided with it.
 - **The devenv's base flags and the frontend.** The words in `_env`
   reach the backend only, as today. So the two sides disagree on
   `subscriptions` and `login-with-ldap` until someone sets them.
@@ -3531,9 +3755,9 @@ before its phase, and a phase 0 fix runs its own spike when it is picked
 up: an answer is fresh when it is used, and a phase that is never
 started costs no spikes.
 
-pdv (section 5.16) answers part of this already. Spike 0.13 comes
-before the others of phase 1, because everything taken from pdv rests
-on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
+`ref/pdv` (section 5.16) answers part of this already. Spike 0.13 comes
+before the others of phase 1, because everything taken from `ref/pdv` rests
+on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
 
 **A spike is done when**
 
@@ -3553,7 +3777,7 @@ on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
 | 0.10 | Why were the cache clears added? | ask the authors of `bebc189061` and `23b268b414` | — |
 | 0.27 | Can an exclude in `.clj-kondo/config.edn` stop clojure-lsp from reporting `sv/defmethod` handlers as unused? | read what `hooks.export/service-defmethod` expands to; under the `:clojure-lsp/unused-public-var` linter, try `:exclude-when-defined-by` for `app.util.services/defmethod`, then `:exclude-regex` for the handler namespaces; restart clojure-lsp and look at a handler | the linter is turned off in a committed `.lsp/config.edn` (item 1.22) |
 | 0.28 | Can `penpot` be the container's default user? | run the container as `penpot` and let the entrypoint do its root steps through `sudo`, which the image already allows; start a workspace, then `docker exec` with no `-u` | the two layers of section 5.7 stay the only answer |
-| 0.31 | Does Shenandoah lose keyword identity in the backend under heap pressure, and does G1 not? | start the backend with `-Xmx768m`, import a large file or run a loop that builds maps with run-time keywords until the heap is under pressure; then `(identical? :family-id (keyword "family-id"))` and a lookup on such a map. Repeat with `-XX:-UseShenandoahGC -XX:+UseG1GC` | `_env` keeps Shenandoah; the backend's heap limit is chosen with this in mind, and pdv keeps its override |
+| 0.31 | Does Shenandoah lose keyword identity in the backend under heap pressure, and does G1 not? | start the backend with `-Xmx768m`, import a large file or run a loop that builds maps with run-time keywords until the heap is under pressure; then `(identical? :family-id (keyword "family-id"))` and a lookup on such a map. Repeat with `-XX:-UseShenandoahGC -XX:+UseG1GC` | `_env` keeps Shenandoah; the backend's heap limit is chosen with this in mind, and `ref/pdv` keeps its override |
 
 **Before the image release**
 
@@ -3565,22 +3789,23 @@ on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
 
 | # | Question | How to try it | If the answer is no |
 |---|---|---|---|
-| 0.13 | Does pdv give the same workspace as `manage.sh` on rootful Docker too? | on this machine, from a pinned pdv revision: `test/parity.sh`, then `test/parity.sh --live --fast --ws N` on a workspace nobody is using (the live mode removes that workspace's container) | each difference is fixed in pdv, or written down as intended, before anything is taken from it |
+| 0.13 | Does `ref/pdv` give the same workspace as `manage.sh` on rootful Docker too? | on this machine, from a pinned `ref/pdv` revision: `test/parity.sh`, then `test/parity.sh --live --fast --ws N` on a workspace nobody is using (the live mode removes that workspace's container) | each difference is fixed in `ref/pdv`, or written down as intended, before anything is taken from it |
 | 0.1 | Are the measurements repeatable? | run the sampler of appendix B on three cold starts of a full workspace, without stray checkouts; time until the editor opens a file | the targets in the "done when" tables are reset from the new numbers |
-| 0.2 | Which heap limits hold, and what do they cost? | agree first how much slower a cold start may get. Then start with pdv's `-Xmx768m` for every JVM, then with the proposed limits: cold compile of all three builds, time until the editor opens a file, a real export (the baseline had none), the unit tests, the backend tests, an import of a large file from the Penpot hub (pdv needs 2 GiB for some); peak memory of each; raise until none fails, then add headroom | the limit is whatever passes; the memory targets follow |
+| 0.2 | Which heap limits hold, and what do they cost? | agree first how much slower a cold start may get. Then start with `ref/pdv`'s `-Xmx768m` for every JVM, then with the proposed limits: cold compile of all three builds, time until the editor opens a file, a real export (the baseline had none), the unit tests, the backend tests, an import of a large file from the Penpot hub (`ref/pdv` needs 2 GiB for some); peak memory of each; raise until none fails, then add headroom | the limit is whatever passes; the memory targets follow |
 | 0.3 | Do the shadow-cljs JVMs give memory back? | try the periodic collection of G1, then ZGC and Shenandoah; read the committed heap ten minutes after the compile | keep the heap limit alone |
-| 0.5 | How fast is a warm start? | start with pdv, which keeps the caches: restart with nothing changed and time it; then pull a large update, and switch between distant branches with the same dependencies, and look for stale output each time; ask pdv's author when a kept cache has gone wrong | `auto` stays opt-in with a warning, or the stamp covers more |
-| 0.12 | Is pdv's write-access grant all that rootless Docker needs? | on the colleague's rootless setup: the live harness in ws0, in a copied wsN and in a worktree; note every failure | rootless stays unsupported and the document says so |
+| 0.5 | How fast is a warm start? | start with `ref/pdv`, which keeps the caches: restart with nothing changed and time it; then pull a large update, and switch between distant branches with the same dependencies, and look for stale output each time; ask `ref/pdv`'s author when a kept cache has gone wrong | `auto` stays opt-in with a warning, or the stamp covers more |
+| 0.12 | Is `ref/pdv`'s write-access grant all that rootless Docker needs? | on the colleague's rootless setup: the live harness in ws0, in a copied wsN and in a worktree; note every failure | rootless stays unsupported and the document says so |
+| 0.11 | Does `pdv`'s Python run on every setup the team uses? | a small script that finds the checkout, reads a TOML file with `tomllib` and talks bencode to a shadow-cljs server, with the standard library only, on the Linux distributions in use, macOS and WSL, from the host and from the container; note which need Python 3.11 installed | the launcher's message names the install for each setup that lacks it; a setup with no way to get 3.11 is written down |
 
 **Before phase 3**
 
 | # | Question | How to try it | If the answer is no |
 |---|---|---|---|
-| 0.11 | Does each candidate language run on every setup the team uses? | a small script that reads a config file and talks bencode to a shadow-cljs server, in stdlib Python and in Babashka, on the Linux distributions in use, macOS and WSL, from the host and from a container | the language that passes everywhere; if neither does on the host, the host side stays bash and calls into the container |
 | 0.4 | Can the `:storybook` build start and stop inside the running shadow-cljs server? | from the frontend nREPL, call the watch and stop functions for `:storybook` while `:main` compiles and after | storybook keeps a compiler of its own, started only with the storybook service |
 | 0.14 | Does a frontend compiled once work with no watcher behind it? | from an empty `resources/public`: `build:wasm`, `build:app:assets`, `build:app:libs` and `shadow-cljs compile main worker`; stop every frontend process, load the application through nginx, open a file | `static` runs the watcher with a small heap and no storybook build |
 | 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream. Then the same forward from an included file replaced the way `select-worktree` replaces its own, with the `Host` header and TLS server name set inside it (section 8, Open) | the mode is dropped |
 | 0.16 | Does a runtime rebuilt by the plugins watcher reach the running application? | start the watcher, change the runtime, look for the change in the browser | the `plugins` service also triggers the frontend's library build |
+| 0.32 | How quickly can a served checkout's frontend follow a change with no watcher running? | in workdir mode, two worktrees with kept caches: change one ClojureScript file and one SCSS file, then time until `pdv serve`'s checkout shows it, (a) with `shadow-cljs compile main worker` and the assets build from that checkout, (b) with a watcher started on demand and stopped after a minute idle; note peak memory and the time of a first build from an empty cache | serving another checkout stays for review only, with one build when it is selected; frontend work in another checkout keeps a watcher, or a workspace |
 
 **Before phase 4B**
 
@@ -3592,7 +3817,7 @@ on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
 
 | # | Question | How to try it | If the answer is no |
 |---|---|---|---|
-| 0.23 | Does an empty database with its own bucket work, and does a newer file version really lock out older code? Can a copy of the current data be proven complete? | create a database and bucket by hand, start a backend on them, seed a user and token with pdv's `seed.clj`. Save a file from a branch with a newer version and open it from `develop`, then open it read-only the way pdv's `seed verify` does (section 5.14, `db verify`). For the copy: `pg_dump` and a bucket copy while the storage clean-up runs on the source; list the objects the dump's storage rows reference and check each exists in the copy; start the target branch on the copy and open a file with media; make the check fail on purpose, and a migration fail, and see that the old copy stays in use | `own` only; the lockout comes off the list of reasons |
+| 0.23 | Does an empty database with its own bucket work, and does a newer file version really lock out older code? Can a copy of the current data be proven complete? | create a database and bucket by hand, start a backend on them, seed a user and token with `ref/pdv`'s `seed.clj`. Save a file from a branch with a newer version and open it from `develop`, then open it read-only the way `ref/pdv`'s `seed verify` does (section 5.14, `db verify`). For the copy: `pg_dump` and a bucket copy while the storage clean-up runs on the source; list the objects the dump's storage rows reference and check each exists in the copy; start the target branch on the copy and open a file with media; make the check fail on purpose, and a migration fail, and see that the old copy stays in use | `own` only; the lockout comes off the list of reasons |
 
 **Before phase 4D**
 
@@ -3604,6 +3829,7 @@ on it, and 0.2, 0.5 and 0.12 start from pdv and not from nothing.
 
 | # | Question | How to try it | If the answer is no |
 |---|---|---|---|
+| 0.33 | Can browse, run by an agent in the container, drive Penpot in the developer's browser? | browse installed in a running workspace, its relay port published on loopback by hand, the browser paired: open the workspace's URI through the self-signed certificate, log in by handing the tab over, open a file, draw a shape, take a screenshot; then a second workspace paired with the same browser | browse only for agents on the host; the container's agents use the `browser` service |
 | 0.24 | Does a headless Chromium in the container render Penpot, and what does it cost? | start it by hand with a debugging port, open a file, take a screenshot, read its memory | run it under the virtual display already in the image, or keep the browser on the host |
 | 0.25 | Can the debugging port be reached and watched from outside the container? | the nginx forward by hand; `chrome://inspect` on the published port | screenshots only |
 | 0.26 | Is the Playwright report usable when served from the devenv nginx under a sub-path? | run a failing test with the HTML reporter, serve the folder, open the trace | serve it from its own port |
@@ -3614,7 +3840,7 @@ Spikes 0.17 to 0.21 belong to the MCP gateway (`new-devenv-gateway.md`).
 
 - The 4–8 GB estimate for an extra workspace. Phase 4D's own check
   measures it.
-- pdv was read in full and is not run here before spike 0.13. Its
+- `ref/pdv` was read in full and is not run here before spike 0.13. Its
   15.6 → 4.7 GiB figure is its author's, and so are the problems of
   section 4 not marked "seen here": the container on a removed network,
   the failing render-wasm build, the clojure-lsp reports.

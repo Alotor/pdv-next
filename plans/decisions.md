@@ -8,6 +8,11 @@ also updates.
 Decisions taken before this log started are in that table, with their
 reasons in the sections it points to.
 
+**Names.** From D19 on, `pdv` is the new command this project builds,
+and the colleague's tool is `ref/pdv`, after its place in this
+repository. Entries D1 to D18 were written before the new command took
+the name, so their "pdv" is `ref/pdv`.
+
 An entry is never edited to change what was decided. A decision that
 replaces it is a new entry, and the old one gets a line
 `Superseded by D<n>.`
@@ -283,3 +288,208 @@ loopback whatever `bind` says, as Penpot already does for opencode.
 pdv's: a host editor still needs it to run the image's clojure-lsp,
 but it is an editor integration, not a change to the devenv.
 Publishing the nREPL on every interface: it evaluates any code.
+
+## D19. pdv is a new command in Python, not a port of `manage.sh`
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 1, 5.1, 5.2, 5.16,
+5.17, 7 and 8; `new-devenv-release-1.md`; `AGENTS.md`.
+
+The devenv gets a new command, `pdv`, written from the start in
+Python. It is not a drop-in replacement: it keeps what the devenv does
+(workspaces, the service list, agents inside and outside the container,
+workdir mode) and drops what is there only for compatibility. It has a
+command set of its own, shorter than `manage.sh`'s (section 5.17, with
+a table from each `manage.sh` command to its `pdv` one). The release
+builds (`build-*-bundle`, `build-*-docker-image`, `version`) stay in
+`manage.sh`, because CI calls them and they do not belong to the
+devenv.
+
+`ref/pdv` keeps its name and its command until its maintainer retires
+it. A machine that has both installs one under another name meanwhile.
+
+**Why.** From the meeting with Andrey Antukh on 2026-12-11. `manage.sh`
+carries a lot of legacy that no longer makes sense, and he would clean
+it rather than keep every flow. A command written once in Python can be
+tested, which the bash is not, and the plan's principle 8 already said
+not to build in bash what would be ported later. The name is the one
+the project already has (D2).
+
+**Left out.** A drop-in replacement that keeps every `manage.sh`
+command and flag: it carries the legacy into the new code. Porting
+`manage.sh` one command at a time, the earlier plan (section 5.2, item
+3.9): it keeps both until the end and decides late. The name
+`manage.py`: the work is already called pdv.
+
+## D20. pdv is written in Python, standard library only
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.2, 5.3 and 8
+(the language leaves the *Open* list), item 3.1, spike 0.11.
+
+Python 3.11 or newer, the standard library only, no package manager and
+no lockfile. The configuration file is TOML, read with `tomllib`.
+
+**Why.** Andrey preferred it firmly, and the reasons hold: Penpot
+already has many Python scripts with tests (`scripts/test_*.py`), it is
+the most common language among contributors outside the Clojure core,
+and its tests run anywhere. Python 3.11 is already needed on the host
+for agentic mode (problem 29).
+
+**Left out.** Babashka: the team's language, with nREPL support built
+in, but a binary that is not on most hosts and no TOML reader; the
+small bencode client Python needs for nREPL calls is cheaper than that.
+Python with `uv` and third-party packages: nothing needs a package
+since the MCP gateway became a separate proposal.
+
+## D21. The first release is pdv's
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 1 and 7 (phase 2);
+`new-devenv-release-1.md`.
+
+Phase 2 ships pdv with the commands that replace `manage.sh`'s devenv
+commands, and `--services` among them. The scripts inside the container
+(the branch's `start-workspace.sh`, the watch scripts, `_env`) stay in
+bash and are the same whatever starts them.
+
+**Why.** The selection was to be built in bash in `manage.sh` and then
+ported, which is the work twice that principle 8 rules out. With the
+language decided (D20), nothing waits for phase 3.
+
+**Left out.** `--services` in `manage.sh` first, as the release plan
+had it: written once in bash, then again in Python.
+
+## D22. `manage.sh` is frozen; its devenv commands go once pdv covers them
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.2, 5.16 and 7
+(phase 0, phase 1, item 3.9).
+
+`manage.sh` gets no new work. The phase 0 items that only touched it
+become behaviour of pdv's commands in phase 2: `exec` (1.11), the
+container recreated when its network is gone (1.16), the image notice
+(1.20), `config.js` written on the host (1.21), `stop` of stopped
+containers (1.28) and infra never recreated while running (1.29).
+Changes to shared files (the image, the compose files, the branch's
+scripts) still land in Penpot, and must not break `manage.sh
+run-devenv` while it exists: the parity harness checks both commands
+against the same recording. Once pdv covers every devenv command, the
+`manage.sh` ones print where they went for one release, then are
+removed; the rest of `manage.sh` stays.
+
+**Why.** Fixing `manage.sh` while pdv replaces it is work done twice.
+Its users lose nothing: what they have keeps working until pdv is there.
+
+**Left out.** Fixing `manage.sh`'s bugs for its current users while pdv
+grows: the fixes are in pdv from its first release, and the window is
+short.
+
+## D23. pdv runs from any directory, and carries workdir mode and the opencode configuration
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.2, 5.3, 5.11 and
+5.17.
+
+pdv finds the Penpot checkout as `ref/pdv` does: `--repo PATH`, then
+`PENPOT_REPO`, then the Penpot checkout of the current directory, then
+the `repo` key of the developer's file. The command on the `PATH` is a
+small launcher that runs the pdv code of the checkout it found. The
+developer's file moves out of the checkout, to
+`~/.config/pdv/config.toml`. Workdir mode and the opencode
+configuration directory become keys of that file (`[container]
+workdir`, `[container] opencode_config`) as well as flags, so they apply
+at every start without typing them.
+
+**Why.** Andrey works from a folder that holds Penpot, his fork and
+other projects, mounted as the workdir, with his opencode configuration
+mounted at every start; those two he cannot lose. `manage.sh` has to be
+run from the checkout's root. A file outside any checkout serves every
+checkout and every workspace.
+
+**Left out.** `devenv.local.toml` at the checkout's root: tied to one
+checkout, and missing in a workspace copied before it existed. A pdv
+installed on its own, outside Penpot: it would drift from the branch
+whose scripts it starts.
+
+## D24. Several checkouts share one container, with `pdv serve`
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.10, 5.11, 5.15, 6
+(journeys 6.13 and 6.14), 7 (item 3.10) and 8, spike 0.32.
+
+pdv adopts Penpot's `select-worktree` as `pdv serve NAME`: nginx serves
+the frontend of a built checkout under the workdir, and the backend
+stays the one running. Working on several checkouts in one container,
+the way Andrey does, becomes a supported journey next to workspaces.
+How each checkout's frontend gets built after a change, fast enough to
+work this way without a watcher per checkout, is open, and spike 0.32
+measures it.
+
+**Why.** Andrey runs one container, one backend and one opencode server
+for all his branches, and uses worktrees for each task. That works for
+backend work; for frontend work only one checkout can be served and
+watched at a time, and every extra watcher costs gigabytes. Serving
+built output from each checkout, built on change, would cost no
+memory between builds, if the builds are quick enough.
+
+**Left out.** A watcher per checkout: the memory the plan is trying to
+save. Several nginx instances in one container: a second port set per
+checkout; kept as an option if spike 0.32 shows two checkouts must be
+served at once.
+
+## D25. Agents test pull requests in the developer's own browser, with browse
+
+Date: 2026-12-11. Where: `new-devenv.md`, problem 23, sections 5.13, 6
+(journey 6.13) and 7 (phase 4E, first of phase 4), spike 0.33.
+
+[browse](https://github.com/anomalyco/browse) is the way an agent
+drives a real browser: an MCP server next to the agent, and an
+extension in the developer's browser that connects to it, also across
+machines. An agent in the container runs browse there, with its relay
+port published on loopback per workspace. The headless `browser`
+service stays for agents that run with nobody watching. Agent-driven
+user tests of a pull request become the first option of phase 4, and
+browse's part needs no `svc`, so it can ship right after phase 2.
+
+**Why.** Andrey's most valuable use of agents is a user-level test
+suite run on each pull request in a real browser: it finds bugs that
+review misses. browse uses the developer's own browser, with its logins
+and password manager, hands a tab back when a person must act, and
+works when the agent runs on another machine. That also answers problem
+23 (an agent in the container cannot reach the host's browser) without
+the MCP gateway.
+
+**Left out.** Playwright MCP against a browser in the container alone:
+no logins, nothing to watch, and a second browser per workspace.
+Reaching the host's browser through the gateway: a larger proposal for
+the same result.
+
+## D26. Profiles stay, and a shell with nothing started is one of them
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.3 and 6.
+
+Profiles stay as designed. A profile with no services gives a shell in
+the container and starts nothing, which is how Andrey works; a
+developer makes it their default in their own file.
+
+**Why.** Andrey doubted profiles were worth it: he starts what he needs
+by hand. pdv is for every kind of contributor, and the less technical
+ones are better served by a named set than by a service list. Agents
+also need one way to ask for a set of services, or they improvise.
+
+**Left out.** No profiles, only service lists: fine for those who know
+the services, hard for everyone else. A shell-only default for
+everyone: it breaks principle 1, and the profile gives it to whoever
+wants it.
+
+## D27. pdv's code lives in `devenv/` at Penpot's root
+
+Date: 2026-12-11. Where: `new-devenv.md`, sections 5.2, 6.1, 7 and 8;
+`new-devenv-release-1.md`.
+
+`pdv`'s package, its tests and the launcher's install script live in a
+top-level `devenv/` folder of the Penpot repository.
+
+**Why.** `pdv` is the devenv's entry point, not one more script, and a
+folder of its own at the root says so and is easy to find. Its name
+matches what it is.
+
+**Left out.** `scripts/pdv/`: `scripts/` holds standalone scripts and
+their tests, and `pdv` is a package with a launcher. `docker/devenv/`:
+it is the image's build context, and its files are copied into the
+image, while `pdv` runs on the host from the checkout.

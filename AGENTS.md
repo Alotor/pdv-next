@@ -1,19 +1,20 @@
 # pdv-next
 
-The working repository for the new Penpot devenv, called **pdv**. It holds
-the plans and the code while it is being written. It is temporary: the
-result goes into Penpot as pull requests, and this repository is left
-behind once they land.
+The working repository for the new Penpot devenv, a command called
+**pdv**, written in Python. It holds the plans and the code while it is
+being written. It is temporary: the result goes into Penpot as pull
+requests, and this repository is left behind once they land.
 
 The name tells it apart from the reference repository it builds on,
 [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper
-around `manage.sh`, which lives in `ref/pdv`.
+around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
+`ref/pdv`, and `pdv` is always the new command.
 
 ## Layout
 
 | Path | What it is | Rules |
 |---|---|---|
-| `ref/pdv/` | Submodule: the colleague's pdv | Reference only. Read it, do not edit or commit in it. |
+| `ref/pdv/` | Submodule: the colleague's tool, `ref/pdv` in the plans | Reference only. Read it, do not edit or commit in it. |
 | `ref/penpot/` | Submodule: Penpot, on `develop` | Reference for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). Do not edit it here. |
 | `plans/` | The research, design and execution plans | See below. |
 | top level, or a subfolder | The new code | Where the work happens until it moves into Penpot. |
@@ -31,7 +32,7 @@ section numbers.
 | File | What it holds |
 |---|---|
 | `new-devenv.md` | Measurements (3), problems (4), design (5), user journeys (6), roadmap of phases 0 to 4 (7), decisions and open questions (8), spikes (9) |
-| `new-devenv-release-1.md` | Execution plan for phase 2, the first release: selective startup with `--services` |
+| `new-devenv-release-1.md` | Execution plan for phase 2, the first release: pdv's commands, with selective startup through `--services` |
 | `new-devenv-gateway.md` | The MCP gateway, a separate proposal off the roadmap |
 | `new-devenv-later.md` | Designs kept for later: remote control, status widget, scratch checkouts, branch-change automation, extras, seed sets |
 | `decisions.md` | The decision log: each decision with its reasons and the options left out |
@@ -52,15 +53,22 @@ How the plans work:
   `new-devenv-release-1.md` is for phase 2. The roadmap (section 7) says
   what each phase contains; the execution plan says the tasks, files and
   commands.
-- **pdv's place in the design** is section 5.16: it is the starting point,
-  its workarounds go into Penpot one pull request each, and it must keep
-  working until each replacement ships.
+- **`ref/pdv`'s place in the design** is section 5.16: it is the
+  starting point, its workarounds go into Penpot or into pdv, and it
+  must keep working until each replacement ships.
+- **`manage.sh` is frozen** (D22). New work goes into pdv; a change to a
+  file both share must not break `./manage.sh run-devenv` while it
+  exists.
 
 Terms the plans use:
 
-- **`svc`**: the service command, started in phase 3 (`svc ensure`,
-  `svc stop`, `svc status`).
+- **pdv**: the new command, in Python (D19, D20). It replaces
+  `manage.sh`'s devenv commands; the release builds stay in `manage.sh`.
+- **`ref/pdv`**: the colleague's tool, read from `ref/pdv/`.
+- **`svc`**: pdv's service command, from phase 3 (`pdv svc ensure`,
+  `pdv svc stop`, `pdv svc status`).
 - **Workspace** (`ws0`, `ws1`, …): one devenv instance with its own
   checkout, container and ports.
-- **Parity harness**: the check that `./manage.sh run-devenv` with no
-  configuration behaves as before; every phase must pass it.
+- **Parity harness**: the check that `pdv run` and `./manage.sh
+  run-devenv`, with no configuration, both give the recorded workspace;
+  every phase must pass it.
