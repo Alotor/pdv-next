@@ -32,7 +32,7 @@ phases.
 |---|---|---|
 | Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes on `develop` offline and live, rootful and rootless |
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
-| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
+| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a), `pdv` on the container's `PATH` (item 1.36) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C), 0.11 (track P) | the values, the go/no-go, and Python on every setup the team uses | written answers in section 9 |
 | Spike 0.31 answered, and item 1.30 landed if it says yes: the backend on G1 | a backend heap limit makes heap pressure routine, and Shenandoah may lose keyword identity under it (problem 53) | `grep -c Shenandoah backend/scripts/_env` prints `0`, or the spike's written answer says it is not needed |
 | Python 3.11 or newer on the host of whoever runs pdv | pdv is Python, standard library only (D20) | `python3 -c 'import sys, tomllib; print(sys.version)'` prints 3.11 or newer |
@@ -52,7 +52,7 @@ today's behaviour.
 
 | Variable | Read by | Values | Unset means |
 |---|---|---|---|
-| `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena` | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
+| `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`; empty for no service at all | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
 | `PENPOT_DEVENV_BACKEND_HEAP` | `backend/scripts/_env` | a JVM size | the default from spike 0.2 |
 | `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size | the default from spike 0.2 |
 | `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size | the default from spike 0.2 |
@@ -195,6 +195,8 @@ Item 1.8, second half, and item 1.26b. Needs A1.
   - `--services frontend,backend` reaches the container as
     `PENPOT_DEVENV_SERVICES=frontend,backend`.
   - An unknown name exits non-zero, before any container exists.
+  - `--services ''` reaches the container as an empty
+    `PENPOT_DEVENV_SERVICES`, which is not the same as leaving it unset.
   - With an image older than the release (no label), `--services` exits
     non-zero with the `pdv image pull` message and no container is
     created; a plain `pdv run` on the same image works as today.
@@ -273,6 +275,8 @@ own legacy start otherwise.
   - With `PENPOT_DEVENV_SERVICES=frontend,backend`, the session has the
     windows `frontend watch` and `backend` only.
   - With `exporter` alone, the exporter window has its two panes.
+  - With the variable set and empty, the session has one shell window
+    and runs no setup and no service.
 - **Verify** (after P3 lands, through `pdv run`; before, by setting the
   variable in `docker exec -e`)
   ```bash
@@ -440,7 +444,9 @@ its own lines, which task 0 names. No stream edits `manage.sh`.
 The phase 2 table of `new-devenv.md`, section 7. In short: the harness
 passes with no `--services`, for `pdv run` and for `./manage.sh
 run-devenv`; `pdv run --services frontend,backend` opens the editor with
-no exporter process and no `:storybook` build; each devenv command of
+no exporter process and no `:storybook` build; `pdv` runs from any
+directory and from a workspace runs that workspace's code; Andrey's
+workdir setup works; each devenv command of
 `manage.sh` has its `pdv` command, with the behaviour of items 1.11,
 1.16, 1.20, 1.21, 1.28, 1.29 and 1.32's host side; a mixed image and
 branch is refused before launch; installs run once; rootless works on

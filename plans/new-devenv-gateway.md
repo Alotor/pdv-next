@@ -39,7 +39,7 @@ dependency-free.
     and target), removal when the agent that filed them is gone, and a
     notification path that does not assume waybar.
   - The host Playwright MCP process (section 2, "Where Playwright MCP
-    runs") needs a PID file, a stop on `stop-devenv` and `drop-devenv`,
+    runs") needs a PID file, a stop on `pdv stop` and `pdv drop`,
     and an authentication token: on the bridge address, every container
     on `penpot_shared` can drive the developer's browser.
   - Every existing `mcp__penpot__*` permission rule in the clients'

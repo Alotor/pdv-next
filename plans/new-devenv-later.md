@@ -408,8 +408,10 @@ with realistic data. It is one file in a fixture repository that lists:
   database that is seeded and usable;
 - `force_db_reset`: see below.
 
-`ref/pdv` writes the sets in YAML, which Babashka reads natively. The format
-here follows the language decision (`new-devenv.md`, section 5.2).
+`ref/pdv` writes the sets in YAML, which Babashka reads natively.
+`pdv` is Python with the standard library only (D20), which reads TOML
+and JSON but not YAML, so the sets here use one of those, and a set
+written for `ref/pdv` is converted once.
 
 **How it works**
 
