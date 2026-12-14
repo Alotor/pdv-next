@@ -5,6 +5,7 @@ workspace, without stray checkouts, sampled with `scripts/devenv-baseline`
 (item 1.1), and the time until the editor has a file open.
 
 The lean start, frontend and backend only, is in [`lean/`](lean/README.md).
+Spike 0.12, the same checks on a rootless daemon, is in [`rootless/`](rootless/README.md).
 
 ## Setup
 

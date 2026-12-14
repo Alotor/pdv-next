@@ -710,3 +710,26 @@ window plan, service selection, caches and heap, which pdv gains in
 phase 2, and they come back with those features. `ref/pdv`'s checks of its
 database naming, as section 5.16 says. The rootless run is spike 0.12's.
 
+
+## D36. Compose calls go to the daemon the caller chose
+
+Date: 2026-12-14. Where: `devenv/pdv/compose.py`; section 5.16
+("Rootless Docker"), spike 0.12.
+
+pdv's compose calls keep `manage.sh`'s exact environment (HOME, PATH,
+PWD and the per-call variables) and add the caller's `DOCKER_HOST`,
+`DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH` and
+`DOCKER_TLS_VERIFY` when they are set.
+
+**Why.** `manage.sh` runs compose under `env -i`, which drops
+`DOCKER_HOST`, while its plain `docker` calls keep it. With a rootless
+daemon chosen through `DOCKER_HOST`, the infra and the container come up
+on the default daemon and the rest of the start looks for them on the
+other one: spike 0.12 saw `ref/pdv` fail that way. A docker context
+works, because it lives under `$HOME`. These variables choose where the
+containers run, not what they are, so the recordings and the parity
+harness are unaffected.
+
+**Left out.** Passing the caller's whole environment: compose's variable
+substitution would pick up stray values, which `env -i` exists to stop.
+A fix in `manage.sh`, which is frozen (D22).

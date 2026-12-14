@@ -2690,6 +2690,9 @@ the database choice and the heap kept in the worktree's git directory.
      inside.
    - `[container] memory` depends on cgroup delegation, which rootless
      setups may lack. Warn, do not fail.
+   - The daemon is the one the caller chose. A rootless daemon is often
+     reached through `DOCKER_HOST`, which `manage.sh`'s `env -i` drops
+     from its compose calls; pdv's compose calls carry it (D36).
    - Test every phase on both rootful and rootless Docker.
 4. **A second measurement.** 15.6 GiB with every watcher on and 4.7 GiB
    without the frontend watchers, on their machine. In line with section
@@ -3999,6 +4002,36 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   The live run also left a `pdvwt_ws2` database in the shared Postgres,
   `ref/pdv`'s per-worktree database. Both findings go to `ref/pdv`'s
   maintainer; nothing is taken from it that depends on them.
+- **0.12: yes, the grant is all rootless Docker needs, replicated on the
+  reference machine.** A rootless daemon (Docker 29.10.1, rootlesskit
+  3.4.0, slirp4netns, overlayfs, cgroup v2 with cpu, memory and pids
+  delegated) ran beside the rootful one, with the rootful infra stopped,
+  since both publish the same ports. `ref/pdv` at `e58008e`, live with
+  `--fast`, agentic, 8 of 9 in each tree: a copied ws2 and a git worktree
+  of it in slot ws3. Container state, ports, mounts and windows match
+  `./manage.sh run-devenv`, and so do the recreate, the repairs, the heap
+  cap, the killed-instance status and the stop of a stopped container.
+  The one failure is 0.13's clean-stop status (137), the same as on
+  rootful. With the grant in place, `scripts/devenv-parity check` passes
+  for `--cmd manage` and `--cmd pdv`, plain and agentic. ws0 was not run,
+  to leave the main checkout's ACLs alone. Findings:
+  - Without the grant, the container's `penpot` (host uid 100999) cannot
+    write the tree, and `frontend watch` and `frontend storybook` fail
+    with `EACCES` within a minute: problem 32, seen on a pdv start of
+    ws1. The grant, `user:100999:rwx` with its default, fixes it; item
+    1.17 (task P4) moves it into pdv.
+  - `manage.sh` drops `DOCKER_HOST` from its compose calls (`env -i`).
+    With a rootless daemon chosen that way, `ref/pdv` brought the infra
+    up on the rootful daemon and failed with "No such container"; the
+    runs above reached the rootless daemon through a `docker` wrapper on
+    `PATH`. A docker context does not have the problem. pdv passes the
+    daemon's variables to compose (D36), and passes the check with
+    `DOCKER_HOST` alone.
+  - In the worktree, git inside the container fails: its `.git` names a
+    host path the container does not have. Not specific to rootless;
+    section 5.11 already leaves it as it is.
+  The colleague's own setup can still confirm it on another distribution
+  and Docker version.
 - **0.2, the thresholds: proposed, to be agreed.** Taken from the
   baseline of 0.1, whose spread is 5% in time and 1–2% in memory, so each
   threshold is outside the noise. Every number is the mean of three cold
