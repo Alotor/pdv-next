@@ -22,6 +22,8 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 | `pdv/infra.py` | The shared infra, and each workspace's test database on it. |
 | `pdv/tmux.py` | The session inside a container: waiting for it, attaching. |
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
+| `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
+| `pdv/config_js.py` | `config.js`, written from `PENPOT_FLAGS` when missing. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 
@@ -32,6 +34,7 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 | `pdv/commands/ws_start.py` | `pdv ws start`: image, network, infra, test database, container, tmux session, URLs |
 | `pdv/commands/ws_stop.py` | `pdv ws stop`, `pdv ws stop --all` |
 | `pdv/commands/ws_attach.py` | `pdv ws attach` |
+| `pdv/commands/image_pull.py` | `pdv image pull` |
 | `pdv/commands/debug_compose.py` | `pdv debug compose`, hidden: the checkout found and the compose calls pdv would make |
 
 How to use them is in the top-level `README.md`.

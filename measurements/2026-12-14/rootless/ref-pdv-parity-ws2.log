@@ -1,0 +1,39 @@
+ok   ws2: container state, published ports, mounts and window set match manage.sh run-devenv
+ok   ws2: --recreate rebuilt the container and kept every volume
+ok   ws2: tune restores a deleted config.js from the instance's snapshot
+ok   ws2: the container home turns clojure-lsp's unused-public-var off
+ok   ws2: .claude/skills resolves to a directory in the bound tree
+ok   ws2: a watcher JVM carries _JAVA_OPTIONS=-Xmx768m -Xms50m
+FAIL ws2: status did not report the cleanly stopped instance as expected (rc=1)
+     [pdv] instance ws2  (penpot-devenv-ws2-main)
+       state:   status=exited running=false exit=137 error=
+       ports:   
+       tree:    /home/alotor/.penpot/penpot_workspaces/ws2
+       branch:  develop
+       bundle:  a watcher's dev build, which shows a red 'Reconnecting...' overlay while no frontend watcher runs
+       seed:    none, db penpot
+     [pdv] main container is not running: status=exited running=false exit=137 error=
+     [pdv] last penpot-devenv-ws2-main logs:
+     usermod: no changes
+     {"level":"info","ts":1797270164.1217015,"msg":"maxprocs: Leaving GOMAXPROCS=12: CPU quota undefined"}
+     {"level":"info","ts":1797270164.1217117,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":30009157632,"previous":9223372036854775807}
+     {"level":"info","ts":1797270164.1217146,"msg":"using config from file","file":"/home/Caddyfile"}
+     {"level":"info","ts":1797270164.1217165,"msg":"adapted config to JSON","adapter":"caddyfile"}
+     {"level":"info","ts":1797270164.1220503,"logger":"admin","msg":"admin endpoint started","address":"localhost:2019","enforce_origin":false,"origins":["//localhost:2019","//[::1]:2019","//127.0.0.1:2019"]}
+     {"level":"info","ts":1797270164.1221547,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x2f9af8104380"}
+     {"level":"info","ts":1797270164.1224062,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+     {"level":"info","ts":1797270164.122412,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv1"}
+     {"level":"warn","ts":1797270164.1225605,"logger":"http","msg":"HTTP/2 skipped because it requires TLS","network":"tcp","addr":":3450"}
+     {"level":"warn","ts":1797270164.1225648,"logger":"http","msg":"HTTP/3 skipped because it requires TLS","network":"tcp","addr":":3450"}
+     {"level":"info","ts":1797270164.1225667,"logger":"http.log","msg":"server running","name":"srv1","protocols":["h1","h2","h3"]}
+     {"level":"info","ts":1797270164.122591,"logger":"http","msg":"enabling HTTP/3 listener","addr":":3449"}
+     {"level":"info","ts":1797270164.1226957,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1","h2","h3"]}
+     {"level":"info","ts":1797270164.1228492,"msg":"autosaved config (load with --resume flag)","file":"/root/.config/caddy/autosave.json"}
+     {"level":"info","ts":1797270164.1228533,"msg":"serving initial configuration"}
+     Successfully started Caddy (pid=57) - Caddy is running in the background
+     {"level":"info","ts":1797270164.1269374,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/root/.local/share/caddy"}
+     {"level":"info","ts":1797270164.128705,"logger":"tls","msg":"finished cleaning storage units"}
+ok   ws2: status reports a killed instance with its state and a logs tail
+ok   ws2: pdv stop removes a container that was already stopped
+
+8 passed, 1 failed, 0 skipped

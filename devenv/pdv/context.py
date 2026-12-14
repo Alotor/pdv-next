@@ -81,6 +81,7 @@ class Context:
             path=self.environ.get("PATH", os.defpath),
             uid=os.getuid(),
             devenv_tag=self.environ.get("DEVENV_TAG") or "latest",
+            daemon=tuple((k, self.environ[k]) for k in compose.DAEMON_VARS if self.environ.get(k)),
         )
 
     @cached_property

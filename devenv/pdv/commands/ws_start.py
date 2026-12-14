@@ -3,11 +3,9 @@
 import time
 from pathlib import Path
 
-from .. import agents, infra, tmux
+from .. import agents, config_js, image, infra, tmux
 from ..command import Command, PdvError, add_ws
-from ..docker import IMAGE
 
-CONFIG_JS = "frontend/resources/public/js/config.js"
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
 START_SCRIPT = "/home/start-tmux.sh"
 
@@ -28,6 +26,13 @@ def arguments(parser):
     parser.add_argument("--git-user-email", metavar="EMAIL", help="git author email inside the container")
     parser.add_argument("-e", dest="env", metavar="KEY=VAL", action="append", default=[],
                         help="environment variable for the session; repeatable")
+    parser.add_argument("--recreate", action="store_true",
+                        help="remove the container first, running or not; volumes are kept")
+    clean = parser.add_mutually_exclusive_group()
+    clean.add_argument("--clean", dest="clean", action="store_const", const="always",
+                       help="clear the frontend's caches and rebuild wasm at this start")
+    clean.add_argument("--no-clean", dest="clean", action="store_const", const="never",
+                       help="keep the frontend's caches at this start")
 
 
 def session_env(args, environ) -> list[tuple[str, str]]:
@@ -40,6 +45,8 @@ def session_env(args, environ) -> list[tuple[str, str]]:
             ("SERENA_CONTEXT", args.serena_context),
         ]
     env += [(k, v) for k, v in environ.items() if k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES]
+    if args.clean:
+        env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
     env += parse_env_args(args.env)
     return env
 
@@ -82,6 +89,29 @@ def print_info(inst) -> None:
     print(f"  {'Coding agent:':<21}pdv agent claude{flag}  (or: opencode, vscode, codex)")
 
 
+def recreate_reason(args, docker, container: str, state: str | None, network_before: str | None) -> str | None:
+    """Why the existing container must be replaced before the start, if it must."""
+    if state is None:
+        return None
+    if args.recreate:
+        return "--recreate"
+    attached = docker.container_network_id(container)
+    if network_before is None or (attached and attached != docker.network_id()):
+        return "the network it was attached to is gone"
+    return None
+
+
+def image_notices(ctx, inst, state: str | None) -> None:
+    """One line each when the container or the local image is behind; the start goes on."""
+    docker, tag = ctx.docker, ctx.host.devenv_tag
+    flag = "" if inst.n == 0 else f" --ws {inst.n}"
+    if state and image.container_behind(docker, inst.container, tag):
+        print(f"[{inst.name}] note: its container runs an older image than the local {image.name(tag)}; "
+              f"`pdv ws start{flag} --recreate` moves it to the new one.")
+    if image.behind_registry(docker, ctx.environ, tag):
+        print(f"note: the registry has a newer {image.name(tag)}; `pdv image pull` fetches it.")
+
+
 def run(ctx, args):
     n = ctx.ws(args.ws)
     inst = ctx.instance(n)
@@ -94,17 +124,16 @@ def run(ctx, args):
     if n > 0 and not inst.source_path.is_dir():
         raise PdvError(f"[{inst.name}] has no copy at {inst.source_path} yet. Creating one is not written "
                        f"in pdv yet; `./manage.sh run-devenv --ws {n}` creates it.")
-    if args.agentic and not (inst.source_path / CONFIG_JS).is_file():
-        raise PdvError(f"{CONFIG_JS} is missing in {inst.source_path}; agentic mode needs it to turn on MCP. "
-                       f"Minimal content: var penpotFlags = \"enable-mcp\";")
     opencode = None
     if args.opencode_config:
         opencode = Path(args.opencode_config).expanduser().resolve()
         if not opencode.is_dir():
             raise PdvError(f"--opencode-config {args.opencode_config} is not a directory", 2)
 
-    if docker.state(inst.container) == "running":
+    state = docker.state(inst.container)
+    if state == "running" and not args.recreate:
         print(f"[{inst.name}] already running.")
+        image_notices(ctx, inst, state)
         print_info(inst)
         return tmux.attach(docker, inst.container, parse_env_args(args.env)) if args.attach else 0
 
@@ -114,10 +143,20 @@ def run(ctx, args):
               "commits inside the devenv will fail until you pass --git-user-name and --git-user-email "
               "or set git config user.name and user.email on the host.")
 
-    image = f"{IMAGE}:{ctx.host.devenv_tag}"
-    if not docker.image_exists(image) and not docker.pull(image).ok:
-        raise PdvError(f"could not pull {image}")
+    image_name = image.name(ctx.host.devenv_tag)
+    if not docker.image_exists(image_name) and not docker.pull(image_name).ok:
+        raise PdvError(f"could not pull {image_name}")
+    network_before = docker.network_id()
     docker.ensure_network()
+    reason = recreate_reason(args, docker, inst.container, state, network_before)
+    if reason:
+        print(f"[{inst.name}] recreating its container ({reason}); its volumes are kept.")
+        docker.compose(ctx.compose_instance(n, "down", "-t", "2"))
+    else:
+        image_notices(ctx, inst, state)
+    written = config_js.ensure(inst.source_path, ctx.environ.get("PENPOT_FLAGS", ""), args.agentic)
+    if written:
+        print(f"[{inst.name}] wrote {config_js.PATH} from PENPOT_FLAGS.")
     infra.ensure_up(ctx, docker)
     if args.agentic:
         agents.write_mcp_configs(ctx, ctx.run, inst)

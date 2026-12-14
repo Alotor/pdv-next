@@ -681,3 +681,91 @@ reason): deferred; reopen only with a new decision. Waiting longer for
 a larger hub import before answering the spike: the spike's written
 methods already failed to show the loss.
 
+## D35. The parity harness is a Python script with recordings, live only for now
+
+Date: 2026-12-14. Where: `scripts/devenv-parity`,
+`scripts/devenv-parity.d/`; item 1.14, section 5.16.
+
+`scripts/devenv-parity` starts one workspace with `./manage.sh
+run-devenv` or `pdv ws start` (`--cmd`), captures the container (state,
+image, network, published ports, mounts, environment names, tmux
+windows) and compares it with a recording: `plain.txt`, and `agentic.txt`
+for `--agentic`. `record` writes a recording from `manage.sh`. The
+capture replaces the mounted checkout with `{workspace}`, the home
+directory with `{home}`, the workspace number with `{n}`, and subtracts
+the port offset, so one recording serves every machine and every slot.
+
+**Why.** Section 5.16 asks for a recording instead of the same
+checkout's `manage.sh`, since phase 2 changes `manage.sh`'s files. Written
+in Python like pdv and the baseline script; what it takes from
+`ref/pdv`'s `test/parity.sh` (at `e58008e`) is what it captures and how
+it waits for the windows. Environment names are added to `ref/pdv`'s
+capture: a variable added or lost shows, while values, which differ per
+slot and machine, are left out. A mismatched window count no longer waits
+for the timeout: once the count holds still for 30 seconds, the diff
+shows it.
+
+**Left out, for now.** The offline mode: its checks are of `ref/pdv`'s
+window plan, service selection, caches and heap, which pdv gains in
+phase 2, and they come back with those features. `ref/pdv`'s checks of its
+database naming, as section 5.16 says. The rootless run is spike 0.12's.
+
+
+## D36. Compose calls go to the daemon the caller chose
+
+Date: 2026-12-14. Where: `devenv/pdv/compose.py`; section 5.16
+("Rootless Docker"), spike 0.12.
+
+pdv's compose calls keep `manage.sh`'s exact environment (HOME, PATH,
+PWD and the per-call variables) and add the caller's `DOCKER_HOST`,
+`DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH` and
+`DOCKER_TLS_VERIFY` when they are set.
+
+**Why.** `manage.sh` runs compose under `env -i`, which drops
+`DOCKER_HOST`, while its plain `docker` calls keep it. With a rootless
+daemon chosen through `DOCKER_HOST`, the infra and the container come up
+on the default daemon and the rest of the start looks for them on the
+other one: spike 0.12 saw `ref/pdv` fail that way. A docker context
+works, because it lives under `$HOME`. These variables choose where the
+containers run, not what they are, so the recordings and the parity
+harness are unaffected.
+
+**Left out.** Passing the caller's whole environment: compose's variable
+substitution would pick up stray values, which `env -i` exists to stop.
+A fix in `manage.sh`, which is frozen (D22).
+
+## D37. The heap limits' acceptance thresholds
+
+Date: 2026-12-14. Where: section 5.9, spike 0.2 (section 9); phase 2's
+track B.
+
+A set of heap limits becomes the default only when, measured as the
+mean of three cold starts on the reference machine with
+`scripts/devenv-baseline`:
+
+- the editor has the file open at most 15% later than the baseline
+  (212 s against 184 s), and the backend's readiness and each frontend
+  build are at most 15% later (79 s; 191 s);
+- each limited JVM's RSS, at peak or at rest, is at least 0.5 GiB lower;
+  a limit that saves less is left out;
+- `jcmd <pid> VM.flags` shows the configured `MaxHeapSize`;
+- no log has an `OutOfMemoryError` or `GC overhead limit exceeded` over
+  the cold compile of all three builds, a real export, the frontend,
+  backend and common tests, and an import of a large file from the
+  Penpot hub.
+
+The shipped default is then at least 50% above the smallest limit that
+passed all of that work.
+
+**Why.** Each margin is outside the baseline's noise (5% in time, 1–2%
+in memory, spike 0.1). The choice leans towards a devenv that does not
+fail over a smaller one: a first start up to half a minute slower is
+accepted, since cold starts are few, and the generous headroom keeps
+codebase growth and unusual data from reaching the limit, at the cost
+of part of the saving.
+
+**Left out.** 10% slower (202 s), the first proposal: closer to the
+noise, so a good limit could fail by chance. 25% headroom: a larger
+saving, but less room before an out-of-memory error. A GC-time
+threshold: the memory errors and the start time already show a heap
+that is too small.

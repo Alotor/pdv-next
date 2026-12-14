@@ -24,9 +24,47 @@ class Docker:
     def pull(self, image: str) -> Result:
         return self.run(["docker", "pull", image])
 
-    def ensure_network(self) -> None:
-        if not self._capture("network", "inspect", NETWORK).ok:
+    def image_id(self, image: str) -> str | None:
+        r = self._capture("image", "inspect", "-f", "{{.Id}}", image)
+        return r.stdout.strip() if r.ok else None
+
+    def repo_digests(self, image: str) -> list[str]:
+        """The registry digests the local image was pulled as."""
+        r = self._capture("image", "inspect", "-f", "{{range .RepoDigests}}{{println .}}{{end}}", image)
+        return [line.split("@", 1)[1] for line in r.stdout.split() if "@" in line] if r.ok else []
+
+    def registry_digest(self, image: str) -> str | None:
+        """The digest the registry serves for `image`, or None when it cannot be asked."""
+        r = self.run(["timeout", "10", "docker", "buildx", "imagetools", "inspect", image,
+                      "--format", "{{.Manifest.Digest}}"], capture=True)
+        out = r.stdout.strip()
+        return out if r.ok and out.startswith("sha256:") else None
+
+    def network_id(self) -> str | None:
+        r = self._capture("network", "inspect", "-f", "{{.Id}}", NETWORK)
+        return r.stdout.strip() if r.ok else None
+
+    def ensure_network(self) -> str | None:
+        """Creates the shared network when missing; returns its id."""
+        if self.network_id() is None:
             self._capture("network", "create", NETWORK)
+        return self.network_id()
+
+    def container_image(self, container: str) -> str | None:
+        r = self._capture("inspect", "-f", "{{.Image}}", container)
+        return r.stdout.strip() if r.ok else None
+
+    def container_network_id(self, container: str) -> str:
+        """The id of the shared network the container was attached to; empty if it never ran."""
+        r = self._capture("inspect", "-f", f'{{{{with index .NetworkSettings.Networks "{NETWORK}"}}}}'
+                          "{{.NetworkID}}{{end}}", container)
+        return r.stdout.strip() if r.ok else ""
+
+    def bind_sources(self, container: str) -> list[str]:
+        """The host paths the container bind-mounts."""
+        r = self._capture("inspect", "-f", '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}',
+                          container)
+        return r.stdout.split() if r.ok else []
 
     def state(self, container: str) -> str | None:
         """The container's status (running, exited, created…), or None when it does not exist."""

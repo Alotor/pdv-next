@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""devenv-parity: does a workspace start give the recorded workspace?
+
+Brings one workspace up with `./manage.sh run-devenv` or with `pdv ws start`,
+captures what the container looks like (state, image, network, published
+ports, mounts, environment names, tmux windows) and compares it with a
+recording kept next to this script. Paths, port offsets and the workspace
+number are normalized, so one recording serves every machine and every slot.
+
+  devenv-parity check  --cmd manage|pdv --ws N [--agentic]   start, compare, remove
+  devenv-parity record --ws N [--agentic]                     start with manage.sh, write the recording
+  devenv-parity capture --ws N                                print a running workspace, normalized
+
+The live modes remove the workspace's container before and after, so they
+need a workspace nobody is using; a running one is refused without --replace.
+Exit status: 0 when it matches, 1 when it differs or the start failed, 2 on
+bad usage.
+"""
+
+import argparse
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RECORDINGS = HERE / "devenv-parity.d"
+PORT_STRIDE = 10000
+SOURCE_MOUNT = "/home/penpot/penpot"
+# Seconds a window count must hold still: when recording, and when it differs from the recording.
+STABLE_FOR = 10
+MISMATCH_HOLD = 30
+
+
+class Usage(Exception):
+    pass
+
+
+def docker(*args, check=False):
+    r = subprocess.run(["docker", *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"docker {' '.join(args)}: {r.stderr.strip()}")
+    return r
+
+
+def container(n):
+    return f"penpot-devenv-ws{n}-main"
+
+
+def find_repo(raw):
+    """The Penpot checkout: --repo, this script's own checkout, or the current directory's."""
+    candidates = [Path(raw)] if raw else [HERE.parent]
+    if not raw:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        if top.returncode == 0:
+            candidates.append(Path(top.stdout.strip()))
+    for c in candidates:
+        if (c / "manage.sh").is_file() and (c / "docker/devenv/docker-compose.main.yml").is_file():
+            return c.resolve()
+    raise Usage("no Penpot checkout found; pass --repo PATH")
+
+
+def workspaces_dir():
+    """manage.sh's PENPOT_WORKSPACES_DIR."""
+    if os.environ.get("PENPOT_WORKSPACES_DIR"):
+        return Path(os.environ["PENPOT_WORKSPACES_DIR"])
+    legacy = Path.home() / ".penpot" / "penpot_workspaces"
+    if legacy.is_dir():
+        return legacy
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return data / "penpot-devenv" / "workspaces"
+
+
+def expected_source(repo, n):
+    return repo if n == 0 else workspaces_dir() / f"ws{n}"
+
+
+# ---------------------------------------------------------------- capture
+
+def windows(n):
+    r = docker("exec", container(n), "sudo", "-EH", "-u", "penpot", "tmux", "list-windows", "-t", "penpot",
+               "-F", "#{window_index} #{window_name} #{window_panes}")
+    return r.stdout.splitlines() if r.returncode == 0 else []
+
+
+def normalize(text, n, workspace, home):
+    """Replaces what differs between machines and slots with placeholders."""
+    if workspace:
+        text = text.replace(str(workspace), "{workspace}")
+    text = text.replace(str(home), "{home}")
+    return re.sub(rf"ws{n}(?!\d)", "ws{n}", text)
+
+
+def capture(n):
+    """The workspace's container as lines of text, normalized."""
+    c = container(n)
+    r = docker("inspect", c)
+    if r.returncode != 0:
+        return None, None
+    info = json.loads(r.stdout)[0]
+    mounts = info.get("Mounts", [])
+    workspace = next((m["Source"] for m in mounts if m.get("Destination") == SOURCE_MOUNT), None)
+    offset = n * PORT_STRIDE
+
+    lines = [f"container {c}",
+             f"state {info['State']['Status']} privileged={info['HostConfig'].get('Privileged')} "
+             f"stop_signal={info['Config'].get('StopSignal')}",
+             f"image {info['Config']['Image']}",
+             "networks"]
+    lines += sorted(f"  {k}" for k in (info["NetworkSettings"].get("Networks") or {}))
+    lines.append("ports")
+    ports = []
+    for cport, binds in sorted((info["NetworkSettings"].get("Ports") or {}).items()):
+        for b in binds or []:
+            ports.append(f"  {cport} -> {b['HostIp']}:{int(b['HostPort']) - offset}")
+    lines += sorted(set(ports))
+    lines.append("mounts")
+    rows = []
+    for m in mounts:
+        where = m.get("Name") if m["Type"] == "volume" else m.get("Source")
+        rows.append(f"  {m['Type']} {where} -> {m['Destination']} rw={m.get('RW')}")
+    lines += sorted(rows)
+    lines.append("environment")
+    lines += sorted({f"  {e.split('=', 1)[0]}" for e in info["Config"].get("Env") or []})
+    lines.append("windows")
+    lines += [f"  {w}" for w in windows(n)]
+    text = normalize("\n".join(lines) + "\n", n, workspace, Path.home())
+    return text, workspace
+
+
+# ------------------------------------------------------------------ start
+
+def start(cmd, repo, n, agentic, pdv, log):
+    if cmd == "manage":
+        argv = ["./manage.sh", "run-devenv"] + (["--ws", str(n)] if n else []) + (["--agentic"] if agentic else [])
+    else:
+        argv = [pdv, "ws", "start", "--ws", str(n)] + (["--agentic"] if agentic else [])
+    print(f"$ (cd {repo} && {' '.join(argv)})  > {log}")
+    with open(log, "w") as out:
+        return subprocess.run(argv, cwd=repo, stdout=out, stderr=subprocess.STDOUT).returncode
+
+
+def wait_windows(n, want, timeout):
+    """Waits until the session has `want` windows, or a count that holds still, which the diff then shows."""
+    deadline = time.monotonic() + timeout
+    last, since = None, time.monotonic()
+    while time.monotonic() < deadline:
+        count = len(windows(n))
+        if count != last:
+            last, since = count, time.monotonic()
+        held = time.monotonic() - since
+        if count and held >= (4 if count == want else STABLE_FOR if want is None else MISMATCH_HOLD):
+            return count
+        time.sleep(2)
+    return None
+
+
+def teardown(n):
+    docker("rm", "-f", container(n))
+
+
+def refuse_running(n, replace):
+    r = docker("inspect", "-f", "{{.State.Status}}", container(n))
+    if r.returncode == 0 and r.stdout.strip() == "running" and not replace:
+        raise Usage(f"ws{n} is running; the harness removes its container. "
+                    f"Use a workspace nobody is using, or pass --replace")
+
+
+def recording_path(args):
+    if args.recording:
+        return Path(args.recording)
+    return RECORDINGS / ("agentic.txt" if args.agentic else "plain.txt")
+
+
+def window_count(recording_text):
+    lines = recording_text.splitlines()
+    return len(lines) - lines.index("windows") - 1
+
+
+def live(args, repo, cmd, want):
+    """Starts the workspace with `cmd` and returns its capture, or None after reporting why."""
+    n = args.ws
+    refuse_running(n, args.replace)
+    teardown(n)
+    log = Path(os.environ.get("TMPDIR", "/tmp")) / f"devenv-parity-ws{n}-{cmd}.log"
+    started = time.monotonic()
+    rc = start(cmd, repo, n, args.agentic, args.pdv, log)
+    if rc != 0:
+        print(f"FAIL {cmd}: the start exited {rc}; the end of {log}:")
+        print("".join(f"     {l}" for l in log.read_text().splitlines(True)[-20:]))
+        return None
+    count = wait_windows(n, want, args.timeout)
+    if count is None:
+        print(f"FAIL {cmd}: ws{n} did not reach {want or 'a steady number of'} windows in {args.timeout} s")
+        text, _ = capture(n)
+        print(text or "     (no container)")
+        return None
+    text, workspace = capture(n)
+    print(f"     ws{n} up with {count} windows in {time.monotonic() - started:.0f} s")
+    if workspace != str(expected_source(repo, n)):
+        print(f"FAIL {cmd}: {SOURCE_MOUNT} mounts {workspace}, expected {expected_source(repo, n)}")
+        return None
+    return text
+
+
+# --------------------------------------------------------------- commands
+
+def cmd_check(args):
+    repo = find_repo(args.repo)
+    path = recording_path(args)
+    if not path.is_file():
+        raise Usage(f"no recording at {path}; make one with `devenv-parity record`")
+    want = path.read_text()
+    try:
+        got = live(args, repo, args.cmd, window_count(want))
+    finally:
+        if not args.keep:
+            teardown(args.ws)
+    if got is None:
+        return 1
+    mode = "agentic" if args.agentic else "plain"
+    if got == want:
+        print(f"ok   {args.cmd} ws{args.ws} ({mode}): state, image, network, ports, mounts, environment "
+              f"and windows match {path.name}")
+        return 0
+    print(f"FAIL {args.cmd} ws{args.ws} ({mode}) differs from {path.name}:")
+    for line in difflib.unified_diff(want.splitlines(), got.splitlines(), str(path.name), "this start", lineterm=""):
+        print(f"     {line}")
+    return 1
+
+
+def cmd_record(args):
+    repo = find_repo(args.repo)
+    path = recording_path(args)
+    try:
+        got = live(args, repo, args.cmd, None)
+    finally:
+        if not args.keep:
+            teardown(args.ws)
+    if got is None:
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(got)
+    tmp.replace(path)
+    print(f"ok   recorded {args.cmd} ws{args.ws} into {path}")
+    return 0
+
+
+def cmd_capture(args):
+    text, _ = capture(args.ws)
+    if text is None:
+        print(f"ws{args.ws} has no container", file=sys.stderr)
+        return 1
+    sys.stdout.write(text)
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="devenv-parity", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def common(sp, live_mode=True):
+        sp.add_argument("--ws", type=int, required=True, help="the workspace to use")
+        if live_mode:
+            sp.add_argument("--agentic", action="store_true", help="the agentic start and recording")
+            sp.add_argument("--repo", help="the Penpot checkout (default: this script's, or the current one)")
+            sp.add_argument("--recording", help="the recording file (default: devenv-parity.d/plain.txt or agentic.txt)")
+            sp.add_argument("--pdv", default="pdv", help="the pdv to run with --cmd pdv (default: pdv on the PATH)")
+            sp.add_argument("--timeout", type=int, default=600, help="seconds to wait for the windows (default 600)")
+            sp.add_argument("--replace", action="store_true", help="also when the workspace is running")
+            sp.add_argument("--keep", action="store_true", help="leave the workspace running afterwards")
+
+    c = sub.add_parser("check", help="start a workspace and compare it with the recording")
+    c.add_argument("--cmd", choices=["manage", "pdv"], required=True, help="the command that starts it")
+    common(c)
+    c.set_defaults(run=cmd_check)
+    r = sub.add_parser("record", help="start a workspace and write the recording")
+    r.add_argument("--cmd", choices=["manage", "pdv"], default="manage", help="the command that starts it (default manage)")
+    common(r)
+    r.set_defaults(run=cmd_record)
+    k = sub.add_parser("capture", help="print a running workspace, normalized")
+    common(k, live_mode=False)
+    k.set_defaults(run=cmd_capture)
+
+    args = p.parse_args(argv)
+    try:
+        return args.run(args)
+    except Usage as e:
+        print(f"devenv-parity: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

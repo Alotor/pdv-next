@@ -20,7 +20,7 @@ around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
 | top level, or a subfolder | The new code | Where the work happens until it moves into Penpot. |
 | `devenv/` | pdv's code, tests and launcher; becomes `devenv/` at Penpot's root | See `devenv/README.md`. `python3 -m unittest discover -s devenv` passes before each commit. |
 | `pdv` | Runs `devenv/`'s code without installing, against the checkout it finds (`./pdv --repo PATH …`) | Stays here; in Penpot, `./pdv` is a link to `devenv/launcher` (D31). |
-| `scripts/` | Scripts for Penpot's `scripts/`, such as `devenv-baseline` (item 1.1) | |
+| `scripts/` | Scripts for Penpot's `scripts/`: `devenv-baseline` (item 1.1) and `devenv-parity` with its recordings in `devenv-parity.d/` (item 1.14) | `scripts/devenv-parity check --cmd pdv --ws N` passes before a change to `ws start` is committed. |
 | `measurements/` | Baseline runs, one folder per date, each with a README | Raw data stays; the plans quote it. |
 
 To read a different version of a submodule, update it on purpose and record

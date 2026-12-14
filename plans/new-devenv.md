@@ -1688,7 +1688,7 @@ memory a limit must save to be worth that. The trial measures peak
 memory, time until the editor opens a file, and a real export: the
 baseline in section 3.1 had no export running, so the exporter's
 Chromium pool is not in it. A limit becomes a default only if it meets
-the agreed numbers.
+the agreed numbers, which are in section 9 with spike 0.2 (D37).
 
 `ref/pdv`'s cap is `-Xmx768m`, in daily use by its author and far below the
 sizes proposed here. Whether a cold compile of all three builds passes
@@ -1717,6 +1717,15 @@ The backend keeps Shenandoah. Spike 0.31 did not reproduce the keyword
 identity loss `ref/pdv`'s author reported under heap pressure (problem
 53), so item 1.30 is dropped and the heap limit does not wait on a
 collector change (D34). `ref/pdv` may keep its G1 override.
+
+The lean baseline (`measurements/2026-12-14/lean/`) ran the backend on
+G1, through `ref/pdv`'s override, and shows what G1 does with no limit:
+over three runs the backend kept 1.6, 3.0 and 4.1 GiB of heap committed
+for 0.7, 0.4 and 1.2 GiB used, and sat at 2.2, 3.7 and 3.1 GiB against
+2.3 GiB on Shenandoah. The
+devenv's backend stays on Shenandoah (D34), so this concerns `ref/pdv`'s
+override: G1 there needs the backend's limit, or
+`-XX:G1PeriodicGCInterval`, to give the heap back.
 
 **shadow-cljs JVMs** (frontend and exporter). 6.3 GiB between them at
 rest, with about half of each heap unused.
@@ -2680,6 +2689,9 @@ the database choice and the heap kept in the worktree's git directory.
      inside.
    - `[container] memory` depends on cgroup delegation, which rootless
      setups may lack. Warn, do not fail.
+   - The daemon is the one the caller chose. A rootless daemon is often
+     reached through `DOCKER_HOST`, which `manage.sh`'s `env -i` drops
+     from its compose calls; pdv's compose calls carry it (D36).
    - Test every phase on both rootful and rootless Docker.
 4. **A second measurement.** 15.6 GiB with every watcher on and 4.7 GiB
    without the frontend watchers, on their machine. In line with section
@@ -3793,7 +3805,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless. Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
-| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds are agreed before the trial. |
+| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
@@ -3961,6 +3973,82 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   the failure `ref/pdv`'s author saw, or that a rarer workload is still
   needed; neither justifies changing every developer's collector without
   a repro. `ref/pdv` may keep its G1 override.
+
+- **The lean start** (`measurements/2026-12-14/lean/`, three runs):
+  frontend and backend through `ref/pdv`, uncapped, with the full wasm
+  rebuild. The editor has the file open at 135 s (134–136 s; 184 s for
+  the full start). Peak memory is 8.8 GiB (8.1–9.5 GiB; 18.2 GiB), at
+  rest 8.3 GiB (7.7–9.1 GiB; 13.8 GiB), and the container uses 4.8 cores
+  over the first 180 s (8.9). The spread in memory is the backend's heap
+  on G1, from `ref/pdv`'s override (section 5.9).
+- **0.13: yes, `ref/pdv` gives the same workspace on rootful Docker.**
+  `ref/pdv` at `e58008e`, ws2 on `develop` at `2b9ec9ec35`, on the
+  reference machine. Offline, `test/parity.sh` passes 46 of 46 checks.
+  Live with `--fast`, agentic, 8 of 9: container state, ports, mounts and
+  windows match `./manage.sh run-devenv`, and so do the recreate, the
+  repairs, the heap cap, the killed-instance status and the stop of a
+  stopped container. Two findings, both in the harness, not in what it
+  tests:
+  - It finds the checkout from `--repo` but does not pass it on to its own
+    `pdv` calls; run outside a Penpot checkout, 16 offline checks fail
+    with "no Penpot checkout found". Setting `PENPOT_REPO` as well is the
+    workaround.
+  - The status check of a cleanly stopped instance expects `docker stop`
+    to end the container with 143. Here the container does not exit on
+    its stop signal (SIGINT) within `docker stop`'s 10 seconds and is
+    killed (137), also right after a plain `./manage.sh run-devenv`, so
+    the check fails on this machine whatever `ref/pdv` does.
+  The live run also left a `pdvwt_ws2` database in the shared Postgres,
+  `ref/pdv`'s per-worktree database. Both findings go to `ref/pdv`'s
+  maintainer; nothing is taken from it that depends on them.
+- **0.12: yes, the grant is all rootless Docker needs, replicated on the
+  reference machine.** A rootless daemon (Docker 29.10.1, rootlesskit
+  3.4.0, slirp4netns, overlayfs, cgroup v2 with cpu, memory and pids
+  delegated) ran beside the rootful one, with the rootful infra stopped,
+  since both publish the same ports. `ref/pdv` at `e58008e`, live with
+  `--fast`, agentic, 8 of 9 in each tree: a copied ws2 and a git worktree
+  of it in slot ws3. Container state, ports, mounts and windows match
+  `./manage.sh run-devenv`, and so do the recreate, the repairs, the heap
+  cap, the killed-instance status and the stop of a stopped container.
+  The one failure is 0.13's clean-stop status (137), the same as on
+  rootful. With the grant in place, `scripts/devenv-parity check` passes
+  for `--cmd manage` and `--cmd pdv`, plain and agentic. ws0 was not run,
+  to leave the main checkout's ACLs alone. Findings:
+  - Without the grant, the container's `penpot` (host uid 100999) cannot
+    write the tree, and `frontend watch` and `frontend storybook` fail
+    with `EACCES` within a minute: problem 32, seen on a pdv start of
+    ws1. The grant, `user:100999:rwx` with its default, fixes it; item
+    1.17 (task P4) moves it into pdv.
+  - `manage.sh` drops `DOCKER_HOST` from its compose calls (`env -i`).
+    With a rootless daemon chosen that way, `ref/pdv` brought the infra
+    up on the rootful daemon and failed with "No such container"; the
+    runs above reached the rootless daemon through a `docker` wrapper on
+    `PATH`. A docker context does not have the problem. pdv passes the
+    daemon's variables to compose (D36), and passes the check with
+    `DOCKER_HOST` alone.
+  - In the worktree, git inside the container fails: its `.git` names a
+    host path the container does not have. Not specific to rootless;
+    section 5.11 already leaves it as it is.
+  The colleague's own setup can still confirm it on another distribution
+  and Docker version.
+- **0.2, the thresholds: agreed** (2026-12-14, D37). Taken from the
+  baseline of 0.1, whose spread is 5% in time and 1–2% in memory, so each
+  threshold is outside the noise. Every number is the mean of three cold
+  starts on the reference machine, with the measurements of
+  `scripts/devenv-baseline`.
+
+  | Measure | Baseline | A set of limits passes when |
+  |---|---|---|
+  | Editor has the file open, cold start | 184 s | at most 15% slower: 212 s |
+  | Backend answers RPC; `:main`, `:worker` and `:storybook` built | 69 s; 166 s | each at most 15% slower: 79 s; 191 s |
+  | RSS of the limited JVM, peak or at rest (600–900 s) | frontend 3.3 GiB, exporter 2.3 GiB, backend 2.3 GiB steady and 3.1 GiB peak | at least 0.5 GiB lower; a limit that saves less is left out |
+  | The limit applies | 7.76 GiB, a quarter of the host | `jcmd <pid> VM.flags` shows the configured `MaxHeapSize` |
+  | Failures | none | no `OutOfMemoryError` and no `GC overhead limit exceeded` in any log, over the cold compile of all three builds, a real export, the frontend, backend and common tests, and an import of a large file from the Penpot hub |
+
+  The default is then at least 50% above the smallest limit that passed
+  all of that work, which is the headroom section 5.9 asks for: a
+  backend that passes at 800m ships with 1.2g. The trial itself, the
+  limits it tries and the numbers they give, is phase 2's track B.
 
 **Before phase 3**
 

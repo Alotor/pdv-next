@@ -1,0 +1,48 @@
+[pdv] workspace ws2: /home/alotor/.penpot/penpot_workspaces/ws2
+  ∵ a real directory, so it is an rsync clone on branch ws2/<branch>, not your worktree
+  ⇒ to bind a worktree instead: pdv stop --ws 2; rm -rf '/home/alotor/.penpot/penpot_workspaces/ws2'; ln -s <worktree> '/home/alotor/.penpot/penpot_workspaces/ws2'; then run again
+[pdv] agent MCP for ws2: PENPOT_MCP_PORT=24401 SERENA_MCP_PORT=34181
+  ∵ a coding agent reaches this instance's MCP servers when started with './manage.sh start-coding-agent <client> --ws 2', which wires those ports
+[pdv] pull: devenv image
+[pdv] pre-start: acl
+  ∵ rootless Docker: the container user cannot write a tree the host user owns until it is granted an ACL
+[pdv] acl: nothing to grant, the container user penpot is host uid 1000, the owner of /home/alotor/.penpot/penpot_workspaces/ws2
+  ∵ Docker maps uids one to one here (rootful, no user-namespace remap), so ownership already gives write access
+[pdv] network + shared infra
+ Container penpotdev-infra-postgres-1 Running 
+ Container penpotdev-infra-valkey-1 Running 
+ Container penpotdev-infra-mailer-1 Running 
+ Container penpotdev-infra-ldap-1 Running 
+ Container penpotdev-infra-rustfs-1 Running 
+ Container penpotdev-infra-mailer-1 Waiting 
+ Container penpotdev-infra-ldap-1 Waiting 
+ Container penpotdev-infra-rustfs-1 Waiting 
+ Container penpotdev-infra-postgres-1 Waiting 
+ Container penpotdev-infra-valkey-1 Waiting 
+ Container penpotdev-infra-valkey-1 Healthy 
+ Container penpotdev-infra-mailer-1 Healthy 
+ Container penpotdev-infra-postgres-1 Healthy 
+ Container penpotdev-infra-ldap-1 Healthy 
+ Container penpotdev-infra-rustfs-1 Healthy 
+[ws2] test database penpot_test_ws2 already exists.
+[pdv] up: penpot-devenv-ws2-main
+ Container penpot-devenv-ws2-main Creating 
+ Container penpot-devenv-ws2-main Created 
+ Container penpot-devenv-ws2-main Starting 
+ Container penpot-devenv-ws2-main Started 
+[pdv] waiting for penpot-devenv-ws2-main to report running
+[pdv] waiting for the container's health endpoint
+[pdv] seed: penpot is the shared database (bucket penpot); pdv seeds nothing
+[pdv] windows: frontend watch,backend
+[pdv] waiting for tmux session 'penpot' in penpot-devenv-ws2-main (≤120 s)
+[pdv] tune: config.js present, snapshot kept in the instance home
+[pdv] tune: /home/penpot/.config/clojure-lsp/config.edn already turns unused-public-var off
+[pdv] tune: /home/alotor/.penpot/penpot_workspaces/ws2/.claude/skills exists, nothing to do
+[pdv] tune: chown -R penpot:users /opt/cargo (in the container)
+  ∵ the image's CARGO_HOME is root-owned, so render-wasm builds fail when they must fetch a crate the vendored set lacks
+[pdv] tune: penpotapp/devenv:latest is current (sha256:ec25527d8873)
+[pdv] instance ws2 ready
+  UI:      https://localhost:23449  (http://localhost:23450)
+  attach:  pdv attach --ws 2
+  status:  pdv status --ws 2
+  watchers off/on: pdv stop --watchers --ws 2 | pdv start --watchers --ws 2
