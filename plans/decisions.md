@@ -252,6 +252,7 @@ specific to pdv, and every contributor reports devenv bugs.
 
 Date: 2026-12-10. Where: `new-devenv.md`, problem 53, sections 5.9 and
 8, item 1.30, spike 0.31; `new-devenv-release-1.md`, prerequisites.
+Superseded by D34.
 
 `_env` drops Shenandoah, so the devenv backend runs G1, as the release
 image does, once spike 0.31 reproduces the keyword loss. The backend's
@@ -650,4 +651,33 @@ narrower `.gitignore` (the phase 0 proposal). Seeding the link from
 `pdv` the way `manage.sh` does for copied workspaces: out of scope once
 the shared link is rejected; `manage.sh`'s existing seed for wsN copies
 stays as it is until item 3.9.
+
+## D34. The devenv backend keeps Shenandoah; item 1.30 is dropped
+
+Date: 2026-12-14. Where: `new-devenv.md`, problem 53, sections 5.9 and
+8, item 1.30, spike 0.31; `new-devenv-release-1.md`, prerequisites;
+`plan-vs-pdv.md`. Supersedes D17.
+
+Spike 0.31 did not reproduce the Shenandoah keyword-identity loss on
+the current devenv JDK (Zulu 27.28, OpenJDK 27+35). `_env` keeps
+Shenandoah in its generational mode with Compact Object Headers. Item
+1.30 is dropped. The backend's heap limit (item 1.2) no longer waits
+on a collector change. `ref/pdv` may keep its G1 override.
+
+**Why.** D17 required a successful reproduction before changing every
+developer's backend collector. Synthetic stresses, concurrent keyword
+churn, near-OOM cycles on the live backend at `-Xmx768m`, and
+ArrayMap lookups all kept `(identical? :family-id (keyword "family-id"))`
+and `(:family-id row)` working. OpenJDK fixed several
+Shenandoah + Compact Object Headers issues through 2025–2026; the
+report may have been a JVM bug that no longer shows on this line, or a
+workload we did not hit. Without a repro, the cost of moving everyone
+to G1 is not justified by problem 53 alone. Aligning with release
+remains optional later if someone wants it for parity, not as a
+keyword fix.
+
+**Left out.** Moving to G1 anyway for release parity (D17's secondary
+reason): deferred; reopen only with a new decision. Waiting longer for
+a larger hub import before answering the spike: the spike's written
+methods already failed to show the loss.
 

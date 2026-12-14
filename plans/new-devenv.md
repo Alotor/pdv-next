@@ -624,9 +624,9 @@ around six more; Penpot's own test notes, up to `9333065`
     being the interned instance, so lookups such as `(:family-id row)`
     read nil until the JVM restarts. The errors look like data errors
     ("uuid or number allowed", a `NullPointerException`). G1, which the
-    release image runs, does not show it. A heap limit on the backend
-    (item 1.2) makes that pressure routine. (Not reproduced here;
-    spike 0.31.)
+    release image runs, does not show it. Spike 0.31 did not reproduce
+    it on Zulu 27.28; `_env` keeps Shenandoah and item 1.30 is dropped
+    (D34).
 54. **An editor on the host cannot reach the backend's nREPL.** The
     compose file publishes no nREPL port, and the server on 6064 has
     the default handler only, so CIDER cannot find definitions, show
@@ -1715,11 +1715,10 @@ check that the start does not get slower. The thread and pool settings
 may trim the non-heap half. Backend workers are not a memory lever
 (appendix A).
 
-The backend's collector changes first. `_env` selects Shenandoah, and
-`ref/pdv`'s author reports that it breaks keyword identity under heap
-pressure (problem 53), which a limit makes routine. Item 1.30 moves the
-backend to G1, as the release image runs, once spike 0.31 has
-reproduced the loss; the backend's limit ships after it.
+The backend keeps Shenandoah. Spike 0.31 did not reproduce the keyword
+identity loss `ref/pdv`'s author reported under heap pressure (problem
+53), so item 1.30 is dropped and the heap limit does not wait on a
+collector change (D34). `ref/pdv` may keep its G1 override.
 
 **shadow-cljs JVMs** (frontend and exporter). 6.3 GiB between them at
 rest, with about half of each heap unused.
@@ -2532,7 +2531,7 @@ scripts. Mapping:
 | the admin console off in the backend, `stop` of stopped containers, the shared Postgres left alone, exit 0 and 143 as stopped | — | New to this plan: problems 50 to 52, items 1.27 to 1.29, and section 5.5. Item 1.27 has since landed in Penpot. |
 | `testjvm` | the `testjvm` service and `test backend` (items 4A.1, 4A.2) | Built on Penpot's `test-repl`, which has shipped; `ref/pdv`'s reload, exit statuses, restart detection and idle exit are taken into it. `ref/pdv`'s `cold` under `run-isolated` is the plan's full-suite run (section 5.7). |
 | `eval` | `test-repl eval` and the `clj_eval` tool, both in Penpot | Already there; `--target backend` is a call to the backend's nREPL, which item 1.32 publishes. |
-| G1 in place of Shenandoah for the backend | item 1.30, spike 0.31 | New to this plan: problem 53. Gates the backend's heap limit. |
+| G1 in place of Shenandoah for the backend | item 1.30, spike 0.31 | Dropped (D34): spike 0.31 did not reproduce problem 53; `_env` keeps Shenandoah. `ref/pdv` may keep its override. |
 | `repl`: cider-nrepl and a bridge to a host port | item 1.32 | New to this plan: problem 54. The port is published on loopback and cider-nrepl goes into the `:dev` alias, so no bridge is needed. |
 | `lsp`: clojure-lsp run in the container | item 1.33, in the image release | New to this plan: problem 55. With clojure-lsp in the image, `ref/pdv`'s path translator stays `ref/pdv`'s. |
 | `build-frontend` repairing `config.js` and write access | item 1.31 | New to this plan: problem 56. |
@@ -3352,11 +3351,10 @@ also passes the harness once phase 1 has landed it. None touches
 | 1.13 | Agentic mode on Pythons older than 3.11: lazy `tomllib` import in the MCP config script | `.devenv/scripts/merge-mcp-config.py` | — |
 | 1.22 | RPC handlers no longer reported as unused. First read what the hook `hooks.export/service-defmethod` (`.clj-kondo/hooks/export.clj`, registered for `app.util.services/defmethod`) expands to: an exclude can only match what it produces. Then an exclude in `.clj-kondo/config.edn`, or failing that the linter off in a committed `.lsp/config.edn`; the ignore rule then becomes `.lsp/*` plus `!.lsp/config.edn` | `.clj-kondo/config.edn` or `.lsp/config.edn`, `.gitignore` | 0.27 |
 | 1.11 | The cache clear fails loudly on a file it cannot delete, and names it. The rest of the item, `pdv ws exec` and the agent rule, moved to phase 2 | `frontend/package.json` | — |
-| 1.30 | The backend on G1: `_env` drops `-XX:+UseShenandoahGC` and `-XX:ShenandoahGCMode=generational` (problem 53). Before the backend's heap limit (item 1.2) | `backend/scripts/_env` | 0.31 |
 | 1.31 | A frontend release build removes only the files it generates under `resources/public`, and leaves the directories and `config.js` in place, so they keep their owner, mode and ACL (problem 56) | `frontend/scripts/build` | — |
 | 1.32 | The backend's nREPL for host editors: started with `cider-nrepl-handler` from the backend's `:dev` alias, and published on `127.0.0.1`, offset per workspace, by a compose override file that only `pdv` adds from phase 2, so `manage.sh`'s compose call is unchanged (problem 54) | `backend/deps.edn`, `docker/devenv/docker-compose.nrepl.yml` | — |
 
-1.30 to 1.32, and 1.33 of the image release, come from `ref/pdv`
+1.31, 1.32, and 1.33 of the image release, come from `ref/pdv`
 (section 5.16); each leaves `ref/pdv` as the last rule above says.
 
 **Moved to phase 2.** Six items of this phase only changed
@@ -3373,6 +3371,7 @@ from `PENPOT_FLAGS` on the host (1.21), `pdv ws stop` of stopped containers
 | # | Change | Why |
 |---|---|---|
 | 1.23 | Commit `.claude/skills` as a link to `.agents/skills` | Each developer keeps their own Claude layout (D33). Pull request #13766 closed without merging. |
+| 1.30 | The backend on G1: `_env` drops Shenandoah (problem 53) | Spike 0.31 did not reproduce the keyword loss on Zulu 27.28; `_env` keeps Shenandoah (D34). |
 
 **Landed in Penpot.** Three items of this phase shipped without this
 plan, and are kept here by number only:
@@ -3821,7 +3820,7 @@ devenv image, and stays on the reference and rootless machines.
 | Warm test JVM | Penpot's `backend/scripts/test-repl` (pull request #12808) is the base of the `testjvm` service. `ref/pdv`'s kaocha selection, exit statuses, restart check and idle exit go into it (item 4A.2, D14). |
 | Backend test isolation | Full-suite and cold backend runs go through Penpot's `scripts/run-isolated`, with a private PostgreSQL and Valkey; focused runs share the workspace's test database in `testjvm`, under its lock (section 5.7, D15). |
 | `jobs` and `report` | Commands of phase 4A, from `ref/pdv`'s `jobs` and `bug-report` (items 4A.5 and 4A.6, D16). |
-| Backend collector | G1, as in the release image, once spike 0.31 reproduces the Shenandoah keyword loss; before the backend's heap limit (item 1.30, D17). |
+| Backend collector | Shenandoah as `_env` selects today. Spike 0.31 did not reproduce the keyword loss; item 1.30 dropped (D34). `ref/pdv` may keep its G1 override. |
 | Editor access | The backend's nREPL published on loopback with cider-nrepl, and clojure-lsp in the image; `ref/pdv`'s clojure-lsp path translator stays `ref/pdv`'s (items 1.32 and 1.33, D18). |
 | Agent profile | Agents mostly edit code, so `agent` has a live frontend. A static frontend is one flag away for tasks that do not touch it. |
 | Optional services | The plugins runtime, the renderer and the media processor get their own services, off by default. |
@@ -3928,6 +3927,39 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   4.4 GiB** (3.9–4.7 GiB) for every language server together, in a workspace
   with no stray checkouts. The first question, Serena in ws1 with its three
   checkouts, is still open.
+<<<<<<< Updated upstream
+=======
+- **0.27: `:exclude-when-defined-by` for the macro does not work; fix
+  the hook and exclude `sm$`.** In the devenv image (`clj-kondo
+  v2026.10.20`), analysis of
+  `backend/src/app/rpc/management/nitrate.clj` showed the old
+  `hooks.export/service-defmethod` rewrite as `(declare <gensym>)` plus
+  a fake `defmethod`, so `:defined-by` was `clojure.core/declare` (42
+  public vars such as `authenticate343`), not
+  `app.util.services/defmethod`. After rewriting the hook to match the
+  real macro (`def sm$name …`), analysis reports `sm$authenticate` etc.
+  with `:defined-by clojure.core/def`. Item 1.22 therefore keeps the
+  hook aligned with the macro and adds
+  `:clojure-lsp/unused-public-var {:exclude-regex ["sm\\$.*"]}` in
+  `.clj-kondo/config.edn`; no `.lsp/config.edn` and no turning the
+  linter off.
+- **0.31: no, not on Zulu 27.28.** On the devenv image's JDK
+  (`Zulu27.28+101-CA`, OpenJDK 27+35, 2026-09-15), with `_env`'s
+  flags (`-XX:+UseShenandoahGC`, `-XX:ShenandoahGCMode=generational`,
+  `-XX:+UseCompactObjectHeaders`) and `-Xmx768m`, keyword identity
+  held: `(identical? :family-id (keyword "family-id"))` stayed true
+  and `(:family-id row)` on a small `PersistentArrayMap` with
+  run-time keys kept working. Attempts included a minimal Clojure-only
+  concurrent churn, aggressive and SoftMax-pressure runs, identityHashCode
+  stability under relocation, and twenty-five near-OOM fill/drop cycles
+  inside the live backend over nREPL. A hard OOM left the JVM unhealthy
+  but did not show a lasting keyword split before restart. Item 1.30 is
+  therefore dropped and `_env` keeps Shenandoah (D34). Plausible that
+  OpenJDK's 2025–2026 Shenandoah + Compact Object Headers fixes removed
+  the failure `ref/pdv`'s author saw, or that a rarer workload is still
+  needed; neither justifies changing every developer's collector without
+  a repro. `ref/pdv` may keep its G1 override.
+>>>>>>> Stashed changes
 
 **Before phase 3**
 

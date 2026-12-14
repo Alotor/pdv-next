@@ -57,7 +57,7 @@ plan has read, or when the plan changes a row below.
 |---|---|---|---|
 | Heap | One cap for every JVM, `-Xmx768m -Xms50m`, in `_JAVA_OPTIONS` | One limit per service in `JAVA_OPTS`; a limit the caller gives wins; values from spike 0.2 | Differs: the plan fixes the scripts that reset `JAVA_OPTS` (item 1.2) |
 | Heap for large imports | `backend_heap` in a seed profile | `heap` of `[backend]` in the configuration | Differs (D11) |
-| Backend collector | G1 in the backend's `_JAVA_OPTIONS`, over `_env`'s Shenandoah | `_env` on G1 after spike 0.31, before the backend's heap limit (item 1.30) | Taken, at the source (D17) |
+| Backend collector | G1 in the backend's `_JAVA_OPTIONS`, over `_env`'s Shenandoah | `_env` keeps Shenandoah; spike 0.31 did not reproduce problem 53; item 1.30 dropped (D34) | Differs: `ref/pdv` keeps its override; Penpot `_env` unchanged |
 | Compile caches | Kept by default; `--clean` clears | Cleared by default; `clean_cache = "auto"` or `"never"` as opt-in | Differs (section 8, "Cache clears on start") |
 | Shared download cache | None | One `penpotdev_cache` volume for every workspace (item 1.6) | Plan only |
 

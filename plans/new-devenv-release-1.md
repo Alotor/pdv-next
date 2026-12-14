@@ -34,7 +34,7 @@ phases.
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
 | The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a), `pdv` on the container's `PATH` (item 1.36) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C), 0.11 (track P) | the values, the go/no-go, and Python on every setup the team uses | written answers in section 9 |
-| Spike 0.31 answered, and item 1.30 landed if it says yes: the backend on G1 | a backend heap limit makes heap pressure routine, and Shenandoah may lose keyword identity under it (problem 53) | `grep -c Shenandoah backend/scripts/_env` prints `0`, or the spike's written answer says it is not needed |
+| Spike 0.31 answered: keyword loss not reproduced; item 1.30 dropped | a backend heap limit makes heap pressure routine; problem 53 no longer gates the collector (D34) | section 9 of `new-devenv.md` has the 0.31 answer; `backend/scripts/_env` still names Shenandoah |
 | Python 3.11 or newer on the host of whoever runs pdv | pdv is Python, standard library only (D20) | `python3 -c 'import sys, tomllib; print(sys.version)'` prints 3.11 or newer |
 
 The harness is called `scripts/devenv-parity` below; item 1.14 sets the
