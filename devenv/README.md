@@ -25,16 +25,29 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 
+## Commands
+
+| Module | Command |
+|---|---|
+| `pdv/commands/ws_start.py` | `pdv ws start`: image, network, infra, test database, container, tmux session, URLs |
+| `pdv/commands/ws_stop.py` | `pdv ws stop`, `pdv ws stop --all` |
+| `pdv/commands/ws_attach.py` | `pdv ws attach` |
+| `pdv/commands/debug_compose.py` | `pdv debug compose`, hidden: the checkout found and the compose calls pdv would make |
+
+How to use them is in the top-level `README.md`.
+
 ## Running it
 
 ```bash
-python3 -m unittest discover -s devenv      # the tests
-devenv/install                              # pdv on the PATH, once (optional)
+python3 -m unittest discover -s devenv      # the tests, before each commit
+./pdv --repo ~/src/penpot help              # pdv, uninstalled
+ln -sf "$PWD/pdv" ~/.local/bin/pdv          # pdv on the PATH, following this repository
 ```
 
-In Penpot, `./pdv` at the checkout's root is a link to `devenv/launcher`:
-it runs without installing, and acts on its own checkout from any
-directory (D31).
+The link is to this repository's `./pdv` wrapper, so changes to the code
+and to the launcher apply with no reinstall. `devenv/install` copies the
+launcher to `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) instead, as
+Penpot's developers will install it.
 
 While the code lives outside Penpot, the checkout has no `devenv/` of its
 own. `PDV_DEVENV_DIR` makes the launcher run this folder's code against
@@ -42,19 +55,18 @@ any checkout, and this repository's `./pdv` sets it:
 
 ```bash
 ./pdv --repo ~/src/penpot debug compose --ws 1
-cd ~/.penpot/penpot_workspaces/ws2 && ~/projects/pdv-next/pdv debug compose   # ws2 by default
-PDV_DEVENV_DIR=~/projects/pdv-next/devenv pdv debug compose                    # the installed launcher
+cd ~/.penpot/penpot_workspaces/ws2 && pdv debug compose          # ws2 by default
+PDV_DEVENV_DIR=~/projects/pdv-next/devenv ~/.local/bin/pdv help   # an installed copy
 ```
 
-To have `pdv` on the `PATH` while developing, link this repository's
-wrapper instead of installing the launcher: `ln -sf "$PWD/pdv"
-~/.local/bin/pdv`. Changes to the code and to the launcher then apply
-with no reinstall.
+In Penpot, `./pdv` at the checkout's root is a link to `devenv/launcher`:
+it runs without installing, and acts on its own checkout from any
+directory (D31).
 
 ## Adding a command
 
 Create one module in `pdv/commands/`, named after the command
-(`ws_start.py` for `pdv ws start`), that declares `COMMAND`:
+(`ws_restart.py` for `pdv ws restart`), that declares `COMMAND`:
 
 ```python
 from ..command import Command, PdvError, add_ws
@@ -62,17 +74,18 @@ from ..command import Command, PdvError, add_ws
 
 def arguments(parser):
     add_ws(parser)
-    parser.add_argument("--recreate", action="store_true", help="remove the container first")
 
 
 def run(ctx, args):
-    n = ctx.ws(args.ws)                  # validates --ws; the default when absent
+    n = ctx.ws(args.ws)                  # validates --ws; the copy's own number when absent
     inst = ctx.instance(n)               # names, ports, paths
-    ctx.compose_instance(n, "up", "-d", "main").run(check=True)
-    return 0
+    if ctx.docker.state(inst.container) != "running":
+        raise PdvError(f"[{inst.name}] is not running")
+    return ctx.docker.compose(ctx.compose_instance(n, "restart", "main")).returncode
 
 
-COMMAND = Command(path=("ws", "start"), summary="bring one workspace up", run=run, arguments=arguments, order=1)
+COMMAND = Command(path=("ws", "restart"), summary="restart a workspace's container", run=run,
+                  arguments=arguments, order=4)
 ```
 
 - `path` is the command's words; a group (`ws`, `svc`, `image`) appears
@@ -82,6 +95,8 @@ COMMAND = Command(path=("ws", "start"), summary="bring one workspace up", run=ru
   one line; a bad `--ws` exits 2 by itself.
 - Unknown flags, mistyped names and extra arguments are refused before
   `run` is called.
+- Run external commands through `ctx.run` or `ctx.docker`, never
+  `subprocess` directly, so tests can replace them.
 - Put logic that two commands share in a module of `pdv/` (for example
   `pdv/docker.py`, `pdv/tmux.py`), not in a command module.
 - Every command gets a test in `tests/`, with `tests/fake.py`'s `FakeRunner`

@@ -22,7 +22,8 @@ pdv ws start --services frontend,backend
 ```
 
 starts the frontend and the backend, and the services left out use no
-memory and no CPU.
+memory and no CPU. `pdv ws start`, `stop` and `attach` work
+today; `--services` is not written yet (see *Using pdv* below).
 
 ## Layout
 
@@ -68,6 +69,89 @@ git submodule update --init
 To read a newer version of a submodule, update it on purpose and commit
 the new commit: `git -C ref/penpot pull`, then `git add ref/penpot` and
 commit.
+
+## Using pdv
+
+pdv needs Python 3.11 or newer and Docker; it uses no Python packages.
+It acts on a Penpot checkout of yours, which needs nothing added: the
+code runs from this repository's `devenv/`.
+
+### Running it
+
+Without installing, from this repository:
+
+```
+./pdv --repo ~/src/penpot help
+```
+
+To run `pdv` from anywhere, link this repository's wrapper onto the
+`PATH`. It is a link, so changes to the code apply with no reinstall:
+
+```
+ln -sf "$PWD/pdv" ~/.local/bin/pdv
+```
+
+`devenv/install` copies the launcher instead; a copy does not follow
+this repository, so prefer the link while pdv is developed here.
+
+### Which checkout and which workspace
+
+pdv acts on the first checkout it finds:
+
+1. `--repo PATH`, given before the command (`pdv --repo ~/src/penpot ws start`);
+2. `PENPOT_REPO`;
+3. the checkout of the current directory, from any of its subdirectories;
+4. the checkout `./pdv` lives in;
+5. `repo` in the `[pdv]` table of `~/.config/pdv/config.toml`.
+
+The workspace is `--ws N`, from 0 to 5. Without it, a workspace copy
+(`~/.penpot/penpot_workspaces/wsN`, or a `wsN` slot linked to a
+worktree) acts on its own `wsN`, and the main checkout on ws0:
+
+```
+cd ~/.penpot/penpot_workspaces/ws2
+pdv ws start            # ws2
+pdv ws attach           # ws2
+```
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `pdv ws start [--ws N]` | Brings a workspace up: the image if missing, the shared infra, the test database, the container and its tmux session. Returns once the session starts, and prints the URLs. A running workspace is left as it is. |
+| `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
+| `pdv ws stop --all` | Every workspace, highest first, then the infra. |
+| `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
+| `pdv help [COMMAND]` | The help of pdv or of any command. |
+
+`pdv ws start` also takes:
+
+| Flag | What it does |
+|---|---|
+| `--attach` | attaches to the session once it is up |
+| `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
+| `--serena-context CTX` | Serena's context (default `desktop-app`) |
+| `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
+| `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
+| `-e KEY=VAL` | a variable for the session; repeatable |
+
+`JAVA_OPTS` and any `PENPOT_DEVENV_*` variable set in your shell reach
+the session too. A mistyped command or flag stops with the closest name
+and exit status 2, and acts on nothing.
+
+pdv and `manage.sh` give the same containers, so either can stop or
+attach to what the other started.
+
+### Not written yet
+
+These still go through `./manage.sh` in the checkout:
+
+- creating or syncing a workspace copy (`./manage.sh run-devenv --ws N`
+  the first time, `--sync` after);
+- `--workdir` and `--gpu`, the logs, the coding agents and the image.
+
+Selective startup (`--services`) and the rest of phase 2 are new, and
+listed in `plans/new-devenv-release-1.md`.
 
 ## Contributing
 
