@@ -535,13 +535,11 @@ are its author's report.
     another place, `backend/scripts/_env`, so a flag set for one side
     does not reach the other. (Seen here.)
 43. **clojure-lsp reports every RPC handler as an unused public var.**
-    The `sv/defmethod` hook declares a var that only the dispatch at run
-    time resolves. `ref/pdv`'s author found no clj-kondo setting that reaches
-    that linter. clojure-lsp documents excludes for it (`:exclude`,
-    `:exclude-when-defined-by`), read from the clj-kondo configuration,
-    which is tracked; whether one matches a var declared through the
-    hook was not tried (spike 0.27). The repository has no project
-    `.lsp/config.edn`, and `.gitignore` excludes `.lsp` whole.
+    The `sv/defmethod` hook rewrote the call as a gensym `declare`, so
+    `:exclude-when-defined-by` for the macro could not match (spike
+    0.27). Fixed by expanding like the real macro (`def sm$name`) and
+    excluding `sm$` under `:clojure-lsp/unused-public-var` in
+    `.clj-kondo/config.edn` (item 1.22).
 44. **The skills link exists only in copied workspaces.** Claude Code
     reads skills from `.claude/skills`; the repository keeps them in
     `.agents/skills` and ignores `/.claude`. `manage.sh` creates the
@@ -3933,6 +3931,20 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   4.4 GiB** (3.9–4.7 GiB) for every language server together, in a workspace
   with no stray checkouts. The first question, Serena in ws1 with its three
   checkouts, is still open.
+- **0.27: `:exclude-when-defined-by` for the macro does not work; fix
+  the hook and exclude `sm$`.** In the devenv image (`clj-kondo
+  v2026.10.20`), analysis of
+  `backend/src/app/rpc/management/nitrate.clj` showed the old
+  `hooks.export/service-defmethod` rewrite as `(declare <gensym>)` plus
+  a fake `defmethod`, so `:defined-by` was `clojure.core/declare` (42
+  public vars such as `authenticate343`), not
+  `app.util.services/defmethod`. After rewriting the hook to match the
+  real macro (`def sm$name …`), analysis reports `sm$authenticate` etc.
+  with `:defined-by clojure.core/def`. Item 1.22 therefore keeps the
+  hook aligned with the macro and adds
+  `:clojure-lsp/unused-public-var {:exclude-regex ["sm\\$.*"]}` in
+  `.clj-kondo/config.edn`; no `.lsp/config.edn` and no turning the
+  linter off.
 - **0.31: no, not on Zulu 27.28.** On the devenv image's JDK
   (`Zulu27.28+101-CA`, OpenJDK 27+35, 2026-09-15), with `_env`'s
   flags (`-XX:+UseShenandoahGC`, `-XX:ShenandoahGCMode=generational`,
