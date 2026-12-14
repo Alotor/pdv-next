@@ -36,7 +36,7 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         order = [compose_project(a) + ":" + a[-1] for a in r.argvs()
                  if compose_project(a) and "up" in a]
-        self.assertEqual(order, ["penpotdev-infra:--remove-orphans", "penpotdev-ws1:main"])
+        self.assertEqual(order, ["penpotdev-infra:--no-recreate", "penpotdev-ws1:main"])
         up = r.find(lambda a: compose_project(a) == "penpotdev-ws1")[0]
         self.assertEqual(up.env["PENPOT_SOURCE_PATH"], str(self.box.workspaces / "ws1"))
         [start] = detached_execs(r)
@@ -59,12 +59,24 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(env["PENPOT_FLAGS"], "enable-x enable-mcp")
         self.assertEqual((env["SERENA_ENABLED"], env["SERENA_CONTEXT"]), ("true", "desktop-app"))
 
-    def test_agentic_needs_config_js(self):
+    def test_a_missing_config_js_is_written_from_penpot_flags(self):
         r = fresh_runner()
-        status, _, err = self.box.run(r, "ws", "start", "--ws", "1", "--agentic")
-        self.assertEqual(status, 1)
-        self.assertIn("config.js", err)
-        self.assertFalse(detached_execs(r))
+        self.box.run(r, "ws", "start", "--ws", "1", "--agentic", env={"PENPOT_FLAGS": "enable-x"})
+        config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
+        self.assertEqual(config.read_text(), 'var penpotFlags = "enable-x enable-mcp";\n')
+
+    def test_a_plain_start_writes_config_js_without_mcp(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1")
+        config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
+        self.assertEqual(config.read_text(), 'var penpotFlags = "";\n')
+
+    def test_an_existing_config_js_is_left_alone(self):
+        config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
+        config.parent.mkdir(parents=True)
+        config.write_text("// mine\n")
+        self.box.run(fresh_runner(), "ws", "start", "--ws", "1", "--agentic")
+        self.assertEqual(config.read_text(), "// mine\n")
 
     def test_heap_and_cache_settings_reach_the_start_script(self):
         r = fresh_runner()

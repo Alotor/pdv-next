@@ -34,7 +34,7 @@ today; `--services` is not written yet (see *Using pdv* below).
 | `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). Reference only. |
 | `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
 | `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
-| `scripts/` | Scripts bound for Penpot's `scripts/`, such as the baseline script |
+| `scripts/` | Scripts bound for Penpot's `scripts/`: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
 | `measurements/` | Baseline measurements, one folder per date |
 
 New code goes at the top level or in a subfolder until it moves into
@@ -122,6 +122,7 @@ pdv ws attach           # ws2
 | `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
+| `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv help [COMMAND]` | The help of pdv or of any command. |
 
 `pdv ws start` also takes:
@@ -134,10 +135,25 @@ pdv ws attach           # ws2
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
+| `--recreate` | removes the container first, running or not; volumes are kept |
+| `--clean`, `--no-clean` | clears the frontend's caches and rebuilds wasm, or keeps them, at this start |
 
 `JAVA_OPTS` and any `PENPOT_DEVENV_*` variable set in your shell reach
 the session too. A mistyped command or flag stops with the closest name
 and exit status 2, and acts on nothing.
+
+`ws start` also repairs what would stop a start:
+
+- a container whose network was removed is recreated, volumes kept;
+- a missing `frontend/resources/public/js/config.js` is written from
+  `PENPOT_FLAGS` (with `enable-mcp` under `--agentic`); an existing one
+  is left alone;
+- the shared infra is never recreated while it runs, so the other
+  workspaces keep their database connections; only a service whose
+  mounted files are gone is recreated;
+- one line says when the container runs an older image than the local
+  one, or the local image is behind the registry (checked at most every
+  12 hours).
 
 pdv and `manage.sh` give the same containers, so either can stop or
 attach to what the other started.
@@ -148,7 +164,7 @@ These still go through `./manage.sh` in the checkout:
 
 - creating or syncing a workspace copy (`./manage.sh run-devenv --ws N`
   the first time, `--sync` after);
-- `--workdir` and `--gpu`, the logs, the coding agents and the image.
+- `--workdir` and `--gpu`, the logs, the coding agents and `image build`.
 
 Selective startup (`--services`) and the rest of phase 2 are new, and
 listed in `plans/new-devenv-release-1.md`.
