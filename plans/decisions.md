@@ -632,3 +632,22 @@ a linked slot costs one directory listing.
 to ws0 from a copy mounts nothing. Keeping the default to the current
 directory: the trap above.
 
+## D33. Do not commit the Claude Code skills link
+
+Date: 2026-12-14. Where: `new-devenv.md`, phase 0 item 1.23, problem
+44, section 8.
+
+The repository does not track `.claude/skills`. Each developer keeps
+their own link (or other Claude layout) locally. Item 1.23 is dropped;
+pull request #13766 was closed without merging. Do not reopen this as a
+devenv or Penpot change later.
+
+**Why.** The team agreed that Claude setup stays personal: committing
+the symlink would force one layout on everyone who prefers another.
+
+**Left out.** Committing `.claude/skills` → `.agents/skills` with a
+narrower `.gitignore` (the phase 0 proposal). Seeding the link from
+`pdv` the way `manage.sh` does for copied workspaces: out of scope once
+the shared link is rejected; `manage.sh`'s existing seed for wsN copies
+stays as it is until item 3.9.
+

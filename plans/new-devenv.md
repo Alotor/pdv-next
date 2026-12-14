@@ -546,7 +546,9 @@ are its author's report.
     reads skills from `.claude/skills`; the repository keeps them in
     `.agents/skills` and ignores `/.claude`. `manage.sh` creates the
     link when it copies a wsN, so ws0 and a git worktree have none.
-    (Seen here.)
+    Accepted as local setup: each developer keeps their own Claude
+    layout; the repository does not commit the link (D33; item 1.23
+    dropped). (Seen here.)
 45. **tmux settings do not survive a start.** The entrypoint copies the
     image's `tmux.conf` over `~/.tmux.conf` every time, with the mouse
     off. (Seen here.)
@@ -1921,8 +1923,9 @@ output and in caches that every workspace downloads again.
      worktree's `.git` file names a host path the container does not
      have. The plan leaves such a slot as it is. A worktree gets no
      copy of ignored files, so it starts without `config.js` and
-     without the skills link (problems 42 and 44); items 1.21 (in
-     `pdv`'s first release) and 1.23 (phase 0) remove both needs. Nothing in the devenv runs git inside the container
+     without the skills link (problems 42 and 44); item 1.21 (in
+     `pdv`'s first release) covers `config.js`, and the skills link
+     stays a local choice (D33). Nothing in the devenv runs git inside the container
      to decide anything, so such a slot loses no feature: the
      dependency check of section 5.6 hashes files.
    - **Workdir mode is ws0's; its main checkout cannot be a
@@ -2520,7 +2523,7 @@ scripts. Mapping:
 | `start` and `stop` of windows in a running instance | `pdv svc start`, `pdv svc stop` (phase 3) | A working first version. Section 5.4 builds on its checks of a tmux pane. |
 | `test/parity.sh` | the check that `pdv` and `manage.sh` give the recorded workspace (section 5.2), the "nothing changes" rule (section 7) | Adopted as the regression check of every phase, from phase 1; see below. |
 | a wsN slot that links to a git worktree | workspaces and git (section 5.11) | Keeps working as today, from the host. The plan keeps clones for its own workspaces and adds a git remote for each. |
-| the recreate on a removed network, `safe.directory`, the cargo home, the image check, `config.js`, the clojure-lsp setting, the skills link, the tmux setting | — | New to this plan: problems 37 to 45; items 1.16, 1.20 and 1.21 in `pdv`'s first release, and 1.18, 1.19 and 1.22 to 1.24 in phase 0 and the image release. |
+| the recreate on a removed network, `safe.directory`, the cargo home, the image check, `config.js`, the clojure-lsp setting, the skills link, the tmux setting | — | New to this plan: problems 37 to 45; items 1.16, 1.20 and 1.21 in `pdv`'s first release, and 1.18, 1.19, 1.22 and 1.24 in phase 0 and the image release. The skills link stays local (D33; 1.23 dropped). |
 | a database and bucket per worktree, `pdvwt_<slug>`, by default; `--db NAME` | databases of their own (section 5.14, phase 4C) | Opt-in, per workspace (`penpot_wsN`), with a name value that takes `ref/pdv`'s names. The database of a removed worktree is listed as unused, not dropped. |
 | the built-in profile seeded over the backend's nREPL (`seed.clj`); `.pdv-agent.json` | the default seed and the agent's credentials (item 4C.2) | Adopted: the engine is the starting point; the credentials go to `.devenv/agent.json`. |
 | `seed verify` | `db verify` (item 4C.5), spike 0.23 | Adopted, over every file of the database. |
@@ -3348,7 +3351,6 @@ also passes the harness once phase 1 has landed it. None touches
 | 1.12 | Serena: analyse only the real source paths (not `tmp/`, not `external/`); memory limit for clojure-lsp. Starting it after the cold compile is a start-order change, so it goes with the branch's `start-workspace.sh` in phase 2 | `.serena/project.yml` or `.lsp/config.edn`, `docker/devenv/files/serena_config.yml` | 0.6, 0.7 |
 | 1.13 | Agentic mode on Pythons older than 3.11: lazy `tomllib` import in the MCP config script | `.devenv/scripts/merge-mcp-config.py` | — |
 | 1.22 | RPC handlers no longer reported as unused. First read what the hook `hooks.export/service-defmethod` (`.clj-kondo/hooks/export.clj`, registered for `app.util.services/defmethod`) expands to: an exclude can only match what it produces. Then an exclude in `.clj-kondo/config.edn`, or failing that the linter off in a committed `.lsp/config.edn`; the ignore rule then becomes `.lsp/*` plus `!.lsp/config.edn` | `.clj-kondo/config.edn` or `.lsp/config.edn`, `.gitignore` | 0.27 |
-| 1.23 | The `.claude/skills` link committed. The ignore rule becomes `/.claude/*` plus `!/.claude/skills`. `manage.sh`'s seeding finds the link there and does nothing; it goes with item 3.9 | `.claude/skills`, `.gitignore` | — |
 | 1.11 | The cache clear fails loudly on a file it cannot delete, and names it. The rest of the item, `pdv ws exec` and the agent rule, moved to phase 2 | `frontend/package.json` | — |
 | 1.30 | The backend on G1: `_env` drops `-XX:+UseShenandoahGC` and `-XX:ShenandoahGCMode=generational` (problem 53). Before the backend's heap limit (item 1.2) | `backend/scripts/_env` | 0.31 |
 | 1.31 | A frontend release build removes only the files it generates under `resources/public`, and leaves the directories and `config.js` in place, so they keep their owner, mode and ACL (problem 56) | `frontend/scripts/build` | — |
@@ -3365,6 +3367,12 @@ directly" (1.11), the container recreated when its network is gone,
 and `--recreate` (1.16), the image notice (1.20), `config.js` written
 from `PENPOT_FLAGS` on the host (1.21), `pdv ws stop` of stopped containers
 (1.28), and infra never recreated while it runs (1.29).
+
+**Dropped.** Kept here by number so it is not picked up again:
+
+| # | Change | Why |
+|---|---|---|
+| 1.23 | Commit `.claude/skills` as a link to `.agents/skills` | Each developer keeps their own Claude layout (D33). Pull request #13766 closed without merging. |
 
 **Landed in Penpot.** Three items of this phase shipped without this
 plan, and are kept here by number only:
@@ -3820,6 +3828,7 @@ devenv image, and stays on the reference and rootless machines.
 | MCP gateway | A separate proposal (`new-devenv-gateway.md`), picked up only if `pdv agent --ws new` proves not to be enough; if built, in `mcp/` on the TypeScript SDK. |
 | Deferred | Scratch checkouts, branch-change automation, the status widget, remote control, the extras and seed sets (`new-devenv-later.md`). |
 | Deployed backend | Any workspace that needs neither an up-to-date backend nor its own database may use one, with `backend:remote` and an address set by the developer. |
+| Claude skills link | Not committed. Each developer keeps their own `.claude` layout; item 1.23 dropped (D33). |
 
 ### Open
 
