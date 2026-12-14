@@ -4,6 +4,8 @@ Spike 0.1 (section 9 of `plans/new-devenv.md`): three cold starts of a full
 workspace, without stray checkouts, sampled with `scripts/devenv-baseline`
 (item 1.1), and the time until the editor has a file open.
 
+The lean start, frontend and backend only, is in [`lean/`](lean/README.md).
+
 ## Setup
 
 | | |

@@ -1688,7 +1688,8 @@ memory a limit must save to be worth that. The trial measures peak
 memory, time until the editor opens a file, and a real export: the
 baseline in section 3.1 had no export running, so the exporter's
 Chromium pool is not in it. A limit becomes a default only if it meets
-the agreed numbers.
+the agreed numbers. The proposed numbers are in section 9, with
+spike 0.2.
 
 `ref/pdv`'s cap is `-Xmx768m`, in daily use by its author and far below the
 sizes proposed here. Whether a cold compile of all three builds passes
@@ -1717,6 +1718,14 @@ The backend keeps Shenandoah. Spike 0.31 did not reproduce the keyword
 identity loss `ref/pdv`'s author reported under heap pressure (problem
 53), so item 1.30 is dropped and the heap limit does not wait on a
 collector change (D34). `ref/pdv` may keep its G1 override.
+
+The lean baseline (`measurements/2026-12-14/lean/`) ran the backend on
+G1, through `ref/pdv`'s override, and shows what G1 does with no limit:
+the backend kept 1.6 and 3.0 GiB of heap committed for 0.7 and 0.4 GiB
+used, and sat at 2.2 and 3.7 GiB against 2.3 GiB on Shenandoah. The
+devenv's backend stays on Shenandoah (D34), so this concerns `ref/pdv`'s
+override: G1 there needs the backend's limit, or
+`-XX:G1PeriodicGCInterval`, to give the heap back.
 
 **shadow-cljs JVMs** (frontend and exporter). 6.3 GiB between them at
 rest, with about half of each heap unused.
@@ -3961,6 +3970,50 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   the failure `ref/pdv`'s author saw, or that a rarer workload is still
   needed; neither justifies changing every developer's collector without
   a repro. `ref/pdv` may keep its G1 override.
+
+- **The lean start, two runs of three** (`measurements/2026-12-14/lean/`):
+  frontend and backend through `ref/pdv`, uncapped, with the full wasm
+  rebuild. The editor has the file open at 136 s in both runs (184 s for
+  the full start). Peak memory is 8.1 and 9.5 GiB (18.2 GiB), at rest 7.7
+  and 9.1 GiB (13.8 GiB), and the container uses 4.8 cores over the first
+  180 s (8.9). The difference between the runs is the backend's heap on
+  G1 (section 5.9). Run 3 is still to be taken.
+- **0.13: yes, `ref/pdv` gives the same workspace on rootful Docker.**
+  `ref/pdv` at `e58008e`, ws2 on `develop` at `2b9ec9ec35`, on the
+  reference machine. Offline, `test/parity.sh` passes 46 of 46 checks.
+  Live with `--fast`, agentic, 8 of 9: container state, ports, mounts and
+  windows match `./manage.sh run-devenv`, and so do the recreate, the
+  repairs, the heap cap, the killed-instance status and the stop of a
+  stopped container. Two findings, both in the harness, not in what it
+  tests:
+  - It finds the checkout from `--repo` but does not pass it on to its own
+    `pdv` calls; run outside a Penpot checkout, 16 offline checks fail
+    with "no Penpot checkout found". Setting `PENPOT_REPO` as well is the
+    workaround.
+  - The status check of a cleanly stopped instance expects `docker stop`
+    to end the container with 143. Here the container does not exit on
+    its stop signal (SIGINT) within `docker stop`'s 10 seconds and is
+    killed (137), also right after a plain `./manage.sh run-devenv`, so
+    the check fails on this machine whatever `ref/pdv` does.
+  The live run also left a `pdvwt_ws2` database in the shared Postgres,
+  `ref/pdv`'s per-worktree database. Both findings go to `ref/pdv`'s
+  maintainer; nothing is taken from it that depends on them.
+- **0.2, the thresholds: proposed, to be agreed.** Taken from the
+  baseline of 0.1, whose spread is 5% in time and 1–2% in memory, so each
+  threshold is outside the noise. Every number is the mean of three cold
+  starts on the reference machine, with the measurements of
+  `scripts/devenv-baseline`.
+
+  | Measure | Baseline | A set of limits passes when |
+  |---|---|---|
+  | Editor has the file open, cold start | 184 s | at most 10% slower: 202 s |
+  | Backend answers RPC; `:main`, `:worker` and `:storybook` built | 69 s; 166 s | each at most 10% slower |
+  | RSS of the limited JVM, peak or at rest (600–900 s) | frontend 3.3 GiB, exporter 2.3 GiB, backend 2.3 GiB steady and 3.1 GiB peak | at least 0.5 GiB lower; a limit that saves less is left out |
+  | The limit applies | 7.76 GiB, a quarter of the host | `jcmd <pid> VM.flags` shows the configured `MaxHeapSize` |
+  | Failures | none | no `OutOfMemoryError` and no `GC overhead limit exceeded` in any log, over the cold compile of all three builds, a real export, the frontend, backend and common tests, and an import of a large file from the Penpot hub |
+
+  The default is then at least 25% above the smallest limit that passed
+  all of that work, which is the headroom section 5.9 asks for.
 
 **Before phase 3**
 

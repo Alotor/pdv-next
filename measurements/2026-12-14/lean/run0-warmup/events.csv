@@ -1,0 +1,12 @@
+elapsed_s,event,detail
+0.0,start_command,"/home/alotor/projects/pdv-next/ref/pdv/pdv run --ws 2 --services frontend,backend --java-opts  --clean --db penpot"
+2.1,container_running,
+9.8,tmux_session,
+10.0,setup_done,
+14.0,start_command_done,exit=0
+44.6,backend_ready,http=200
+61.1,fe_wasm_built,50.73s
+74.4,fe_shadow_started,
+119.8,fe_main_built,files=1292 compiled=1272 warnings=0 secs=45.74
+122.0,fe_worker_built,files=1041 compiled=1039 warnings=0 secs=46.41
+138.3,editor_ready,attempt=1 login_s=6.5 open_s=9.1

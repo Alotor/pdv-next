@@ -1,0 +1,13 @@
+=== pid 462: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Djava.util.logging.manager=org.apache.logging.log4j.jul.LogManager -Djdk.attach.allowAttachSelf -Dlog4j2.configurationFile=log4j2-devenv.xml -Djdk.tracePinnedThreads=full -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:+UseCompactObjectHead
+MaxHeapSize=8338276352
+GC=-XX:+UseG1GC
+462:
+garbage-first heap   total reserved 8142848K, committed 3317760K, used 1166392K [0x000000060f000000, 0x0000000800000000)
+ region size 4M, 205 eden (820M), 37 survivor (148M), 43 old (172M), 0 humongous (0M), 525 free (2100M)
+
+=== pid 4920: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Djava.net.preferIPv4Stack=true --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -Dpenpot.wasm.profile-marks=true -XX:+UnlockExperimentalVMOptions -XX:CompileCommand=blackhole,criterium.bla
+MaxHeapSize=8338276352
+GC=-XX:+UseG1GC
+4920:
+garbage-first heap   total reserved 8142848K, committed 2945024K, used 2041832K [0x000000060f000000, 0x0000000800000000)
+ region size 4M, 350 eden (1400M), 19 survivor (76M), 120 old (480M), 10 humongous (40M), 220 free (880M)

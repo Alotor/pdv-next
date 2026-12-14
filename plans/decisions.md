@@ -681,3 +681,32 @@ reason): deferred; reopen only with a new decision. Waiting longer for
 a larger hub import before answering the spike: the spike's written
 methods already failed to show the loss.
 
+## D35. The parity harness is a Python script with recordings, live only for now
+
+Date: 2026-12-14. Where: `scripts/devenv-parity`,
+`scripts/devenv-parity.d/`; item 1.14, section 5.16.
+
+`scripts/devenv-parity` starts one workspace with `./manage.sh
+run-devenv` or `pdv ws start` (`--cmd`), captures the container (state,
+image, network, published ports, mounts, environment names, tmux
+windows) and compares it with a recording: `plain.txt`, and `agentic.txt`
+for `--agentic`. `record` writes a recording from `manage.sh`. The
+capture replaces the mounted checkout with `{workspace}`, the home
+directory with `{home}`, the workspace number with `{n}`, and subtracts
+the port offset, so one recording serves every machine and every slot.
+
+**Why.** Section 5.16 asks for a recording instead of the same
+checkout's `manage.sh`, since phase 2 changes `manage.sh`'s files. Written
+in Python like pdv and the baseline script; what it takes from
+`ref/pdv`'s `test/parity.sh` (at `e58008e`) is what it captures and how
+it waits for the windows. Environment names are added to `ref/pdv`'s
+capture: a variable added or lost shows, while values, which differ per
+slot and machine, are left out. A mismatched window count no longer waits
+for the timeout: once the count holds still for 30 seconds, the diff
+shows it.
+
+**Left out, for now.** The offline mode: its checks are of `ref/pdv`'s
+window plan, service selection, caches and heap, which pdv gains in
+phase 2, and they come back with those features. `ref/pdv`'s checks of its
+database naming, as section 5.16 says. The rootless run is spike 0.12's.
+

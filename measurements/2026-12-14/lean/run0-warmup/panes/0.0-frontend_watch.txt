@@ -1,0 +1,215 @@
+penpot@08a545ff1065:~$ cd ~/penpot/frontend && pnpm run clear:shadow-cache && pnpm run clear:wasm && pnpm run build:wasm && pnpm exec concurrently --kill-others-on-fail "pnpm run watch:app:assets" "clojure -M:dev:shadow-cljs watch main worker" "pnpm run watch:app:libs"
+$ rm -rf .shadow-cljs
+$ ../render-wasm/clean frontend
+     Removed 932 files, 904.3MiB total
+$ ../render-wasm/build frontend
++ setup
++ '[' '' = 1 ']'
++ setup_rust
++ rustup default 1.99.0
+info: using existing install for '1.99.0-x86_64-unknown-linux-gnu'
+info: default toolchain set to '1.99.0-x86_64-unknown-linux-gnu'
+
+  1.99.0-x86_64-unknown-linux-gnu unchanged - rustc 1.99.0 (b940084d7 2026-09-28)
+
++ rustup target add wasm32-unknown-emscripten
+info: component 'rust-std' for target 'wasm32-unknown-emscripten' is up to date
++ rustup component add clippy rustfmt --toolchain 1.99.0
+info: component 'clippy' for target 'x86_64-unknown-linux-gnu' is up to date
+info: component 'rustfmt' for target 'x86_64-unknown-linux-gnu' is up to date
++ pnpm install
+Already up to date
+Done in 3ms using pnpm v12.23.0
++ build
++ set -o pipefail
++ cargo build --message-format=json-render-diagnostics
++ node ./scripts/cargo-build.js target/frontend/build-info.json /home/penpot/penpot/render-wasm/Cargo.toml
+   Compiling proc-macro2 v1.0.101
+   Compiling unicode-ident v1.0.13
+   Compiling cfg-if v1.0.0
+   Compiling memchr v2.7.4
+   Compiling serde_core v1.0.228
+   Compiling libc v0.2.161
+   Compiling log v0.4.22
+   Compiling glob v0.3.1
+   Compiling prettyplease v0.2.24
+   Compiling bitflags v2.6.0
+   Compiling rustix v0.38.37
+   Compiling linux-raw-sys v0.4.14
+   Compiling regex-syntax v0.8.11
+   Compiling serde v1.0.228
+   Compiling minimal-lexical v0.2.1
+   Compiling libloading v0.8.5
+   Compiling either v1.13.0
+   Compiling shlex v1.3.0
+   Compiling khronos_api v3.1.0
+   Compiling adler2 v2.0.0
+   Compiling bindgen v0.72.0
+   Compiling serde_json v1.0.132
+   Compiling clang-sys v1.8.1
+   Compiling winnow v0.7.14
+   Compiling aho-corasick v1.1.3
+   Compiling nom v7.1.3
+   Compiling miniz_oxide v0.8.0
+   Compiling itertools v0.12.1
+   Compiling crc32fast v1.4.2
+   Compiling quote v1.0.37
+   Compiling syn v2.0.106
+   Compiling ryu v1.0.18
+   Compiling toml_writer v1.0.6+spec-1.1.0
+   Compiling itoa v1.0.11
+   Compiling filetime v0.2.25
+   Compiling rustc-hash v2.1.1
+   Compiling heck v0.5.0
+   Compiling flate2 v1.0.34
+   Compiling cc v1.1.31
+   Compiling xml-rs v0.8.22
+   Compiling pkg-config v0.3.32
+   Compiling regex-automata v0.4.18
+   Compiling cexpr v0.6.0
+   Compiling toml_parser v1.0.9+spec-1.1.0
+   Compiling xattr v1.3.1
+   Compiling serde_spanned v1.0.4
+   Compiling toml_datetime v1.0.0+spec-1.1.0
+   Compiling tar v0.4.46
+   Compiling toml v1.0.3+spec-1.1.0
+   Compiling gl_generator v0.14.0
+   Compiling syn v3.0.6
+   Compiling thiserror v2.0.18
+   Compiling getrandom v0.2.15
+   Compiling percent-encoding v2.3.1
+   Compiling gl v0.14.0
+   Compiling base64 v0.23.1
+   Compiling render v0.1.0 (/home/penpot/penpot/render-wasm)
+   Compiling hashbrown v0.16.1
+   Compiling regex v1.13.1
+   Compiling equivalent v1.0.1
+   Compiling indexmap v2.13.0
+   Compiling uuid v1.11.0
+   Compiling base64 v0.22.1
+   Compiling glam v0.24.2
+   Compiling unicode-segmentation v1.12.0
+   Compiling thiserror-impl v2.0.18
+   Compiling macros v0.1.0 (/home/penpot/penpot/render-wasm/macros)
+   Compiling skia-svg-macros v0.2.0
+   Compiling bezier-rs v0.4.0
+   Compiling skia-bindings v0.153.3
+   Compiling skia-safe v0.153.3
+warning: linker stderr: cache:INFO: generating system headers: sysroot_install.stamp... (this will be cached in "/tmp/emsdk_cache/sysroot_install.stamp" for subsequent builds)
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libc-debug.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libc-debug.a" for subsequent builds)
+         system_libs:INFO: compiled 1044 inputs in 5.44s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libGL-webgl2-getprocaddr.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libGL-webgl2-getprocaddr.a" for subsequent builds)
+         system_libs:INFO: compiled 4 inputs in 0.20s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libal.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libal.a" for subsequent builds)
+         system_libs:INFO: compiled 1 inputs in 0.11s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libhtml5.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libhtml5.a" for subsequent builds)
+         system_libs:INFO: compiled 5 inputs in 0.17s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libstubs-debug.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libstubs-debug.a" for subsequent builds)
+         system_libs:INFO: compiled 2 inputs in 0.16s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libnoexit.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libnoexit.a" for subsequent builds)
+         system_libs:INFO: compiled 1 inputs in 0.11s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libdlmalloc-debug.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libdlmalloc-debug.a" for subsequent builds)
+         system_libs:INFO: compiled 2 inputs in 0.40s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libcompiler_rt-legacysjlj.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libcompiler_rt-legacysjlj.a" for subsequent builds)
+         system_libs:INFO: compiled 162 inputs in 1.11s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libc++-legacyexcept.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libc++-legacyexcept.a" for subsequent builds)
+         system_libs:INFO: compiled 57 inputs in 9.02s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libc++abi-debug-legacyexcept.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libc++abi-debug-legacyexcept.a" for subsequent builds)
+         system_libs:INFO: compiled 18 inputs in 2.81s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libunwind-legacyexcept.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libunwind-legacyexcept.a" for subsequent builds)
+         system_libs:INFO: compiled 1 inputs in 0.11s
+         cache:INFO:  - ok
+         cache:INFO: generating system library: sysroot/lib/wasm32-emscripten/libsockets.a... (this will be cached in "/tmp/emsdk_cache/sysroot/lib/wasm32-emscripten/libsockets.a" for subsequent builds)
+         system_libs:INFO: compiled 27 inputs in 0.53s
+         cache:INFO:  - ok
+         cache:INFO: generating system asset: symbol_lists/b3f86363b626c2a017bf9bb40bdfa90abbb31b70.json... (this will be cached in "/tmp/emsdk_cache/symbol_lists/b3f86363b626c2a017bf9bb40bdfa90abbb31b70.json" for subsequent builds)
+         cache:INFO:  - ok
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `render` (bin "render_wasm") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 50.73s
++ copy_target_artifacts
++ case "$RENDER_TARGET" in
++ copy_artifacts ../frontend/resources/public/js
++ local DEST=../frontend/resources/public/js
++ local SRC
+++ jq -r .artifact_dir -- target/frontend/build-info.json
++ SRC=/home/penpot/penpot/render-wasm/target/frontend/wasm32-unknown-emscripten/debug
++ mkdir -p -- ../frontend/resources/public/js
++ cp -- /home/penpot/penpot/render-wasm/target/frontend/wasm32-unknown-emscripten/debug/render_wasm.js ../frontend/resources/public/js/render-wasm.js
++ cp -- /home/penpot/penpot/render-wasm/target/frontend/wasm32-unknown-emscripten/debug/render_wasm.wasm ../frontend/resources/public/js/render-wasm.wasm
++ '[' -f /home/penpot/penpot/render-wasm/target/frontend/wasm32-unknown-emscripten/debug/render_wasm.wasm.map ']'
++ local 'WASM_URL=render-wasm.wasm?version=develop'
++ '[' frontend = frontend ']'
++ '[' false = true ']'
++ WASM_URL='render-wasm.wasm?version=develop'
++ WASM_URL='render-wasm.wasm?version=develop'
++ WASM_URL='render-wasm.wasm?version=develop'
++ sed -i 's|render_wasm\.wasm|render-wasm.wasm?version=develop|g' ../frontend/resources/public/js/render-wasm.js
++ '[' frontend = frontend ']'
++ pnpm exec esbuild /home/penpot/penpot/render-wasm/target/frontend/wasm32-unknown-emscripten/debug/render_wasm.js --log-level=error --outfile=../frontend/resources/public/js/worker/render.js --platform=neutral --format=iife --global-name=WasmModule
++ copy_shared_artifact ../frontend/src/app/render_wasm/api/shared.js
++ local DEST=../frontend/src/app/render_wasm/api/shared.js
++ local SHARED_FILE
+++ jq -r .shared_file -- target/frontend/build-info.json
++ SHARED_FILE=/home/penpot/penpot/render-wasm/target/frontend/wasm32-unknown-emscripten/debug/build/render-5705212c528caea2/out/render_wasm_shared.js
+++ dirname -- ../frontend/src/app/render_wasm/api/shared.js
++ mkdir -p -- ../frontend/src/app/render_wasm/api
++ cp -- /home/penpot/penpot/render-wasm/target/frontend/wasm32-unknown-emscripten/debug/build/render-5705212c528caea2/out/render_wasm_shared.js ../frontend/src/app/render_wasm/api/shared.js
++ '[' -n '' ']'
++ popd
++ release_build_lock
++ [[ 1 == \1 ]]
++ _RENDER_WASM_BUILD_LOCK_HELD=0
++ flock --unlock 9
++ exec
+[0] $ node ./scripts/watch.js
+[2] $ node ./scripts/build-libs.js --watch
+[1] CompileCommand: blackhole criterium/blackhole/Blackhole.consume bool blackhole = true
+[2] [:libs] Build completed. (0 warnings, 0 errors)
+[0] [11:48:00] init: compile styles
+[0] [11:48:03] done: compile styles (2s)
+[0] [11:48:03] init: copy assets
+[0] [11:48:03] done: copy assets (115ms)
+[0] [11:48:03] init: compile fonts preview sprite
+[0] [11:48:03] done: compile fonts preview sprite (up-to-date, skipped) (909μs)
+[0] [11:48:03] init: copy wasm playground
+[0] [11:48:03] done: copy wasm playground (53ms)
+[0] [11:48:04] init: compile svgsprite
+[0] [11:48:05] done: compile svgsprite (1s)
+[0] [11:48:05] init: compile templates
+[0] [11:48:05] done: compile templates (144ms)
+[0] [11:48:05] init: compile polyfills
+[0] [11:48:05] done: compile polyfills (1ms)
+[0] [11:48:05] watch: scss src (~)
+[0] [11:48:05] watch: scss: resources (~)
+[0] [11:48:05] watch: templates (~)
+[0] [11:48:05] watch: translations (~)
+[0] [11:48:05] watch: assets (~)
+[0] [11:48:05] watch: wasm playground (~)
+[1] shadow-cljs - :dev-http http://localhost:8888 serving ["classpath:public"]
+[1] shadow-cljs - server version: 3.5.15 running at http://localhost:3448
+[1] shadow-cljs - nREPL server started on port 3447
+[1] shadow-cljs - nREPL port has been written to .shadow-cljs/nrepl.port
+[1] shadow-cljs - watching build :main
+[1] shadow-cljs - watching build :worker
+[1] [:main] Configuring build.
+[1] [:worker] Configuring build.
+[1] [:main] Compiling ...
+[1] [:worker] Compiling ...
+[2] [:libs] Build completed. (0 warnings, 0 errors)
+[1] [:main] Build completed. (1292 files, 1272 compiled, 0 warnings, 45.74s)
+[1] [:worker] Build completed. (1041 files, 1039 compiled, 0 warnings, 46.41s)
+
