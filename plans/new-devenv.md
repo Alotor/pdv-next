@@ -3345,7 +3345,6 @@ also passes the harness once phase 1 has landed it. None touches
 | # | Change | Where | Spike |
 |---|---|---|---|
 | 1.12 | Serena: analyse only the real source paths (not `tmp/`, not `external/`); memory limit for clojure-lsp. Starting it after the cold compile is a start-order change, so it goes with the branch's `start-workspace.sh` in phase 2 | `.serena/project.yml` or `.lsp/config.edn`, `docker/devenv/files/serena_config.yml` | 0.6, 0.7 |
-| 1.22 | RPC handlers no longer reported as unused. First read what the hook `hooks.export/service-defmethod` (`.clj-kondo/hooks/export.clj`, registered for `app.util.services/defmethod`) expands to: an exclude can only match what it produces. Then an exclude in `.clj-kondo/config.edn`, or failing that the linter off in a committed `.lsp/config.edn`; the ignore rule then becomes `.lsp/*` plus `!.lsp/config.edn` | `.clj-kondo/config.edn` or `.lsp/config.edn`, `.gitignore` | 0.27 |
 
 1.33 of the image release comes from `ref/pdv` (section 5.16); it
 leaves `ref/pdv` as the last rule above says. Items 1.31 and 1.32
@@ -3378,6 +3377,7 @@ from `PENPOT_FLAGS` on the host (1.21), `pdv ws stop` of stopped containers
 | 1.5 | Sass pool of 4 | pull request #13763, 2026-12-14 |
 | 1.11 | The cache clear fails loudly on a file it cannot delete, and names it | pull request #13764, 2026-12-14 |
 | 1.13 | Agentic mode on Pythons older than 3.11: lazy `tomllib` import in the MCP config script | pull request #13765, 2026-12-14 |
+| 1.22 | RPC handlers no longer reported as unused (`sm$` hook + exclude) | pull request #13772, 2026-12-14 |
 | 1.31 | A frontend release build leaves `resources/public` directories and `config.js` in place (problem 56) | pull request #13767, 2026-12-14 |
 | 1.32 | The backend's nREPL with `cider-nrepl-handler` from `:dev`, published on loopback via compose override (problem 54) | pull request #13770, 2026-12-14 |
 
