@@ -733,3 +733,39 @@ harness are unaffected.
 **Left out.** Passing the caller's whole environment: compose's variable
 substitution would pick up stray values, which `env -i` exists to stop.
 A fix in `manage.sh`, which is frozen (D22).
+
+## D37. The heap limits' acceptance thresholds
+
+Date: 2026-12-14. Where: section 5.9, spike 0.2 (section 9); phase 2's
+track B.
+
+A set of heap limits becomes the default only when, measured as the
+mean of three cold starts on the reference machine with
+`scripts/devenv-baseline`:
+
+- the editor has the file open at most 15% later than the baseline
+  (212 s against 184 s), and the backend's readiness and each frontend
+  build are at most 15% later (79 s; 191 s);
+- each limited JVM's RSS, at peak or at rest, is at least 0.5 GiB lower;
+  a limit that saves less is left out;
+- `jcmd <pid> VM.flags` shows the configured `MaxHeapSize`;
+- no log has an `OutOfMemoryError` or `GC overhead limit exceeded` over
+  the cold compile of all three builds, a real export, the frontend,
+  backend and common tests, and an import of a large file from the
+  Penpot hub.
+
+The shipped default is then at least 50% above the smallest limit that
+passed all of that work.
+
+**Why.** Each margin is outside the baseline's noise (5% in time, 1–2%
+in memory, spike 0.1). The choice leans towards a devenv that does not
+fail over a smaller one: a first start up to half a minute slower is
+accepted, since cold starts are few, and the generous headroom keeps
+codebase growth and unusual data from reaching the limit, at the cost
+of part of the saving.
+
+**Left out.** 10% slower (202 s), the first proposal: closer to the
+noise, so a good limit could fail by chance. 25% headroom: a larger
+saving, but less room before an out-of-memory error. A GC-time
+threshold: the memory errors and the start time already show a heap
+that is too small.

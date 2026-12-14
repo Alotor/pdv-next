@@ -360,10 +360,13 @@ Item 1.2b. Values from spike 0.2.
     `./manage.sh run-devenv`.
   - With `JAVA_OPTS="-Xmx2g"` set for the session, the backend and both
     shadow-cljs JVMs show 2 GiB.
-  - The agreed thresholds hold on the reference machine: peak memory,
-    cold start until the editor opens a file, a real export; the
-    frontend, backend and common tests pass with no
-    `OutOfMemoryError` in any log.
+  - The agreed thresholds (D37, section 9 of `new-devenv.md`) hold on
+    the reference machine: a cold start at most 15% slower (editor with
+    a file open by 212 s), each limit saving at least 0.5 GiB of its
+    JVM, and no `OutOfMemoryError` or `GC overhead limit exceeded` over
+    the cold compile, a real export, the frontend, backend and common
+    tests and a large hub import. Each default sits 50% above the
+    smallest limit that passed.
 - **Verify**
   ```bash
   pdv ws start --ws 1

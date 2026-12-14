@@ -1688,8 +1688,7 @@ memory a limit must save to be worth that. The trial measures peak
 memory, time until the editor opens a file, and a real export: the
 baseline in section 3.1 had no export running, so the exporter's
 Chromium pool is not in it. A limit becomes a default only if it meets
-the agreed numbers. The proposed numbers are in section 9, with
-spike 0.2.
+the agreed numbers, which are in section 9 with spike 0.2 (D37).
 
 `ref/pdv`'s cap is `-Xmx768m`, in daily use by its author and far below the
 sizes proposed here. Whether a cold compile of all three builds passes
@@ -3806,7 +3805,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless. Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
-| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds are agreed before the trial. |
+| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
@@ -4032,7 +4031,7 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
     section 5.11 already leaves it as it is.
   The colleague's own setup can still confirm it on another distribution
   and Docker version.
-- **0.2, the thresholds: proposed, to be agreed.** Taken from the
+- **0.2, the thresholds: agreed** (2026-12-14, D37). Taken from the
   baseline of 0.1, whose spread is 5% in time and 1–2% in memory, so each
   threshold is outside the noise. Every number is the mean of three cold
   starts on the reference machine, with the measurements of
@@ -4040,14 +4039,16 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
 
   | Measure | Baseline | A set of limits passes when |
   |---|---|---|
-  | Editor has the file open, cold start | 184 s | at most 10% slower: 202 s |
-  | Backend answers RPC; `:main`, `:worker` and `:storybook` built | 69 s; 166 s | each at most 10% slower |
+  | Editor has the file open, cold start | 184 s | at most 15% slower: 212 s |
+  | Backend answers RPC; `:main`, `:worker` and `:storybook` built | 69 s; 166 s | each at most 15% slower: 79 s; 191 s |
   | RSS of the limited JVM, peak or at rest (600–900 s) | frontend 3.3 GiB, exporter 2.3 GiB, backend 2.3 GiB steady and 3.1 GiB peak | at least 0.5 GiB lower; a limit that saves less is left out |
   | The limit applies | 7.76 GiB, a quarter of the host | `jcmd <pid> VM.flags` shows the configured `MaxHeapSize` |
   | Failures | none | no `OutOfMemoryError` and no `GC overhead limit exceeded` in any log, over the cold compile of all three builds, a real export, the frontend, backend and common tests, and an import of a large file from the Penpot hub |
 
-  The default is then at least 25% above the smallest limit that passed
-  all of that work, which is the headroom section 5.9 asks for.
+  The default is then at least 50% above the smallest limit that passed
+  all of that work, which is the headroom section 5.9 asks for: a
+  backend that passes at 800m ships with 1.2g. The trial itself, the
+  limits it tries and the numbers they give, is phase 2's track B.
 
 **Before phase 3**
 
