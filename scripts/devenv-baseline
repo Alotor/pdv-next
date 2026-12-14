@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""Baseline measurements of a devenv workspace (item 1.1).
+
+Measures one workspace start: memory per service group, peak memory of the
+container, CPU, the time each build and service takes to be ready, the time
+until the editor has a file open, and the JVM heaps at the end. A second
+command measures disk per category.
+
+    devenv-baseline run --ws N --out DIR [options] -- START_COMMAND...
+    devenv-baseline disk --ws N [--path DIR] [--out FILE]
+    devenv-baseline summary DIR [DIR...]
+
+`run` starts START_COMMAND (for example `./manage.sh run-devenv --ws 2
+--agentic`) in the workspace directory and samples until --duration seconds
+have passed since the command started. The container must not exist yet, so
+every run is a start from nothing. The editor probe needs Python Playwright
+and the credentials in PENPOT_BASELINE_EMAIL and PENPOT_BASELINE_PASSWORD;
+without them it is skipped.
+
+Standard library only, except the optional editor probe.
+"""
+
+import argparse
+import csv
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+PORT_STRIDE = 10000
+HTTPS_PORT_BASE = 3449
+WORKSPACES_DIR = Path(os.environ.get("PENPOT_WORKSPACES_DIR", Path.home() / ".penpot/penpot_workspaces"))
+
+# Service groups for per-process memory, matched in order against `ps` args.
+GROUPS = [
+    ("fe_shadow", re.compile(r"shadow\.cljs\.devtools\.cli.*watch main worker")),
+    ("exp_shadow", re.compile(r"shadow\.cljs\.devtools\.cli.*watch")),
+    ("backend", re.compile(r"-m app\.main")),
+    ("storybook", re.compile(r"storybook|watch-storybook\.js")),
+    ("fe_tools", re.compile(r"scripts/watch\.js|build-libs\.js|esbuild")),
+    ("exp_node", re.compile(r"node target/app\.js")),
+    ("mcp", re.compile(r"penpot/mcp|mcp/packages|node dist/index\.js")),
+    ("serena", re.compile(r"serena|clojure-lsp|rust-analyzer|tsserver|typescript-language-server")),
+    ("wasm_build", re.compile(r"rustc|clang|cargo|emcc|wasm-ld|wasm-opt")),
+]
+GROUP_NAMES = [g for g, _ in GROUPS] + ["other"]
+
+SAMPLE_FIELDS = ["elapsed_s", "cgroup_mb", "cgroup_peak_mb", "anon_mb", "file_mb", "cpu_cores",
+                 "host_used_mb", "host_swap_mb"] + [f"{g}_mb" for g in GROUP_NAMES]
+
+BUILD_RE = re.compile(r"\[:(\w+)\] Build completed\. \((\d+) files, (\d+) compiled, (\d+) warnings, ([\d.]+)s\)")
+CARGO_RE = re.compile(r"Finished .*target\(s\) in ([^\n]+)")
+
+# Steady-state window of section 3.1, in seconds after the start command.
+STEADY_WINDOW = (270, 510)
+
+
+def container_name(ws):
+    return f"penpot-devenv-ws{ws}-main"
+
+
+def https_port(ws):
+    return HTTPS_PORT_BASE + ws * PORT_STRIDE
+
+
+def sh(args, timeout=30):
+    """Runs a command and returns its stdout, or None when it fails."""
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def dexec(container, *args, user=None, timeout=30):
+    cmd = ["docker", "exec", container]
+    if user:
+        cmd += ["sudo", "-u", user]
+    return sh(cmd + list(args), timeout=timeout)
+
+
+def container_running(container):
+    out = sh(["docker", "inspect", "-f", "{{.State.Running}}", container])
+    return out is not None and out.strip() == "true"
+
+
+def host_meminfo():
+    info = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            k, v = line.split(":", 1)
+            info[k] = int(v.split()[0])
+    used = (info["MemTotal"] - info["MemAvailable"]) // 1024
+    swap = (info["SwapTotal"] - info["SwapFree"]) // 1024
+    return used, swap
+
+
+class Recorder:
+    """Shared state of one run: start time, events, and the stop signal."""
+
+    def __init__(self, out):
+        self.out = out
+        self.t0 = time.monotonic()
+        self.stop = threading.Event()
+        self.lock = threading.Lock()
+        self.events = {}
+        self.events_file = open(out / "events.csv", "w", newline="")
+        self.events_csv = csv.writer(self.events_file)
+        self.events_csv.writerow(["elapsed_s", "event", "detail"])
+
+    def elapsed(self):
+        return time.monotonic() - self.t0
+
+    def event(self, name, detail=""):
+        with self.lock:
+            if name in self.events:
+                return
+            t = round(self.elapsed(), 1)
+            self.events[name] = (t, detail)
+            self.events_csv.writerow([t, name, detail])
+            self.events_file.flush()
+        print(f"[{t:7.1f}s] {name} {detail}", flush=True)
+
+    def has(self, *names):
+        with self.lock:
+            return all(n in self.events for n in names)
+
+
+def sampler(rec, container, interval, csv_path):
+    """Samples memory and CPU of the container every `interval` seconds."""
+    with open(csv_path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=SAMPLE_FIELDS)
+        w.writeheader()
+        prev_cpu = None
+        while not rec.stop.is_set():
+            tick = time.monotonic()
+            if container_running(container):
+                row = sample_once(container)
+                if row is not None:
+                    usage, wall = row.pop("_cpu_usec"), row.pop("_wall")
+                    if prev_cpu and usage is not None:
+                        row["cpu_cores"] = round((usage - prev_cpu[0]) / 1e6 / (wall - prev_cpu[1]), 2)
+                    prev_cpu = (usage, wall) if usage is not None else None
+                    row["elapsed_s"] = round(rec.elapsed(), 1)
+                    row["host_used_mb"], row["host_swap_mb"] = host_meminfo()
+                    w.writerow(row)
+                    f.flush()
+            rec.stop.wait(max(0.0, interval - (time.monotonic() - tick)))
+
+
+def sample_once(container):
+    script = (
+        "cat /sys/fs/cgroup/memory.current; "
+        "cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0; "
+        "grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat; "
+        "grep '^usage_usec' /sys/fs/cgroup/cpu.stat; "
+        "echo ---; ps -ww -eo rss,args"
+    )
+    wall = time.monotonic()
+    out = dexec(container, "sh", "-c", script)
+    if out is None or "---" not in out:
+        return None
+    head, procs = out.split("---", 1)
+    lines = head.split()
+    try:
+        current, peak = int(lines[0]), int(lines[1])
+        stat = dict(zip(lines[2::2], lines[3::2]))
+        anon, file_, usage = int(stat["anon"]), int(stat["file"]), int(stat["usage_usec"])
+    except (IndexError, KeyError, ValueError):
+        return None
+    mb = dict.fromkeys(GROUP_NAMES, 0.0)
+    for line in procs.splitlines()[1:]:
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        rss, args = int(parts[0]), parts[1]
+        group = next((g for g, rx in GROUPS if rx.search(args)), "other")
+        mb[group] += rss / 1024
+    row = {f"{g}_mb": int(v) for g, v in mb.items()}
+    row.update(cgroup_mb=current // 2**20, cgroup_peak_mb=peak // 2**20,
+               anon_mb=anon // 2**20, file_mb=file_ // 2**20,
+               cpu_cores="", _cpu_usec=usage, _wall=wall)
+    return row
+
+
+def pane(container, target, lines=20000):
+    return dexec(container, "tmux", "capture-pane", "-p", "-J", "-t", target, "-S", f"-{lines}",
+                 user="penpot") or ""
+
+
+def watcher(rec, container):
+    """Records the first time each milestone of the start is reached."""
+    while not rec.stop.is_set():
+        if not rec.has("container_running"):
+            if container_running(container):
+                rec.event("container_running")
+            rec.stop.wait(1)
+            continue
+
+        if not rec.has("tmux_session"):
+            if dexec(container, "tmux", "has-session", "-t", "penpot", user="penpot") is not None:
+                rec.event("tmux_session")
+
+        windows = dexec(container, "tmux", "list-windows", "-t", "penpot", "-F", "#W", user="penpot") or ""
+        windows = windows.splitlines()
+        if "frontend watch" in windows:
+            rec.event("setup_done")
+        for w in ("mcp", "serena"):
+            if w in windows:
+                rec.event(f"{w}_window")
+
+        if "frontend watch" in windows and not rec.has("fe_main_built", "fe_worker_built", "fe_storybook_built"):
+            text = pane(container, "penpot:frontend watch")
+            m = CARGO_RE.search(text)
+            if m:
+                rec.event("fe_wasm_built", m.group(1).strip())
+            if "shadow-cljs - server version" in text:
+                rec.event("fe_shadow_started")
+            for m in BUILD_RE.finditer(text):
+                rec.event(f"fe_{m.group(1)}_built",
+                          f"files={m.group(2)} compiled={m.group(3)} warnings={m.group(4)} secs={m.group(5)}")
+            if "Build failure" in text:
+                rec.event("fe_build_failure")
+
+        if "exporter" in windows and not rec.has("exp_main_built"):
+            text = pane(container, "penpot:exporter.0")
+            m = CARGO_RE.search(text)
+            if m:
+                rec.event("exp_wasm_built", m.group(1).strip())
+            m = BUILD_RE.search(text)
+            if m:
+                rec.event("exp_main_built",
+                          f"files={m.group(2)} compiled={m.group(3)} warnings={m.group(4)} secs={m.group(5)}")
+
+        if not rec.has("exp_node_started"):
+            if dexec(container, "pgrep", "-f", "node target/app.js") is not None:
+                rec.event("exp_node_started")
+
+        if not rec.has("backend_ready"):
+            code = dexec(container, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "2",
+                         "http://127.0.0.1:6060/api/main/methods/get-profile")
+            if code and code.strip() not in ("", "000"):
+                rec.event("backend_ready", f"http={code.strip()}")
+
+        if not rec.has("storybook_ready"):
+            code = dexec(container, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "2",
+                         "http://127.0.0.1:3451/")
+            if code and code.strip() == "200":
+                rec.event("storybook_ready")
+
+        rec.stop.wait(2)
+
+
+def editor_probe(rec, ws, file_url, ready_selector, deadline_s):
+    """Logs in through the UI and opens a file, retrying until it works."""
+    email = os.environ.get("PENPOT_BASELINE_EMAIL")
+    password = os.environ.get("PENPOT_BASELINE_PASSWORD")
+    if not (email and password and file_url):
+        rec.event("editor_probe_skipped", "no credentials or --file-url")
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        rec.event("editor_probe_skipped", "playwright not installed")
+        return
+
+    while not rec.stop.is_set() and not rec.has("fe_main_built", "fe_worker_built", "backend_ready"):
+        rec.stop.wait(2)
+    if rec.stop.is_set():
+        return
+
+    base = f"https://localhost:{https_port(ws)}"
+    url = file_url if file_url.startswith("http") else base + file_url
+    log = open(rec.out / "editor-probe.log", "w")
+    exe = shutil.which("chromium") or shutil.which("google-chrome")
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, executable_path=exe)
+        attempt = 0
+        while not rec.stop.is_set() and rec.elapsed() < deadline_s:
+            attempt += 1
+            ctx = browser.new_context(ignore_https_errors=True, viewport={"width": 1600, "height": 1000})
+            page = ctx.new_page()
+            try:
+                t_start = rec.elapsed()
+                page.goto(f"{base}/#/auth/login", timeout=120_000)
+                page.fill("input[name=email]", email, timeout=120_000)
+                page.fill("input[name=password]", password)
+                page.keyboard.press("Enter")
+                page.wait_for_url(re.compile(r"dashboard"), timeout=60_000)
+                t_login = rec.elapsed()
+                page.goto(url, timeout=120_000)
+                for sel in ready_selector:
+                    page.wait_for_selector(sel, timeout=180_000)
+                t_ready = rec.elapsed()
+                rec.event("editor_ready",
+                          f"attempt={attempt} login_s={t_login - t_start:.1f} open_s={t_ready - t_login:.1f}")
+                page.screenshot(path=str(rec.out / "editor.png"))
+                ctx.close()
+                break
+            except Exception as e:
+                log.write(f"[{rec.elapsed():.1f}s] attempt {attempt}: {type(e).__name__}: {e}\n")
+                log.flush()
+                ctx.close()
+                rec.stop.wait(5)
+        browser.close()
+
+
+def final_snapshot(container, out):
+    """Saves heaps, processes and every tmux pane at the end of the run."""
+    ps = dexec(container, "ps", "-ww", "-eo", "pid,rss,pcpu,etime,args", "--sort=-rss") or ""
+    (out / "ps.txt").write_text(ps)
+    heap = []
+    for line in ps.splitlines()[1:]:
+        parts = line.split(None, 4)
+        if len(parts) == 5 and re.search(r"(^|/)java\s", parts[4] + " "):
+            pid = parts[0]
+            heap.append(f"=== pid {pid}: {parts[4][:300]}")
+            flags = dexec(container, "/opt/jdk/bin/jcmd", pid, "VM.flags", user="penpot") or ""
+            m = re.search(r"-XX:MaxHeapSize=(\d+)", flags)
+            heap.append(f"MaxHeapSize={m.group(1) if m else '?'}")
+            gc = re.findall(r"-XX:\+Use\w+GC", flags)
+            heap.append(f"GC={','.join(gc)}")
+            heap.append(dexec(container, "/opt/jdk/bin/jcmd", pid, "GC.heap_info", user="penpot") or "")
+    (out / "heap.txt").write_text("\n".join(heap))
+    panes = out / "panes"
+    panes.mkdir(exist_ok=True)
+    listing = dexec(container, "tmux", "list-panes", "-a", "-F", "#{window_index}.#{pane_index}\t#W",
+                    user="penpot") or ""
+    for line in listing.splitlines():
+        idx, name = line.split("\t", 1)
+        safe = re.sub(r"[^\w.-]+", "_", f"{idx}-{name}")
+        (panes / f"{safe}.txt").write_text(pane(container, f"penpot:{idx}", 50000))
+
+
+def write_meta(out, args, cwd, started, start_mem):
+    image = sh(["docker", "inspect", "-f", "{{.Config.Image}}", container_name(args.ws)]) or ""
+    image_id = sh(["docker", "image", "inspect", "-f", "{{.Id}} {{.Created}}",
+                   (image.strip() or "penpotapp/devenv:latest")]) or ""
+    commit = sh(["git", "-C", str(cwd), "log", "-1", "--format=%H %cd %s", "--date=iso"]) or ""
+    used, swap = start_mem
+    meta = {
+        "label": args.label,
+        "date": started,
+        "host": os.uname().nodename,
+        "kernel": os.uname().release,
+        "cpus": os.cpu_count(),
+        "host_used_mb_at_start": used,
+        "host_swap_mb_at_start": swap,
+        "workspace": f"ws{args.ws}",
+        "cwd": str(cwd),
+        "commit": commit.strip(),
+        "image": image.strip(),
+        "image_id": image_id.strip(),
+        "command": args.command,
+        "duration_s": args.duration,
+        "interval_s": args.interval,
+        "file_url": args.file_url,
+        "ready_selector": args.ready_selector,
+    }
+    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+
+
+def cmd_run(args):
+    container = container_name(args.ws)
+    if sh(["docker", "inspect", container]) is not None:
+        sys.exit(f"{container} exists; remove it first so the start is from nothing")
+    if not args.command:
+        sys.exit("give the start command after --")
+    cwd = Path(args.cwd) if args.cwd else WORKSPACES_DIR / f"ws{args.ws}"
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    started, start_mem = time.strftime("%Y-%m-%dT%H:%M:%S%z"), host_meminfo()
+    rec = Recorder(out)
+    start_log = open(out / "start.log", "w")
+    proc = subprocess.Popen(args.command, cwd=cwd, stdout=start_log, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL)
+    rec.event("start_command", " ".join(args.command))
+
+    threads = [
+        threading.Thread(target=sampler, args=(rec, container, args.interval, out / "samples.csv"), daemon=True),
+        threading.Thread(target=watcher, args=(rec, container), daemon=True),
+        threading.Thread(target=editor_probe,
+                         args=(rec, args.ws, args.file_url, args.ready_selector, args.duration), daemon=True),
+    ]
+    for t in threads:
+        t.start()
+
+    try:
+        while rec.elapsed() < args.duration:
+            if proc.poll() is not None and not rec.has("start_command_done"):
+                rec.event("start_command_done", f"exit={proc.returncode}")
+                if proc.returncode != 0:
+                    print("start command failed; see start.log", file=sys.stderr)
+                    break
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("interrupted; writing what was measured", file=sys.stderr)
+    rec.stop.set()
+    for t in threads:
+        t.join(timeout=60)
+    write_meta(out, args, cwd, started, start_mem)
+    if container_running(container):
+        final_snapshot(container, out)
+    rec.events_file.close()
+    print(summarize(out))
+    (out / "summary.md").write_text(summarize(out) + "\n")
+
+
+def read_samples(run_dir):
+    with open(run_dir / "samples.csv") as f:
+        rows = list(csv.DictReader(f))
+    return [{k: float(v) if v not in ("", None) else None for k, v in r.items()} for r in rows]
+
+
+def read_events(run_dir):
+    with open(run_dir / "events.csv") as f:
+        return {r["event"]: (float(r["elapsed_s"]), r["detail"]) for r in csv.DictReader(f)}
+
+
+def run_stats(run_dir):
+    rows = read_samples(run_dir)
+    lo, hi = STEADY_WINDOW
+    steady = [r for r in rows if lo <= r["elapsed_s"] <= hi]
+    stats = {"peak_mb": max((r["cgroup_peak_mb"] or r["cgroup_mb"] for r in rows), default=0),
+             "max_sample_mb": max((r["cgroup_mb"] for r in rows), default=0),
+             "steady_mb": statistics.mean(r["cgroup_mb"] for r in steady) if steady else None,
+             "steady_anon_mb": statistics.mean(r["anon_mb"] for r in steady) if steady else None,
+             "groups": {}}
+    for g in GROUP_NAMES:
+        col = f"{g}_mb"
+        stats["groups"][g] = (max((r[col] for r in rows), default=0),
+                              statistics.mean(r[col] for r in steady) if steady else None)
+    return stats
+
+
+def fmt(v, unit=""):
+    return "—" if v is None else f"{v:.0f}{unit}"
+
+
+def summarize(run_dir):
+    run_dir = Path(run_dir)
+    stats, events = run_stats(run_dir), read_events(run_dir)
+    lines = [f"# {run_dir.name}", "",
+             f"Peak (memory.peak): {fmt(stats['peak_mb'])} MiB; steady {STEADY_WINDOW[0]}–{STEADY_WINDOW[1]} s: "
+             f"{fmt(stats['steady_mb'])} MiB (anon {fmt(stats['steady_anon_mb'])} MiB)", "",
+             "| Group | Peak MiB | Steady MiB |", "|---|---|---|"]
+    for g, (peak, steady) in stats["groups"].items():
+        lines.append(f"| {g} | {fmt(peak)} | {fmt(steady)} |")
+    lines += ["", "| Event | Elapsed s | Detail |", "|---|---|---|"]
+    for name, (t, detail) in sorted(events.items(), key=lambda kv: kv[1][0]):
+        lines.append(f"| {name} | {t:.1f} | {detail} |")
+    return "\n".join(lines)
+
+
+def cmd_summary(args):
+    dirs = [Path(d) for d in args.dirs]
+    if len(dirs) == 1:
+        print(summarize(dirs[0]))
+        return
+    all_stats = [run_stats(d) for d in dirs]
+    all_events = [read_events(d) for d in dirs]
+    head = "| | " + " | ".join(d.name for d in dirs) + " | mean | spread |"
+    sep = "|---" * (len(dirs) + 3) + "|"
+    lines = [head, sep]
+
+    def row(label, values):
+        nums = [v for v in values if v is not None]
+        mean = statistics.mean(nums) if nums else None
+        spread = (max(nums) - min(nums)) if len(nums) > 1 else None
+        lines.append(f"| {label} | " + " | ".join(fmt(v) for v in values) + f" | {fmt(mean)} | {fmt(spread)} |")
+
+    row("peak MiB", [s["peak_mb"] for s in all_stats])
+    row("steady MiB", [s["steady_mb"] for s in all_stats])
+    row("steady anon MiB", [s["steady_anon_mb"] for s in all_stats])
+    for g in GROUP_NAMES:
+        row(f"{g} peak MiB", [s["groups"][g][0] for s in all_stats])
+        row(f"{g} steady MiB", [s["groups"][g][1] for s in all_stats])
+    names = sorted({n for e in all_events for n in e},
+                   key=lambda n: statistics.mean([e[n][0] for e in all_events if n in e]))
+    for n in names:
+        row(f"{n} s", [e[n][0] if n in e else None for e in all_events])
+    print("\n".join(lines))
+
+
+def du(path):
+    out = sh(["du", "-sb", str(path)], timeout=600)
+    return int(out.split()[0]) if out else 0
+
+
+def cmd_disk(args):
+    root = Path(args.path) if args.path else WORKSPACES_DIR / f"ws{args.ws}"
+    cats = {
+        "render-wasm/target": ["render-wasm/target"],
+        "tmp": ["tmp"],
+        "backend/assets, backend/logs": ["backend/assets", "backend/logs"],
+        "build output (.shadow-cljs, resources/public, target)": [],
+        ".pnpm-store": [".pnpm-store"],
+        ".lsp, .clj-kondo": [".lsp", ".clj-kondo"],
+        ".git": [".git"],
+    }
+    for d in ("frontend", "common", "exporter", "backend", "library", "plugins", "mcp"):
+        cats["build output (.shadow-cljs, resources/public, target)"] += [f"{d}/.shadow-cljs", f"{d}/target"]
+    cats["build output (.shadow-cljs, resources/public, target)"] += ["frontend/resources/public"]
+    results = []
+    for name, rels in cats.items():
+        results.append((name, sum(du(root / r) for r in rels if (root / r).exists())))
+    nm = sh(["find", str(root), "-path", str(root / "tmp"), "-prune", "-o", "-name", "node_modules",
+             "-type", "d", "-prune", "-print"], timeout=600) or ""
+    results.append(("node_modules (outside tmp/)", sum(du(p) for p in nm.split("\n") if p)))
+    total = du(root)
+    tracked = sh(["git", "-C", str(root), "ls-files", "-z"])
+    results.append(("tracked files (count)", len(tracked.split("\0")) - 1 if tracked else 0))
+    lines = [f"# Disk: {root}", "", "| What | GB |", "|---|---|"]
+    for name, size in results:
+        lines.append(f"| {name} | {size if 'count' in name else round(size / 1e9, 2)} |")
+    lines.append(f"| **total** | **{round(total / 1e9, 2)}** |")
+    vol = f"penpotdev_ws{args.ws}_user_data"
+    vol_du = sh(["docker", "run", "--rm", "--entrypoint", "du", "-v", f"{vol}:/v:ro",
+                 "penpotapp/devenv:latest", "-d", "3", "-b", "-t", "100M", "/v"], timeout=600)
+    if vol_du:
+        lines += ["", f"Home volume {vol} (entries of 100 MB or more):", "", "| Path | GB |", "|---|---|"]
+        for line in sorted(vol_du.splitlines(), key=lambda l: -int(l.split()[0])):
+            size, path = line.split(None, 1)
+            lines.append(f"| {path} | {round(int(size) / 1e9, 2)} |")
+    text = "\n".join(lines)
+    print(text)
+    if args.out:
+        Path(args.out).write_text(text + "\n")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="measure one workspace start")
+    r.add_argument("--ws", type=int, required=True)
+    r.add_argument("--out", required=True, help="directory for the run's files")
+    r.add_argument("--label", default="")
+    r.add_argument("--cwd", help="directory to run the start command in (default: the workspace)")
+    r.add_argument("--duration", type=int, default=900, help="seconds to sample (default 900)")
+    r.add_argument("--interval", type=float, default=10, help="seconds between samples (default 10)")
+    r.add_argument("--file-url", help="file to open: a workspace URL, or its path after the host")
+    r.add_argument("--ready-selector", action="append",
+                   help="CSS selector that must appear for the file to count as open; repeatable "
+                        "(default: the wasm viewport's canvas and a layer row)")
+    r.add_argument("command", nargs=argparse.REMAINDER)
+    r.set_defaults(func=cmd_run)
+
+    d = sub.add_parser("disk", help="disk per category of a workspace")
+    d.add_argument("--ws", type=int, required=True)
+    d.add_argument("--path", help="workspace directory (default: the slot's directory)")
+    d.add_argument("--out")
+    d.set_defaults(func=cmd_disk)
+
+    s = sub.add_parser("summary", help="summarize one run, or compare several")
+    s.add_argument("dirs", nargs="+")
+    s.set_defaults(func=cmd_summary)
+
+    args = ap.parse_args()
+    if args.cmd == "run" and not args.ready_selector:
+        args.ready_selector = ["[class*=viewport_wasm__viewport] canvas", "[class*=layer_item__layer-row]"]
+    if getattr(args, "command", None) and args.command[:1] == ["--"]:
+        args.command = args.command[1:]
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

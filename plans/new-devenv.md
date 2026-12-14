@@ -3899,6 +3899,24 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
 | 0.12 | Is `ref/pdv`'s write-access grant all that rootless Docker needs? | on the colleague's rootless setup: the live harness in ws0, in a copied wsN and in a worktree; note every failure | rootless stays unsupported and the document says so |
 | 0.11 | Does `pdv`'s Python run on every setup the team uses? | a small script that finds the checkout, reads a TOML file with `tomllib` and talks bencode to a shadow-cljs server, with the standard library only, on the Linux distributions in use, macOS and WSL, from the host and from the container; note which need Python 3.11 installed | the launcher's message names the install for each setup that lacks it; a setup with no way to get 3.11 is written down |
 
+**Answers**
+
+- **0.1: yes, repeatable.** Three cold starts of ws2 on `develop` at
+  `2b9ec9ec35`, image of 2026-12-06, `./manage.sh run-devenv --ws 2
+  --agentic`, on the machine of section 3, sampled by
+  `scripts/devenv-baseline` (item 1.1). Results and method are in
+  `measurements/2026-12-14/`. The editor has a file open at 180–189 s.
+  Peak memory is 18.1–18.3 GiB, steady (270–510 s) 14.7–15.0 GiB, at rest
+  (600–900 s) 13.6–13.9 GiB. The container uses 8.9 cores over the first
+  180 s and 0.2 at rest. The machine is still the reference, so the targets
+  stand. They are measured from this baseline, which has a working Serena
+  (3.3 GiB steady). Without Serena the steady figure is 11.6 GiB, against
+  section 3.1's 11.1 GiB.
+- **0.6, second question only: a normal indexing run peaks at about
+  4.4 GiB** (3.9–4.7 GiB) for every language server together, in a workspace
+  with no stray checkouts. The first question, Serena in ws1 with its three
+  checkouts, is still open.
+
 **Before phase 3**
 
 | # | Question | How to try it | If the answer is no |

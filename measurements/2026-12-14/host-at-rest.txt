@@ -1,0 +1,11 @@
+2026-12-14T08:55:35+01:00
+               total        used        free      shared  buff/cache   available
+Mem:           31798        6331       13944         243       12147       25466
+Swap:          31742        2186       29556
+
+NAME                      MEM USAGE / LIMIT     CPU %
+jarvis-jarvis-1           124MiB / 31.05GiB     0.00%
+jarvis-tunnel-1           37.24MiB / 31.05GiB   0.45%
+buildx_buildkit_penpot0   16.19MiB / 31.05GiB   0.00%
+
+ 08:55:37 up 4 days, 14:07,  1 user,  load average: 0.44, 0.38, 0.49

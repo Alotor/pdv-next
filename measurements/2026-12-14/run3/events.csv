@@ -1,0 +1,19 @@
+elapsed_s,event,detail
+0.0,start_command,./manage.sh run-devenv --ws 2 --agentic
+2.1,container_running,
+3.0,start_command_done,exit=0
+3.1,tmux_session,
+5.4,setup_done,
+5.5,exp_wasm_built,0.18s
+7.9,mcp_window,
+7.9,serena_window,
+25.1,storybook_ready,
+64.9,exp_main_built,files=374 compiled=309 warnings=0 secs=26.25
+65.1,exp_node_started,
+67.6,backend_ready,http=200
+88.1,fe_wasm_built,1m 19s
+105.1,fe_shadow_started,
+162.8,fe_storybook_built,files=583 compiled=527 warnings=0 secs=57.38
+162.8,fe_main_built,files=1292 compiled=1272 warnings=0 secs=57.72
+162.8,fe_worker_built,files=1041 compiled=1039 warnings=0 secs=58.31
+179.9,editor_ready,attempt=1 login_s=5.9 open_s=9.2
