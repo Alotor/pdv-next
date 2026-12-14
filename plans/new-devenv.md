@@ -3927,22 +3927,6 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   4.4 GiB** (3.9–4.7 GiB) for every language server together, in a workspace
   with no stray checkouts. The first question, Serena in ws1 with its three
   checkouts, is still open.
-<<<<<<< Updated upstream
-=======
-- **0.27: `:exclude-when-defined-by` for the macro does not work; fix
-  the hook and exclude `sm$`.** In the devenv image (`clj-kondo
-  v2026.10.20`), analysis of
-  `backend/src/app/rpc/management/nitrate.clj` showed the old
-  `hooks.export/service-defmethod` rewrite as `(declare <gensym>)` plus
-  a fake `defmethod`, so `:defined-by` was `clojure.core/declare` (42
-  public vars such as `authenticate343`), not
-  `app.util.services/defmethod`. After rewriting the hook to match the
-  real macro (`def sm$name …`), analysis reports `sm$authenticate` etc.
-  with `:defined-by clojure.core/def`. Item 1.22 therefore keeps the
-  hook aligned with the macro and adds
-  `:clojure-lsp/unused-public-var {:exclude-regex ["sm\\$.*"]}` in
-  `.clj-kondo/config.edn`; no `.lsp/config.edn` and no turning the
-  linter off.
 - **0.31: no, not on Zulu 27.28.** On the devenv image's JDK
   (`Zulu27.28+101-CA`, OpenJDK 27+35, 2026-09-15), with `_env`'s
   flags (`-XX:+UseShenandoahGC`, `-XX:ShenandoahGCMode=generational`,
@@ -3959,7 +3943,6 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   the failure `ref/pdv`'s author saw, or that a rarer workload is still
   needed; neither justifies changing every developer's collector without
   a repro. `ref/pdv` may keep its G1 override.
->>>>>>> Stashed changes
 
 **Before phase 3**
 
