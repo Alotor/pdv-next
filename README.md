@@ -31,9 +31,13 @@ memory and no CPU.
 | `plans/` | The research, design and execution plans |
 | `ref/pdv/` | Submodule: [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper around `manage.sh`, the starting point of the design; the plans call it `ref/pdv`. Reference only. |
 | `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). Reference only. |
+| `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
+| `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
+| `scripts/` | Scripts bound for Penpot's `scripts/`, such as the baseline script |
+| `measurements/` | Baseline measurements, one folder per date |
 
 New code goes at the top level or in a subfolder until it moves into
-Penpot.
+Penpot. `devenv/` and `scripts/` keep the paths they will have there.
 
 ## The plans
 

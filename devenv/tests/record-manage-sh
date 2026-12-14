@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Records the docker compose calls manage.sh makes for the shared infra and
+# for ws0, ws1 and ws5, through a docker shim that writes its arguments and
+# environment instead of running anything. test_compose.py compares pdv's
+# calls with these files.
+#
+# Usage: devenv/tests/record-manage-sh PENPOT_CHECKOUT
+set -euo pipefail
+
+checkout=$(cd "${1:?usage: record-manage-sh PENPOT_CHECKOUT}" && pwd -P)
+out="$(cd "$(dirname "$0")" && pwd)/fixtures/manage-sh"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/home" "$out"
+
+# /proc/$$/environ is the environment the shim was started with, untouched
+# by anything bash exports itself.
+cat > "$tmp/bin/docker" <<EOF
+#!/usr/bin/env bash
+{
+  printf 'CWD\t%s\n' "\$(pwd -P)"
+  for a in "\$@"; do printf 'ARG\t%s\n' "\$a"; done
+  tr '\0' '\n' < /proc/\$\$/environ | sed 's/^/ENV\t/'
+  printf 'END\n'
+} >> "$tmp/calls"
+EOF
+chmod +x "$tmp/bin/docker"
+
+workspaces=/workspaces
+record() {
+    local name="$1"; shift
+    : > "$tmp/calls"
+    (cd "$checkout" && env -i HOME="$tmp/home" PATH="$tmp/bin:/usr/bin:/bin" \
+        PENPOT_WORKSPACES_DIR="$workspaces" bash ./manage.sh "$@" >/dev/null)
+    python3 - "$tmp/calls" "$out/$name.json" "$checkout" "$tmp/home" "$tmp/bin:/usr/bin:/bin" \
+        "$(id -u)" "$(git -C "$checkout" rev-parse HEAD)" "$*" <<'PY'
+import json, sys
+calls_file, out, checkout, home, path, uid, commit, command = sys.argv[1:]
+
+def generic(v):
+    # Machine-specific values become placeholders the test fills in.
+    for real, ph in ((path, "{path}"), (home, "{home}"), (checkout, "{checkout}")):
+        v = v.replace(real, ph)
+    return v
+
+calls, cur = [], None
+for line in open(calls_file).read().splitlines():
+    if line == "END":
+        calls.append(cur); cur = None; continue
+    kind, _, value = line.partition("\t")
+    cur = cur or {"argv": [], "env": {}}
+    if kind == "CWD":
+        cur["cwd"] = generic(value)
+    elif kind == "ARG":
+        cur["argv"].append(value)
+    elif kind == "ENV":
+        k, _, v = value.partition("=")
+        cur["env"][k] = "{uid}" if k == "CURRENT_USER_ID" and v == uid else generic(v)
+compose = [c for c in calls if c["argv"][:1] == ["compose"]]
+json.dump({"manage_sh_commit": commit, "command": f"./manage.sh {command}",
+           "workspaces_dir": "/workspaces",
+           "calls": [{"argv": ["docker"] + c["argv"], "env": c["env"], "cwd": c["cwd"]} for c in compose]},
+          open(out, "w"), indent=2)
+open(out, "a").write("\n")
+PY
+    echo "recorded $name.json"
+}
+
+record infra stop-devenv --all
+for n in 0 1 5; do
+    record "ws$n" log-devenv --ws "$n"
+done
+cp "$checkout/docker/devenv/defaults.env" "$out/defaults.env"

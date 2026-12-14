@@ -1,0 +1,159 @@
+"""Instance(n): the names, ports, paths and database numbers of workspace wsN.
+
+Pure: everything is computed from n, the ws0 values of defaults.env, the
+checkout and the workspaces directory.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+PORT_STRIDE = 10000
+PORT_MAX = 65535
+
+
+@dataclass(frozen=True)
+class Ports:
+    """Published host ports; ws0's are the bases in defaults.env."""
+
+    public_https: int
+    public_http: int
+    mcp: int
+    mcp_repl: int
+    serena: int
+    serena_dashboard: int
+    opencode: int
+    opencode_service: int
+    mdts: int
+    storybook: int
+
+    def offset(self, n: int) -> "Ports":
+        return Ports(**{f.name: getattr(self, f.name) + n * PORT_STRIDE for f in fields(self)})
+
+    def highest(self) -> int:
+        return max(getattr(self, f.name) for f in fields(self))
+
+
+# The defaults.env variable that holds each port, in manage.sh's order.
+PORT_VARS = {
+    "public_https": "PENPOT_PUBLIC_HTTPS_PORT",
+    "public_http": "PENPOT_PUBLIC_HTTP_PORT",
+    "mcp": "PENPOT_MCP_SERVER_PORT",
+    "mcp_repl": "PENPOT_MCP_REPL_PORT",
+    "storybook": "PENPOT_STORYBOOK_PORT",
+    "serena": "SERENA_EXTERNAL_PORT",
+    "opencode": "OPENCODE_EXTERNAL_PORT",
+    "opencode_service": "OPENCODE_SERVICE_EXTERNAL_PORT",
+    "mdts": "MDTS_EXTERNAL_PORT",
+    "serena_dashboard": "SERENA_DASHBOARD_EXTERNAL_PORT",
+}
+
+
+class InvalidWorkspace(ValueError):
+    pass
+
+
+def bases_from_defaults(defaults: Mapping[str, str]) -> Ports:
+    missing = [v for v in PORT_VARS.values() if v not in defaults]
+    if missing:
+        raise KeyError(f"defaults.env has no {', '.join(missing)}")
+    return Ports(**{name: int(defaults[var]) for name, var in PORT_VARS.items()})
+
+
+def max_index(bases: Ports) -> int:
+    """The highest n whose ports all fit in 16 bits."""
+    return (PORT_MAX - bases.highest()) // PORT_STRIDE
+
+
+def parse_ws(raw: str | int, bases: Ports) -> int:
+    """A workspace number from --ws, checked against the port range."""
+    text = str(raw)
+    if not text.isdigit():
+        raise InvalidWorkspace(f"invalid --ws value: '{text}' (expected a number, e.g. --ws 0, --ws 1)")
+    n, top = int(text), max_index(bases)
+    if n > top:
+        raise InvalidWorkspace(
+            f"invalid --ws value: '{text}' (the highest is --ws {top}; "
+            f"higher numbers would overflow the 16-bit TCP port range)")
+    return n
+
+
+@dataclass(frozen=True)
+class Instance:
+    n: int
+    bases: Ports
+    checkout: Path
+    workspaces_dir: Path
+
+    def __post_init__(self):
+        parse_ws(self.n, self.bases)
+
+    @property
+    def name(self) -> str:
+        return f"ws{self.n}"
+
+    @property
+    def project(self) -> str:
+        return f"penpotdev-{self.name}"
+
+    @property
+    def container(self) -> str:
+        return f"penpot-devenv-{self.name}-main"
+
+    @property
+    def user_data_volume(self) -> str:
+        return f"penpotdev_{self.name}_user_data"
+
+    @property
+    def ports(self) -> Ports:
+        return self.bases.offset(self.n)
+
+    @property
+    def source_path(self) -> Path:
+        """The checkout mounted into the container: ws0's own, or wsN's copy."""
+        return self.checkout if self.n == 0 else self.workspaces_dir / self.name
+
+    @property
+    def public_uri(self) -> str:
+        return f"https://localhost:{self.ports.public_https}"
+
+    @property
+    def redis_db(self) -> int:
+        return self.n
+
+    @property
+    def test_db(self) -> str:
+        return "penpot_test" if self.n == 0 else f"penpot_test_{self.name}"
+
+    @property
+    def test_redis_db(self) -> int:
+        """Test databases start after the ones every runtime backend can take."""
+        return max_index(self.bases) + 1 + self.n
+
+    @property
+    def tenant(self) -> str:
+        return f"devenv-{self.name}"
+
+    def env_overrides(self) -> list[tuple[str, str]]:
+        """The per-instance compose variables, which win over defaults.env."""
+        p = self.ports
+        return [
+            ("PENPOT_MAIN_CONTAINER_NAME", self.container),
+            ("PENPOT_USER_DATA_VOLUME", self.user_data_volume),
+            ("PENPOT_PUBLIC_URI", self.public_uri),
+            ("PENPOT_REDIS_URI", f"redis://valkey/{self.redis_db}"),
+            ("PENPOT_TEST_DATABASE_URI", f"postgresql://postgres/{self.test_db}"),
+            ("PENPOT_TEST_REDIS_URI", f"redis://valkey/{self.test_redis_db}"),
+            ("PENPOT_PUBLIC_HTTPS_PORT", str(p.public_https)),
+            ("PENPOT_PUBLIC_HTTP_PORT", str(p.public_http)),
+            ("PENPOT_MCP_SERVER_PORT", str(p.mcp)),
+            ("PENPOT_MCP_REPL_PORT", str(p.mcp_repl)),
+            ("PENPOT_STORYBOOK_PORT", str(p.storybook)),
+            ("SERENA_EXTERNAL_PORT", str(p.serena)),
+            ("OPENCODE_EXTERNAL_PORT", str(p.opencode)),
+            ("OPENCODE_SERVICE_EXTERNAL_PORT", str(p.opencode_service)),
+            ("MDTS_EXTERNAL_PORT", str(p.mdts)),
+            ("SERENA_DASHBOARD_EXTERNAL_PORT", str(p.serena_dashboard)),
+            ("SHADOW_SERVER_URL", f"wss://localhost:{p.public_https}"),
+            ("PENPOT_TENANT", self.tenant),
+        ]

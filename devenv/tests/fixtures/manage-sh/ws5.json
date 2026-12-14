@@ -1,0 +1,49 @@
+{
+  "manage_sh_commit": "45cdf36330fb974789525a002bbbbdf33ea298e5",
+  "command": "./manage.sh log-devenv --ws 5",
+  "workspaces_dir": "/workspaces",
+  "calls": [
+    {
+      "argv": [
+        "docker",
+        "compose",
+        "-p",
+        "penpotdev-ws5",
+        "--env-file",
+        "docker/devenv/defaults.env",
+        "-f",
+        "docker/devenv/docker-compose.main.yml",
+        "logs",
+        "-f",
+        "--tail=50"
+      ],
+      "env": {
+        "HOME": "{home}",
+        "PATH": "{path}",
+        "PWD": "{checkout}",
+        "CURRENT_USER_ID": "{uid}",
+        "PENPOT_SOURCE_PATH": "/workspaces/ws5",
+        "DEVENV_TAG": "latest",
+        "PENPOT_MAIN_CONTAINER_NAME": "penpot-devenv-ws5-main",
+        "PENPOT_USER_DATA_VOLUME": "penpotdev_ws5_user_data",
+        "PENPOT_PUBLIC_URI": "https://localhost:53449",
+        "PENPOT_REDIS_URI": "redis://valkey/5",
+        "PENPOT_TEST_DATABASE_URI": "postgresql://postgres/penpot_test_ws5",
+        "PENPOT_TEST_REDIS_URI": "redis://valkey/11",
+        "PENPOT_PUBLIC_HTTPS_PORT": "53449",
+        "PENPOT_PUBLIC_HTTP_PORT": "53450",
+        "PENPOT_MCP_SERVER_PORT": "54401",
+        "PENPOT_MCP_REPL_PORT": "54403",
+        "PENPOT_STORYBOOK_PORT": "53451",
+        "SERENA_EXTERNAL_PORT": "64181",
+        "OPENCODE_EXTERNAL_PORT": "64280",
+        "OPENCODE_SERVICE_EXTERNAL_PORT": "64180",
+        "MDTS_EXTERNAL_PORT": "64179",
+        "SERENA_DASHBOARD_EXTERNAL_PORT": "64182",
+        "SHADOW_SERVER_URL": "wss://localhost:53449",
+        "PENPOT_TENANT": "devenv-ws5"
+      },
+      "cwd": "{checkout}"
+    }
+  ]
+}

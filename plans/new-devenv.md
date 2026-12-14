@@ -743,10 +743,12 @@ by a script in that directory. The launcher finds the checkout, as
 3. the Penpot checkout of the current directory (its git top level,
    when it has `docker/devenv/`), a workspace copy or a linked
    worktree included,
-4. the `repo` key of the developer's file (section 5.3).
+4. the checkout the launcher lives in, when it runs uninstalled as
+   `./pdv`, the link to `devenv/launcher` at each checkout's root (D31),
+5. the `repo` key of the developer's file (section 5.3).
 
-It then runs that checkout's `pdv` code. A checkout found in step 3
-that is a workspace copy (under `PENPOT_WORKSPACES_DIR/wsN`) makes
+It then runs that checkout's `pdv` code. A checkout found in step 3 or
+4 that is a workspace copy (under `PENPOT_WORKSPACES_DIR/wsN`) makes
 `wsN` the default workspace, so an agent in its slot cannot act on ws0
 by leaving out `--ws`; ws0 from there needs `--repo`, `PENPOT_REPO` or
 the `repo` key. So `pdv` works from any directory: from a folder that holds Penpot, a fork and other projects,

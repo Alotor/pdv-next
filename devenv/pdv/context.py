@@ -1,0 +1,93 @@
+"""What every command receives: the checkout, its defaults, and helpers."""
+
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+
+from . import compose
+from .defaults import load_defaults
+from .instance import Instance, Ports, bases_from_defaults, parse_ws
+
+
+def workspaces_dir(environ: Mapping[str, str]) -> Path:
+    """Where the wsN copies live, chosen as manage.sh chooses it."""
+    if environ.get("PENPOT_WORKSPACES_DIR"):
+        return Path(environ["PENPOT_WORKSPACES_DIR"])
+    home = Path(environ.get("HOME", "~")).expanduser()
+    legacy = home / ".penpot" / "penpot_workspaces"
+    if legacy.is_dir():
+        return legacy
+    data = Path(environ["XDG_DATA_HOME"]) if environ.get("XDG_DATA_HOME") else home / ".local" / "share"
+    return data / "penpot-devenv" / "workspaces"
+
+
+def copy_number(checkout: Path, workspaces: Path) -> int | None:
+    """N when `checkout` is the copy wsN under the workspaces directory."""
+    try:
+        if checkout.resolve().parent != workspaces.resolve():
+            return None
+    except OSError:
+        return None
+    m = re.fullmatch(r"ws(\d+)", checkout.name)
+    return int(m.group(1)) if m else None
+
+
+@dataclass
+class Context:
+    checkout: Path
+    found_by: str
+    environ: Mapping[str, str]
+    code_dir: Path
+
+    @cached_property
+    def defaults(self) -> dict[str, str]:
+        return load_defaults(self.checkout, self.environ)
+
+    @cached_property
+    def bases(self) -> Ports:
+        return bases_from_defaults(self.defaults)
+
+    @cached_property
+    def workspaces_dir(self) -> Path:
+        return workspaces_dir(self.environ)
+
+    @cached_property
+    def default_ws(self) -> int:
+        """wsN when pdv was found from wsN's copy or run as its ./pdv, ws0 otherwise."""
+        if self.found_by not in ("cwd", "launcher"):
+            return 0
+        return copy_number(self.checkout, self.workspaces_dir) or 0
+
+    @cached_property
+    def host(self) -> compose.Host:
+        return compose.Host(
+            home=self.environ.get("HOME", str(Path.home())),
+            path=self.environ.get("PATH", os.defpath),
+            uid=os.getuid(),
+            devenv_tag=self.environ.get("DEVENV_TAG") or "latest",
+        )
+
+    def ws(self, raw: str | int | None) -> int:
+        """The workspace a --ws value names; the default when it is None."""
+        return self.default_ws if raw is None else parse_ws(raw, self.bases)
+
+    def instance(self, n: int) -> Instance:
+        return Instance(n, self.bases, self.checkout, self.workspaces_dir)
+
+    def compose_infra(self, *args: str) -> compose.ComposeCall:
+        return compose.infra(self.checkout, self.host, *args)
+
+    def compose_instance(self, n: int, *args: str, **options) -> compose.ComposeCall:
+        return compose.instance(self.instance(n), self.host, *args, **options)
+
+
+def from_environ(environ: Mapping[str, str], code_dir: Path) -> Context:
+    """The context the launcher set up, or this code's own checkout without it."""
+    if environ.get("PDV_CHECKOUT"):
+        checkout, found_by = Path(environ["PDV_CHECKOUT"]), environ.get("PDV_FOUND_BY", "env")
+    else:
+        checkout, found_by = code_dir.parent, "self"
+    return Context(checkout=checkout, found_by=found_by, environ=environ, code_dir=code_dir)

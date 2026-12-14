@@ -588,3 +588,25 @@ stop scripts on an estimate.
 **Left out.** Copying the caches, by default or with a flag; waiting
 for readiness by default; refusing a start that does not fit without
 `--force`.
+
+## D31. pdv also runs uninstalled, as `./pdv` at the checkout's root
+
+Date: 2026-12-14. Where: `new-devenv.md`, section 5.2; `devenv/`.
+
+Each checkout carries `./pdv`, a link to `devenv/launcher`, beside
+`manage.sh`. The launcher's lookup gains a step between the current
+directory and the `repo` key: the checkout the launcher lives in, which
+an installed copy in `~/.local/bin` does not have. A copy found that
+way makes its `wsN` the default workspace, as the current directory does.
+
+**Why.** Trying `pdv` should not need an install, and `./manage.sh` has
+taught everyone to run the devenv from the checkout's root. Run from the
+root, the current directory already finds the checkout; the new step
+makes `~/src/penpot/pdv` from any other directory act on that checkout
+rather than on whatever the configuration names.
+
+**Left out.** `./pdv` as the only way in: it would not work from a
+subdirectory or from outside the checkout, which the launcher on the
+`PATH` does. A `./pdv` that ignores `--repo` and `PENPOT_REPO`: one
+lookup order for every way in is easier to explain.
+

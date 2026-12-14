@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""pdv's launcher: finds the Penpot checkout and runs that checkout's pdv.
+
+Installed once as ~/.local/bin/pdv by devenv/install. Also runs uninstalled,
+as ./pdv at a checkout's root, a link to this file. The checkout is the
+first of: --repo PATH, PENPOT_REPO, the Penpot checkout of the current
+directory, the checkout this file lives in when it is not the installed
+copy, the `repo` key of ~/.config/pdv/config.toml. Its devenv/main.py then
+runs with PDV_CHECKOUT and PDV_FOUND_BY set.
+
+PDV_DEVENV_DIR, for development only, runs the pdv code of that directory
+instead of the checkout's.
+
+This file stays parseable by old Pythons, so that it can say which version
+is needed: no syntax or annotations newer than 3.6.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+MIN_VERSION = (3, 11)
+
+
+class LauncherError(Exception):
+    """An error that ends the launcher with a message and an exit status."""
+
+    def __init__(self, message, status=1):
+        super().__init__(message)
+        self.status = status
+
+
+def check_version(version):
+    if tuple(version[:2]) < MIN_VERSION:
+        need = ".".join(str(v) for v in MIN_VERSION)
+        found = ".".join(str(v) for v in version[:3])
+        raise LauncherError(
+            "pdv needs Python {} or newer; this is Python {}. "
+            "Install Python {} or newer, and make it the python3 on your PATH.".format(need, found, need))
+
+
+def split_repo(argv):
+    """Takes --repo PATH out of the arguments before any `--`."""
+    repo, rest, i = None, [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--":
+            rest.extend(argv[i:])
+            break
+        if a == "--repo":
+            if i + 1 >= len(argv):
+                raise LauncherError("pdv: --repo needs a path", 2)
+            repo, i = argv[i + 1], i + 2
+            continue
+        if a.startswith("--repo="):
+            repo = a[len("--repo="):]
+            if not repo:
+                raise LauncherError("pdv: --repo needs a path", 2)
+        else:
+            rest.append(a)
+        i += 1
+    return repo, rest
+
+
+def checkout_of(start):
+    """The Penpot checkout that contains `start`, or None.
+
+    Walks up to the first directory with a .git entry (a clone, a worktree
+    or a submodule) and accepts it when it has docker/devenv/.
+    """
+    start = Path(start).expanduser().resolve()
+    for d in [start] + list(start.parents):
+        if (d / ".git").exists():
+            return d if (d / "docker" / "devenv").is_dir() else None
+    return None
+
+
+def own_checkout(launcher_path):
+    """The checkout whose devenv/ holds this file, or None for an installed copy."""
+    path = Path(launcher_path).resolve()
+    if path.parent.name != "devenv":
+        return None
+    checkout = path.parent.parent
+    return checkout if (checkout / "docker" / "devenv").is_dir() else None
+
+
+def config_repo(environ):
+    """The `repo` key of [pdv] in the developer's file, or None."""
+    base = environ.get("XDG_CONFIG_HOME") or os.path.join(environ.get("HOME", "~"), ".config")
+    path = Path(base).expanduser() / "pdv" / "config.toml"
+    if not path.is_file():
+        return None, path
+    import tomllib
+    try:
+        data = tomllib.loads(path.read_text())
+    except (tomllib.TOMLDecodeError, OSError) as e:
+        raise LauncherError("pdv: cannot read {}: {}".format(path, e))
+    repo = data.get("pdv", {}).get("repo")
+    if repo is not None and not isinstance(repo, str):
+        raise LauncherError("pdv: {}: [pdv] repo must be a string".format(path))
+    return repo, path
+
+
+def find_checkout(repo, environ, cwd, launcher_path=None):
+    """Returns (checkout, found_by), or raises LauncherError."""
+    if repo is not None:
+        found = checkout_of(repo)
+        if found is None:
+            raise LauncherError("pdv: --repo {} is not a Penpot checkout".format(repo), 2)
+        return found, "repo-flag"
+    if environ.get("PENPOT_REPO"):
+        found = checkout_of(environ["PENPOT_REPO"])
+        if found is None:
+            raise LauncherError("pdv: PENPOT_REPO={} is not a Penpot checkout".format(environ["PENPOT_REPO"]))
+        return found, "env"
+    found = checkout_of(cwd)
+    if found is not None:
+        return found, "cwd"
+    found = own_checkout(launcher_path) if launcher_path else None
+    if found is not None:
+        return found, "launcher"
+    repo, path = config_repo(environ)
+    if repo:
+        found = checkout_of(repo)
+        if found is None:
+            raise LauncherError("pdv: {}: repo = {} is not a Penpot checkout".format(path, repo))
+        return found, "config"
+    raise LauncherError(
+        "pdv: no Penpot checkout found. Run pdv from inside one, or name it with "
+        "--repo PATH, PENPOT_REPO, or `repo` under [pdv] in {}.".format(path))
+
+
+def main(argv, environ, cwd, version, launcher_path=None):
+    check_version(version)
+    repo, args = split_repo(argv)
+    checkout, found_by = find_checkout(repo, environ, cwd, launcher_path)
+    code = Path(environ["PDV_DEVENV_DIR"]).expanduser().resolve() if environ.get("PDV_DEVENV_DIR") \
+        else checkout / "devenv"
+    entry = code / "main.py"
+    if not entry.is_file():
+        raise LauncherError(
+            "pdv: {} has no pdv (no devenv/main.py); use ./manage.sh in that checkout.".format(checkout))
+    env = dict(environ, PDV_CHECKOUT=str(checkout), PDV_FOUND_BY=found_by)
+    return [sys.executable, str(entry)] + args, env
+
+
+if __name__ == "__main__":
+    try:
+        command, env = main(sys.argv[1:], os.environ, os.getcwd(), sys.version_info, __file__)
+    except LauncherError as e:
+        print(e, file=sys.stderr)
+        sys.exit(e.status)
+    os.execve(command[0], command, env)

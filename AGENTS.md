@@ -18,6 +18,10 @@ around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
 | `ref/penpot/` | Submodule: Penpot, on `develop` | Reference for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). Do not edit it here. |
 | `plans/` | The research, design and execution plans | See below. |
 | top level, or a subfolder | The new code | Where the work happens until it moves into Penpot. |
+| `devenv/` | pdv's code, tests and launcher; becomes `devenv/` at Penpot's root | See `devenv/README.md`. `python3 -m unittest discover -s devenv` passes before each commit. |
+| `pdv` | Runs `devenv/`'s code without installing, against the checkout it finds (`./pdv --repo PATH …`) | Stays here; in Penpot, `./pdv` is a link to `devenv/launcher` (D31). |
+| `scripts/` | Scripts for Penpot's `scripts/`, such as `devenv-baseline` (item 1.1) | |
+| `measurements/` | Baseline runs, one folder per date, each with a README | Raw data stays; the plans quote it. |
 
 To read a different version of a submodule, update it on purpose and record
 the new commit: `git -C ref/penpot pull`, then `git add ref/penpot` and
