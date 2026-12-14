@@ -2,7 +2,9 @@
 
 Each call runs with exactly the environment it lists, as manage.sh's
 `env -i` does, so nothing from the caller's shell reaches compose's
-variable substitution by accident.
+variable substitution by accident. The variables that choose the Docker
+daemon are the exception: compose talks to the same daemon as pdv's other
+docker calls.
 """
 
 import shlex
@@ -20,6 +22,9 @@ OPENCODE_FILE = "docker/devenv/docker-compose.opencode.yml"
 WORKDIR_FILE = "docker/devenv/docker-compose.workdir.yml"
 GPU_FILE = "docker/devenv/docker-compose.gpu.yml"
 
+# The caller's variables that choose the daemon and how to reach it.
+DAEMON_VARS = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
+
 
 @dataclass(frozen=True)
 class Host:
@@ -29,6 +34,8 @@ class Host:
     path: str
     uid: int
     devenv_tag: str = "latest"
+    # The DAEMON_VARS set in the caller's environment.
+    daemon: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,7 +54,7 @@ class ComposeCall:
 
 
 def infra(checkout: Path, host: Host, *args: str) -> ComposeCall:
-    env = {"HOME": host.home, "PATH": host.path, "PWD": str(checkout)}
+    env = {"HOME": host.home, "PATH": host.path, "PWD": str(checkout), **dict(host.daemon)}
     argv = ("docker", "compose", "-p", INFRA_PROJECT, "--env-file", DEFAULTS_FILE, "-f", INFRA_FILE, *args)
     return ComposeCall(argv, env, checkout)
 
@@ -69,6 +76,7 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
         "HOME": host.home,
         "PATH": host.path,
         "PWD": str(inst.checkout),
+        **dict(host.daemon),
         "CURRENT_USER_ID": str(host.uid),
         "PENPOT_SOURCE_PATH": str(source_path or inst.source_path),
         "DEVENV_TAG": host.devenv_tag,

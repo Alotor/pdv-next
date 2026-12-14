@@ -31,6 +31,16 @@ class WsStopTest(unittest.TestCase):
         self.box.run(r, "ws", "stop", "--ws", "2")
         self.assertEqual(downs(r), ["penpotdev-ws2"])
 
+    def test_compose_reaches_the_daemon_the_caller_chose(self):
+        r = runner(all_=["infra", "ws2"])
+        self.box.run(r, "ws", "stop", "--all",
+                     env={"DOCKER_HOST": "unix:///run/user/1000/docker.sock", "DOCKER_CONTEXT": "",
+                          "LANG": "C"})
+        for call in r.find(has("down")):
+            self.assertEqual(call.env["DOCKER_HOST"], "unix:///run/user/1000/docker.sock")
+            self.assertNotIn("DOCKER_CONTEXT", call.env)
+            self.assertNotIn("LANG", call.env)
+
     def test_down_keeps_the_volumes(self):
         r = runner(all_=["ws2"])
         self.box.run(r, "ws", "stop", "--ws", "2")
