@@ -1721,8 +1721,9 @@ collector change (D34). `ref/pdv` may keep its G1 override.
 
 The lean baseline (`measurements/2026-12-14/lean/`) ran the backend on
 G1, through `ref/pdv`'s override, and shows what G1 does with no limit:
-the backend kept 1.6 and 3.0 GiB of heap committed for 0.7 and 0.4 GiB
-used, and sat at 2.2 and 3.7 GiB against 2.3 GiB on Shenandoah. The
+over three runs the backend kept 1.6, 3.0 and 4.1 GiB of heap committed
+for 0.7, 0.4 and 1.2 GiB used, and sat at 2.2, 3.7 and 3.1 GiB against
+2.3 GiB on Shenandoah. The
 devenv's backend stays on Shenandoah (D34), so this concerns `ref/pdv`'s
 override: G1 there needs the backend's limit, or
 `-XX:G1PeriodicGCInterval`, to give the heap back.
@@ -3971,13 +3972,13 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   needed; neither justifies changing every developer's collector without
   a repro. `ref/pdv` may keep its G1 override.
 
-- **The lean start, two runs of three** (`measurements/2026-12-14/lean/`):
+- **The lean start** (`measurements/2026-12-14/lean/`, three runs):
   frontend and backend through `ref/pdv`, uncapped, with the full wasm
-  rebuild. The editor has the file open at 136 s in both runs (184 s for
-  the full start). Peak memory is 8.1 and 9.5 GiB (18.2 GiB), at rest 7.7
-  and 9.1 GiB (13.8 GiB), and the container uses 4.8 cores over the first
-  180 s (8.9). The difference between the runs is the backend's heap on
-  G1 (section 5.9). Run 3 is still to be taken.
+  rebuild. The editor has the file open at 135 s (134–136 s; 184 s for
+  the full start). Peak memory is 8.8 GiB (8.1–9.5 GiB; 18.2 GiB), at
+  rest 8.3 GiB (7.7–9.1 GiB; 13.8 GiB), and the container uses 4.8 cores
+  over the first 180 s (8.9). The spread in memory is the backend's heap
+  on G1, from `ref/pdv`'s override (section 5.9).
 - **0.13: yes, `ref/pdv` gives the same workspace on rootful Docker.**
   `ref/pdv` at `e58008e`, ws2 on `develop` at `2b9ec9ec35`, on the
   reference machine. Offline, `test/parity.sh` passes 46 of 46 checks.

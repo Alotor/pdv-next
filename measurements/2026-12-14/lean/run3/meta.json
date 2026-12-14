@@ -1,0 +1,34 @@
+{
+  "label": "run3",
+  "date": "2026-12-14T15:29:11+0100",
+  "host": "blackfyre",
+  "kernel": "7.3.7-arch1-1",
+  "cpus": 12,
+  "host_used_mb_at_start": 7740,
+  "host_swap_mb_at_start": 1902,
+  "workspace": "ws2",
+  "cwd": "/home/alotor/.penpot/penpot_workspaces/ws2",
+  "commit": "2b9ec9ec35cf3b70ca415b17064cf082b4e7ce9b 2026-12-13 23:17:53 +0000 Merge remote-tracking branch 'origin/staging' into develop",
+  "image": "penpotapp/devenv:latest",
+  "image_id": "sha256:cfc9ca2f6b90fd81a4f3be7293e91be41c6a0496fe6fab21ccc5db12c6c414a2 2026-12-06T12:06:46.059070608Z",
+  "command": [
+    "/home/alotor/projects/pdv-next/ref/pdv/pdv",
+    "run",
+    "--ws",
+    "2",
+    "--services",
+    "frontend,backend",
+    "--java-opts",
+    "",
+    "--clean",
+    "--db",
+    "penpot"
+  ],
+  "duration_s": 900,
+  "interval_s": 10,
+  "file_url": "/#/workspace?team-id=80db3a33-3417-8148-8008-ada10a33018c&file-id=3c01ad54-b82d-80ef-8009-0144b1af9e06",
+  "ready_selector": [
+    "[class*=viewport_wasm__viewport] canvas",
+    "[class*=layer_item__layer-row]"
+  ]
+}
