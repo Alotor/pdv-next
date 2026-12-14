@@ -3346,16 +3346,13 @@ also passes the harness once phase 1 has landed it. None touches
 
 | # | Change | Where | Spike |
 |---|---|---|---|
-| 1.5 | Sass pool of 4 | `frontend/scripts/_helpers.js` | — |
 | 1.12 | Serena: analyse only the real source paths (not `tmp/`, not `external/`); memory limit for clojure-lsp. Starting it after the cold compile is a start-order change, so it goes with the branch's `start-workspace.sh` in phase 2 | `.serena/project.yml` or `.lsp/config.edn`, `docker/devenv/files/serena_config.yml` | 0.6, 0.7 |
-| 1.13 | Agentic mode on Pythons older than 3.11: lazy `tomllib` import in the MCP config script | `.devenv/scripts/merge-mcp-config.py` | — |
 | 1.22 | RPC handlers no longer reported as unused. First read what the hook `hooks.export/service-defmethod` (`.clj-kondo/hooks/export.clj`, registered for `app.util.services/defmethod`) expands to: an exclude can only match what it produces. Then an exclude in `.clj-kondo/config.edn`, or failing that the linter off in a committed `.lsp/config.edn`; the ignore rule then becomes `.lsp/*` plus `!.lsp/config.edn` | `.clj-kondo/config.edn` or `.lsp/config.edn`, `.gitignore` | 0.27 |
-| 1.11 | The cache clear fails loudly on a file it cannot delete, and names it. The rest of the item, `pdv ws exec` and the agent rule, moved to phase 2 | `frontend/package.json` | — |
-| 1.31 | A frontend release build removes only the files it generates under `resources/public`, and leaves the directories and `config.js` in place, so they keep their owner, mode and ACL (problem 56) | `frontend/scripts/build` | — |
-| 1.32 | The backend's nREPL for host editors: started with `cider-nrepl-handler` from the backend's `:dev` alias, and published on `127.0.0.1`, offset per workspace, by a compose override file that only `pdv` adds from phase 2, so `manage.sh`'s compose call is unchanged (problem 54) | `backend/deps.edn`, `docker/devenv/docker-compose.nrepl.yml` | — |
 
-1.31, 1.32, and 1.33 of the image release, come from `ref/pdv`
-(section 5.16); each leaves `ref/pdv` as the last rule above says.
+1.33 of the image release comes from `ref/pdv` (section 5.16); it
+leaves `ref/pdv` as the last rule above says. Items 1.31 and 1.32
+already landed in Penpot; their host-side remainder (the nREPL compose
+override) is phase 2.
 
 **Moved to phase 2.** Six items of this phase only changed
 `manage.sh`. With `manage.sh` frozen (D22), each becomes behaviour of
@@ -3373,20 +3370,29 @@ from `PENPOT_FLAGS` on the host (1.21), `pdv ws stop` of stopped containers
 | 1.23 | Commit `.claude/skills` as a link to `.agents/skills` | Each developer keeps their own Claude layout (D33). Pull request #13766 closed without merging. |
 | 1.30 | The backend on G1: `_env` drops Shenandoah (problem 53) | Spike 0.31 did not reproduce the keyword loss on Zulu 27.28; `_env` keeps Shenandoah (D34). |
 
-**Landed in Penpot.** Three items of this phase shipped without this
-plan, and are kept here by number only:
+**Landed in Penpot.** Kept here by number only:
 
 | # | Change | Where it landed |
 |---|---|---|
 | 1.10 | The stale documents on the worker policy corrected (problem 28) | `3733e5c4a2`, 2026-11-23 |
 | 1.18 | `safe.directory` added only when missing (problem 39) | pull request #12667, 2026-11-27 |
 | 1.27 | The admin console off in the devenv backend (problem 50) | `f7e61b8053`, 2026-11-19 |
+| 1.5 | Sass pool of 4 | pull request #13763, 2026-12-14 |
+| 1.11 | The cache clear fails loudly on a file it cannot delete, and names it | pull request #13764, 2026-12-14 |
+| 1.13 | Agentic mode on Pythons older than 3.11: lazy `tomllib` import in the MCP config script | pull request #13765, 2026-12-14 |
+| 1.31 | A frontend release build leaves `resources/public` directories and `config.js` in place (problem 56) | pull request #13767, 2026-12-14 |
+| 1.32 | The backend's nREPL with `cider-nrepl-handler` from `:dev`, published on loopback via compose override (problem 54) | pull request #13770, 2026-12-14 |
 
 Item 1.27 landed in another form than the plan's. `_env` lists
 `disable-admin-console` among its own flags, after the developer's
 `PENPOT_FLAGS`, so `enable-admin-console` turns the module back on from
 `_env.local` today, and from the `flags` key once phase 4B puts the
 configured list after `_env`'s (section 5.3). Nothing more is needed.
+
+Item 1.11's loud cache clear is done; `pdv ws exec` and the agent rule
+remain in phase 2 (Moved above). Item 1.32's Penpot side is done; the
+host-only compose wiring that only `pdv` adds stays phase 2 (item
+1.35).
 
 ### Image release
 
