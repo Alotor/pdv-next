@@ -747,11 +747,13 @@ by a script in that directory. The launcher finds the checkout, as
    `./pdv`, the link to `devenv/launcher` at each checkout's root (D31),
 5. the `repo` key of the developer's file (section 5.3).
 
-It then runs that checkout's `pdv` code. A checkout found in step 3 or
-4 that is a workspace copy (under `PENPOT_WORKSPACES_DIR/wsN`) makes
-`wsN` the default workspace, so an agent in its slot cannot act on ws0
-by leaving out `--ws`; ws0 from there needs `--repo`, `PENPOT_REPO` or
-the `repo` key. So `pdv` works from any directory: from a folder that holds Penpot, a fork and other projects,
+It then runs that checkout's `pdv` code. A checkout that is a
+workspace copy (under `PENPOT_WORKSPACES_DIR/wsN`), or the checkout a
+`wsN` slot links to, makes `wsN` the default workspace however it was
+found, so an agent in its slot cannot act on ws0 by leaving out `--ws`.
+`pdv ws start --ws 0` from a copy is refused, since ws0 mounts the
+checkout `pdv` runs from; ws0 is started from the main checkout, or
+with `--repo`, `PENPOT_REPO` or the `repo` key naming it (D32). So `pdv` works from any directory: from a folder that holds Penpot, a fork and other projects,
 as Andrey works, the configured `repo` answers. A checkout older than
 `pdv` gets a message that names `manage.sh`. With a Python older than
 3.11, the launcher says how to install one and stops. Inside the
@@ -2743,8 +2745,7 @@ refused the same way.
 
 | Flag | Meaning | Since |
 |---|---|---|
-| `--ws N` | the workspace to act on, 0 to 5; default 0, or N when `pdv` runs from wsN's copy (section 5.2) | phase 2 |
-| | default taken from any directory of a workspace, a slot linked to a worktree included | phase 4B |
+| `--ws N` | the workspace to act on, 0 to 5; default 0, or N when the checkout is wsN's copy or the checkout a wsN slot links to, from any of its directories (section 5.2, D32) | phase 2 |
 | `--repo PATH` | the checkout to act on, when not the one of the current directory (section 5.2) | phase 2 |
 | `--json` | machine-readable output, on `pdv svc status`, `pdv ws list`, `test`, `config`, `db status`, `du`, `profiles list` | phase 3, and with each command after |
 | `-h`, `--help`; `pdv help [COMMAND]`; `pdv` alone | usage | phase 2 |

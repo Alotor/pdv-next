@@ -134,6 +134,18 @@ class Instance:
     def tenant(self) -> str:
         return f"devenv-{self.name}"
 
+    def urls(self) -> list[tuple[str, str]]:
+        """What a developer opens, as (label, URL)."""
+        p = self.ports
+        return [
+            ("Penpot UI", self.public_uri),
+            ("Penpot UI", f"http://localhost:{p.public_http}"),
+            ("MCP stream", f"http://localhost:{p.mcp}/mcp"),
+            ("OpenCode Server", f"http://localhost:{p.opencode}"),
+            ("Serena MCP", f"http://localhost:{p.serena}"),
+            ("Serena dashboard", f"http://localhost:{p.serena_dashboard}"),
+        ]
+
     def env_overrides(self) -> list[tuple[str, str]]:
         """The per-instance compose variables, which win over defaults.env."""
         p = self.ports

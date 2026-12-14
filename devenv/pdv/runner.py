@@ -1,0 +1,27 @@
+"""Runs external commands; tests replace it with a fake that records calls."""
+
+import subprocess
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Result:
+    returncode: int
+    stdout: str = ""
+    stderr: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.returncode == 0
+
+
+class Runner:
+    def __call__(self, argv: Sequence[str], *, env: Mapping[str, str] | None = None,
+                 cwd: Path | None = None, capture: bool = False) -> Result:
+        """Runs `argv`; with `capture`, returns its output instead of showing it."""
+        pipe = subprocess.PIPE if capture else None
+        r = subprocess.run(list(argv), env=None if env is None else dict(env), cwd=cwd,
+                           text=True, stdout=pipe, stderr=pipe)
+        return Result(r.returncode, r.stdout or "", r.stderr or "")

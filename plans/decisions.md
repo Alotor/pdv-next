@@ -610,3 +610,25 @@ subdirectory or from outside the checkout, which the launcher on the
 `PATH` does. A `./pdv` that ignores `--repo` and `PENPOT_REPO`: one
 lookup order for every way in is easier to explain.
 
+## D32. The workspace default follows the checkout, however it was found
+
+Date: 2026-12-14. Where: `new-devenv.md`, sections 5.2 and 5.17;
+`devenv/pdv/context.py`.
+
+When the checkout `pdv` acts on is the copy `wsN`, or the checkout a
+`wsN` slot links to, `wsN` is the default workspace, whether the
+checkout came from the current directory, `./pdv`, `--repo` or
+`PENPOT_REPO`. `pdv ws start --ws 0` from such a checkout is refused.
+The slot linked to a worktree, planned for phase 4B, comes with it.
+
+**Why.** The default only from the current directory left a trap:
+`pdv --repo ~/.penpot/penpot_workspaces/ws2 ws start` defaulted to ws0
+and would have mounted ws2's copy as ws0, since ws0 mounts the checkout
+`pdv` runs from. Following the checkout gives one rule for every way in,
+and the refusal closes the same trap for an explicit `--ws 0`. Matching
+a linked slot costs one directory listing.
+
+**Left out.** Refusing `--ws 0` in every command: stopping or attaching
+to ws0 from a copy mounts nothing. Keeping the default to the current
+directory: the trap above.
+

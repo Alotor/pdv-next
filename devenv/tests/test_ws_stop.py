@@ -1,0 +1,77 @@
+import unittest
+
+from .fake import FakeRunner, Sandbox, compose_project, has, starts
+
+PS_ALL = starts("docker", "ps", "-a")
+PS_RUNNING = lambda argv: argv[:2] == ["docker", "ps"] and "-a" not in argv  # noqa: E731
+
+
+def runner(all_=(), running=()):
+    return (FakeRunner()
+            .on(PS_ALL, stdout="".join(f"penpotdev-{p}\n" for p in all_))
+            .on(PS_RUNNING, stdout="".join(f"penpotdev-{p}\n" for p in running)))
+
+
+def downs(r):
+    return [compose_project(a) for a in r.argvs() if compose_project(a) and "down" in a]
+
+
+class WsStopTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+
+    def test_all_stops_highest_first_then_ws0_then_infra(self):
+        r = runner(all_=["infra", "ws0", "ws2", "ws1"], running=["infra", "ws0", "ws1"])
+        status, _, _ = self.box.run(r, "ws", "stop", "--all")
+        self.assertEqual(status, 0)
+        self.assertEqual(downs(r), ["penpotdev-ws2", "penpotdev-ws1", "penpotdev-ws0", "penpotdev-infra"])
+
+    def test_a_stopped_container_is_removed_too(self):
+        r = runner(all_=["infra", "ws2"], running=["infra"])
+        self.box.run(r, "ws", "stop", "--ws", "2")
+        self.assertEqual(downs(r), ["penpotdev-ws2"])
+
+    def test_down_keeps_the_volumes(self):
+        r = runner(all_=["ws2"])
+        self.box.run(r, "ws", "stop", "--ws", "2")
+        down = r.find(has("down"))[0].argv
+        self.assertNotIn("-v", down)
+        self.assertNotIn("--volumes", down)
+
+    def test_ws0_leaves_the_infra_up_while_another_workspace_runs(self):
+        r = runner(all_=["infra", "ws0", "ws1"], running=["infra", "ws1"])
+        self.box.run(r, "ws", "stop")
+        self.assertEqual(downs(r), ["penpotdev-ws0"])
+
+    def test_ws0_stops_the_infra_when_nothing_else_runs(self):
+        r = runner(all_=["infra", "ws0"], running=["infra"])
+        self.box.run(r, "ws", "stop")
+        self.assertEqual(downs(r), ["penpotdev-ws0", "penpotdev-infra"])
+
+    def test_a_workspace_without_a_container_is_reported(self):
+        r = runner(all_=["infra"], running=["infra"])
+        status, out, _ = self.box.run(r, "ws", "stop", "--ws", "3")
+        self.assertEqual(status, 0)
+        self.assertIn("[ws3] has no container", out)
+        self.assertEqual(downs(r), [])
+
+    def test_all_with_nothing_running_stops_only_the_infra(self):
+        r = runner()
+        self.box.run(r, "ws", "stop", "--all")
+        self.assertEqual(downs(r), ["penpotdev-infra"])
+
+    def test_all_and_ws_together_are_refused(self):
+        r = runner()
+        status, _, err = self.box.run(r, "ws", "stop", "--all", "--ws", "1")
+        self.assertEqual(status, 2)
+        self.assertEqual(downs(r), [])
+
+    def test_the_default_is_the_copy_pdv_runs_from(self):
+        copy = self.box.copy(2)
+        r = runner(all_=["ws2"], running=["ws2"])
+        self.box.run(r, "ws", "stop", env={"PDV_CHECKOUT": str(copy), "PDV_FOUND_BY": "cwd"})
+        self.assertEqual(downs(r), ["penpotdev-ws2"])
+
+
+if __name__ == "__main__":
+    unittest.main()

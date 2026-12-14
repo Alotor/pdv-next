@@ -37,4 +37,4 @@ class PdvError(Exception):
 def add_ws(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--ws", metavar="N",
-        help="the workspace to act on; default 0, or N when pdv runs from wsN's copy")
+        help="the workspace to act on; default: the copy pdv runs from, or 0 from the main checkout")

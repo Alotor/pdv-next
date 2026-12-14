@@ -17,8 +17,13 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 | `pdv/instance.py` | `Instance(n)`: names, ports, paths and database numbers of wsN. Pure. |
 | `pdv/compose.py` | The `docker compose` calls for the infra and for an instance, with manage.sh's exact environment. |
 | `pdv/defaults.py` | `docker/devenv/defaults.env`, read as manage.sh reads it. |
+| `pdv/runner.py` | Runs external commands; every command goes through `ctx.run`, so tests can replace it. |
+| `pdv/docker.py` | Docker calls: container state, image, network, exec, compose (`ctx.docker`). |
+| `pdv/infra.py` | The shared infra, and each workspace's test database on it. |
+| `pdv/tmux.py` | The session inside a container: waiting for it, attaching. |
+| `pdv/agents.py` | The MCP configuration files of the coding agents. |
 | `pdv/commands/` | One module per command, found by themselves. |
-| `tests/` | Unit tests; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
+| `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 
 ## Running it
 
@@ -79,7 +84,10 @@ COMMAND = Command(path=("ws", "start"), summary="bring one workspace up", run=ru
   `run` is called.
 - Put logic that two commands share in a module of `pdv/` (for example
   `pdv/docker.py`, `pdv/tmux.py`), not in a command module.
-- Every command gets a test in `tests/`; anything pure gets unit tests.
+- Every command gets a test in `tests/`, with `tests/fake.py`'s `FakeRunner`
+  and `Sandbox`; anything pure gets unit tests.
+- The default workspace is the copy pdv runs from (D32); use `ctx.ws(args.ws)`
+  and never assume ws0.
 
 ## Conventions
 

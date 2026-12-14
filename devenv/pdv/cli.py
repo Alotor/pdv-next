@@ -13,6 +13,7 @@ from pathlib import Path
 from .command import Command, PdvError
 from .context import from_environ
 from .instance import InvalidWorkspace
+from .runner import Runner
 
 DESCRIPTION = """\
 The Penpot devenv. pdv acts on the Penpot checkout named by --repo or
@@ -138,7 +139,8 @@ def show_help(parsers: dict[tuple[str, ...], Parser], words: list[str]) -> int:
     return 0
 
 
-def main(argv: list[str], environ: Mapping[str, str], code_dir: Path | None = None) -> int:
+def main(argv: list[str], environ: Mapping[str, str], code_dir: Path | None = None,
+         runner: Runner | None = None) -> int:
     code_dir = code_dir or Path(__file__).resolve().parent.parent
     top, parsers = build_parser(discover())
     if not argv:
@@ -159,6 +161,8 @@ def main(argv: list[str], environ: Mapping[str, str], code_dir: Path | None = No
         return 0
 
     ctx = from_environ(environ, code_dir)
+    if runner is not None:
+        ctx.run = runner
     try:
         return cmd.run(ctx, args) or 0
     except InvalidWorkspace as e:

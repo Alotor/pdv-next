@@ -1,0 +1,131 @@
+import unittest
+
+from pdv.runner import Result
+
+from .fake import FakeRunner, Sandbox, compose_project, has, starts
+
+STATE = starts("docker", "inspect", "-f", "{{.State.Status}}")
+
+
+def fresh_runner(state=None):
+    """Docker as it answers for a workspace with no container and the infra up."""
+    return (FakeRunner()
+            .on(STATE, Result(0, f"{state}\n") if state else Result(1))
+            .on(starts("git"), stdout="Dev\n")
+            .on(lambda a: compose_project(a) == "penpotdev-infra" and "ps" in a, stdout="pg123\n")
+            .on(has("pg123", "psql"), stdout="1\n"))
+
+
+def detached_execs(r):
+    return [c.argv for c in r.calls if c.argv[:3] == ["docker", "exec", "-d"]]
+
+
+def env_of(argv):
+    return {argv[i + 1].split("=", 1)[0]: argv[i + 1].split("=", 1)[1]
+            for i, a in enumerate(argv) if a == "-e"}
+
+
+class WsStartTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def test_starts_infra_then_the_instance_then_the_session(self):
+        r = fresh_runner()
+        status, out, err = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        order = [compose_project(a) + ":" + a[-1] for a in r.argvs()
+                 if compose_project(a) and "up" in a]
+        self.assertEqual(order, ["penpotdev-infra:--remove-orphans", "penpotdev-ws1:main"])
+        up = r.find(lambda a: compose_project(a) == "penpotdev-ws1")[0]
+        self.assertEqual(up.env["PENPOT_SOURCE_PATH"], str(self.box.workspaces / "ws1"))
+        [start] = detached_execs(r)
+        self.assertEqual(start[-5:], ["sudo", "-EH", "-u", "penpot", "/home/start-tmux.sh"])
+        self.assertEqual(env_of(start), {"PENPOT_TMUX_ATTACH": "false"})
+        self.assertIn("https://localhost:13449", out)
+
+    def test_the_test_database_is_created_when_missing(self):
+        r = fresh_runner().on(has("pg123", "psql"), stdout="")
+        r.rules.insert(0, r.rules.pop())
+        self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertTrue(r.find(has('CREATE DATABASE "penpot_test_ws1"')))
+
+    def test_agentic_adds_mcp_and_serena(self):
+        (self.box.workspaces / "ws1" / "frontend/resources/public/js").mkdir(parents=True)
+        (self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js").write_text("")
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1", "--agentic", env={"PENPOT_FLAGS": "enable-x"})
+        env = env_of(detached_execs(r)[0])
+        self.assertEqual(env["PENPOT_FLAGS"], "enable-x enable-mcp")
+        self.assertEqual((env["SERENA_ENABLED"], env["SERENA_CONTEXT"]), ("true", "desktop-app"))
+
+    def test_agentic_needs_config_js(self):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1", "--agentic")
+        self.assertEqual(status, 1)
+        self.assertIn("config.js", err)
+        self.assertFalse(detached_execs(r))
+
+    def test_heap_and_cache_settings_reach_the_start_script(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1", "-e", "FOO=bar",
+                     env={"JAVA_OPTS": "-Xmx2g", "PENPOT_DEVENV_CLEAN_CACHE": "auto", "UNRELATED": "x"})
+        env = env_of(detached_execs(r)[0])
+        self.assertEqual(env["JAVA_OPTS"], "-Xmx2g")
+        self.assertEqual(env["PENPOT_DEVENV_CLEAN_CACHE"], "auto")
+        self.assertEqual(env["FOO"], "bar")
+        self.assertNotIn("UNRELATED", env)
+
+    def test_a_running_workspace_is_left_as_it_is(self):
+        r = fresh_runner(state="running")
+        status, out, _ = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0)
+        self.assertIn("already running", out)
+        self.assertFalse([a for a in r.argvs() if compose_project(a) and "up" in a])
+
+    def test_a_missing_copy_creates_nothing(self):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "2")
+        self.assertEqual(status, 1)
+        self.assertIn("manage.sh run-devenv --ws 2", err)
+        self.assertFalse([a for a in r.argvs() if compose_project(a)])
+
+    def test_from_a_copy_the_default_is_that_copy(self):
+        copy = self.box.workspaces / "ws1"
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", env={"PDV_CHECKOUT": str(copy)})
+        self.assertEqual(status, 0, err)
+        self.assertTrue([a for a in r.argvs() if compose_project(a) == "penpotdev-ws1" and "up" in a])
+
+    def test_ws0_from_a_copy_is_refused(self):
+        copy = self.box.copy(2)
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "0", env={"PDV_CHECKOUT": str(copy)})
+        self.assertEqual(status, 2)
+        self.assertIn("main checkout", err)
+        self.assertFalse([a for a in r.argvs() if compose_project(a)])
+
+    def test_a_bad_env_pair_is_a_usage_error(self):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1", "-e", "NOVALUE")
+        self.assertEqual(status, 2)
+        self.assertFalse([a for a in r.argvs() if compose_project(a)])
+
+    def test_the_image_is_pulled_only_when_missing(self):
+        r = fresh_runner().on(starts("docker", "image", "inspect"), returncode=1)
+        r.rules.insert(0, r.rules.pop())
+        self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertIn(["docker", "pull", "penpotapp/devenv:latest"], r.argvs())
+        r2 = fresh_runner()
+        self.box.run(r2, "ws", "start", "--ws", "1")
+        self.assertFalse(r2.find(starts("docker", "pull")))
+
+    def test_git_identity_reaches_the_container(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1", "--git-user-email", "dev@example.com")
+        git = [c.argv[-2:] for c in r.calls if has("git", "config", "--global")(c.argv)]
+        self.assertEqual(git, [["user.name", "Dev"], ["user.email", "dev@example.com"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

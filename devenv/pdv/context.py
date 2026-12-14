@@ -3,13 +3,15 @@
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
 from . import compose
 from .defaults import load_defaults
+from .docker import Docker
 from .instance import Instance, Ports, bases_from_defaults, parse_ws
+from .runner import Runner
 
 
 def workspaces_dir(environ: Mapping[str, str]) -> Path:
@@ -25,14 +27,21 @@ def workspaces_dir(environ: Mapping[str, str]) -> Path:
 
 
 def copy_number(checkout: Path, workspaces: Path) -> int | None:
-    """N when `checkout` is the copy wsN under the workspaces directory."""
+    """N when `checkout` is the copy wsN, or the checkout a wsN slot links to."""
     try:
-        if checkout.resolve().parent != workspaces.resolve():
-            return None
+        target, root = checkout.resolve(), workspaces.resolve()
     except OSError:
         return None
-    m = re.fullmatch(r"ws(\d+)", checkout.name)
-    return int(m.group(1)) if m else None
+    m = re.fullmatch(r"ws(\d+)", target.name)
+    if m and target.parent == root:
+        return int(m.group(1))
+    if not root.is_dir():
+        return None
+    for entry in root.iterdir():
+        m = re.fullmatch(r"ws(\d+)", entry.name)
+        if m and entry.is_symlink() and entry.resolve() == target:
+            return int(m.group(1))
+    return None
 
 
 @dataclass
@@ -41,6 +50,7 @@ class Context:
     found_by: str
     environ: Mapping[str, str]
     code_dir: Path
+    run: Runner = field(default_factory=Runner)
 
     @cached_property
     def defaults(self) -> dict[str, str]:
@@ -55,11 +65,14 @@ class Context:
         return workspaces_dir(self.environ)
 
     @cached_property
+    def copy(self) -> int | None:
+        """N when the checkout is wsN's copy; None for the main checkout."""
+        return copy_number(self.checkout, self.workspaces_dir)
+
+    @cached_property
     def default_ws(self) -> int:
-        """wsN when pdv was found from wsN's copy or run as its ./pdv, ws0 otherwise."""
-        if self.found_by not in ("cwd", "launcher"):
-            return 0
-        return copy_number(self.checkout, self.workspaces_dir) or 0
+        """The copy's own number, or 0 from the main checkout."""
+        return self.copy or 0
 
     @cached_property
     def host(self) -> compose.Host:
@@ -69,6 +82,10 @@ class Context:
             uid=os.getuid(),
             devenv_tag=self.environ.get("DEVENV_TAG") or "latest",
         )
+
+    @cached_property
+    def docker(self) -> Docker:
+        return Docker(self.run)
 
     def ws(self, raw: str | int | None) -> int:
         """The workspace a --ws value names; the default when it is None."""
