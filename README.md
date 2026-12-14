@@ -149,8 +149,9 @@ and exit status 2, and acts on nothing.
   `PENPOT_FLAGS` (with `enable-mcp` under `--agentic`); an existing one
   is left alone;
 - the shared infra is never recreated while it runs, so the other
-  workspaces keep their database connections; only a service whose
-  mounted files are gone is recreated;
+  workspaces keep their database connections; only a service that
+  cannot start again, because its mounted files or its network are gone,
+  is recreated;
 - one line says when the container runs an older image than the local
   one, or the local image is behind the registry (checked at most every
   12 hours).

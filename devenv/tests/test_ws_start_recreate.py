@@ -162,6 +162,16 @@ class InfraTest(unittest.TestCase):
         self.assertEqual(ups[1][-1], "--no-recreate")
         self.assertIn("recreating postgres of the shared infra", out)
 
+    def test_a_service_on_a_lost_network_is_recreated(self):
+        r = first(self.runner(self.box.checkout), (NETWORK, Result(0, "net1\n")),
+                  (lambda a: ATTACHED(a) and a[-1] == "c1", Result(0, "net1\n")),
+                  (lambda a: ATTACHED(a) and a[-1] == "c2", Result(0, "net0\n")))
+        status, out, _ = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0)
+        ups = self.infra_ups(r)
+        self.assertEqual(ups[0], ["-d", "--wait", "--wait-timeout", "60", "--force-recreate", "valkey"])
+        self.assertIn("recreating valkey of the shared infra: the network it was attached to is gone", out)
+
 
 if __name__ == "__main__":
     unittest.main()

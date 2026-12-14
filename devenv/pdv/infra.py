@@ -14,29 +14,42 @@ def ensure_up(ctx: Context, docker: Docker) -> None:
 
     A service that exists is never recreated, so the backends connected to
     a running Postgres keep their connections, even when another checkout
-    started it. The exception is a service whose bind-mounted files are
-    gone (the checkout that started it was removed): it cannot start
-    again, so it is recreated from this checkout.
+    started it. The exception is a service that cannot start again: its
+    bind-mounted files are gone (the checkout that started it was removed),
+    or the network it was attached to was. It is recreated from this
+    checkout.
     """
     wait = ("-d", "--wait", "--wait-timeout", "60")
     stale = stale_services(ctx, docker)
     if stale:
-        print(f"recreating {', '.join(stale)} of the shared infra: files it mounts are gone")
+        for reason in sorted(set(stale.values())):
+            services = ", ".join(s for s, r in stale.items() if r == reason)
+            print(f"recreating {services} of the shared infra: {reason}")
         if not docker.compose(ctx.compose_infra("up", *wait, "--force-recreate", *stale)).ok:
             raise PdvError("the shared infra did not start; see the compose output above")
     if not docker.compose(ctx.compose_infra("up", *wait, "--remove-orphans", "--no-recreate")).ok:
         raise PdvError("the shared infra did not start; see the compose output above")
 
 
-def stale_services(ctx: Context, docker: Docker) -> list[str]:
-    """The infra services whose container bind-mounts a host path that no longer exists."""
+def stale_services(ctx: Context, docker: Docker) -> dict[str, str]:
+    """The infra services that cannot start again, sorted, each with the reason.
+
+    Call it after the shared network exists: a container attached to any
+    other network id is stale.
+    """
     r = docker.compose(ctx.compose_infra("ps", "-a", "--format", "{{.Service}}\t{{.ID}}"), capture=True)
-    stale = []
-    for line in r.stdout.splitlines():
+    network = docker.network_id()
+    stale = {}
+    for line in sorted(r.stdout.splitlines()):
         service, _, cid = line.partition("\t")
-        if cid and any(not os.path.exists(src) for src in docker.bind_sources(cid)):
-            stale.append(service)
-    return sorted(stale)
+        if not cid:
+            continue
+        attached = docker.container_network_id(cid)
+        if any(not os.path.exists(src) for src in docker.bind_sources(cid)):
+            stale[service] = "files it mounts are gone"
+        elif attached and attached != network:
+            stale[service] = "the network it was attached to is gone"
+    return stale
 
 
 def down(ctx: Context, docker: Docker) -> None:
