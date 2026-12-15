@@ -127,6 +127,24 @@ pdv ws attach           # ws2
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
 | `pdv help [COMMAND]` | The help of pdv or of any command. |
 
+From `manage.sh`, each devenv command has its pdv one; the release
+builds stay in `manage.sh`:
+
+| `manage.sh` | pdv |
+|---|---|
+| `run-devenv` | `pdv ws start` |
+| `run-devenv-agentic` | `pdv ws start --agentic` |
+| `create-devenv` | none: `pdv ws start` creates what is missing |
+| `attach-devenv` | `pdv ws attach` |
+| `stop-devenv` | `pdv ws stop` |
+| `drop-devenv` | `pdv ws drop` |
+| `log-devenv` | `pdv ws logs` |
+| `start-coding-agent CLIENT` | `pdv agent CLIENT` |
+| `pull-devenv` | `pdv image pull` |
+| `build-devenv` | `pdv image build` |
+| `select-worktree NAME`, inside the container | stays there; `pdv serve` is planned for phase 3 |
+| `version`, `build-*-bundle`, `build-*-docker-image` | stay in `manage.sh` |
+
 `pdv ws start` also takes:
 
 | Flag | What it does |
@@ -145,7 +163,14 @@ pdv ws attach           # ws2
 | `--clean`, `--no-clean` | clears the frontend's caches and rebuilds wasm, or keeps them, at this start |
 
 `JAVA_OPTS` and any `PENPOT_DEVENV_*` variable set in your shell reach
-the session too. A mistyped command or flag stops with the closest name
+the session too. On a branch that has them, the start-up variables are:
+
+| Variable | What it sets |
+|---|---|
+| `PENPOT_DEVENV_SERVICES` | the services, as `--services` does |
+| `PENPOT_DEVENV_BACKEND_HEAP`, `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the backend and of the two shadow-cljs JVMs, such as `1536m`; unset, no limit. An `-Xmx` in `JAVA_OPTS` wins |
+
+A mistyped command or flag stops with the closest name
 and exit status 2, and acts on nothing.
 
 A wsN with no copy yet gets one: `.git` and the working files, with
