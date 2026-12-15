@@ -50,22 +50,36 @@ class StatusRow:
         return row
 
 
-def parse(raw: str) -> list[str]:
-    """The names in LIST, in order, without duplicates. Raises on an unknown name."""
-    names = [part.strip() for part in raw.split(",") if part.strip()]
-    unknown = sorted({n for n in names if n not in KNOWN})
-    if unknown:
-        known = ", ".join(KNOWN)
-        bad = ", ".join(unknown)
-        raise PdvError(f"unknown service{'s' if len(unknown) > 1 else ''}: {bad} "
-                       f"(known: {known})", 2)
+def parse(raw: str) -> tuple[list[str], bool]:
+    """The window names in LIST, and whether `backend:remote` was asked for.
+
+    `backend:remote` does not open a backend window; `--backend-uri` supplies
+    the address. Other `name:mode` forms are refused until phase 3 modes land.
+    """
+    remote_backend = False
+    names: list[str] = []
     seen: set[str] = set()
-    out: list[str] = []
-    for name in names:
+    unknown: set[str] = set()
+    for part in (p.strip() for p in raw.split(",") if p.strip()):
+        name, sep, mode = part.partition(":")
+        if sep:
+            if name == "backend" and mode == "remote":
+                remote_backend = True
+                continue
+            unknown.add(part)
+            continue
+        if name not in KNOWN:
+            unknown.add(name)
+            continue
         if name not in seen:
             seen.add(name)
-            out.append(name)
-    return out
+            names.append(name)
+    if unknown:
+        known = ", ".join(KNOWN) + ", backend:remote"
+        bad = ", ".join(sorted(unknown))
+        raise PdvError(f"unknown service{'s' if len(unknown) > 1 else ''}: {bad} "
+                       f"(known: {known})", 2)
+    return names, remote_backend
 
 
 def with_agentic(names: list[str], agentic: bool) -> list[str]:

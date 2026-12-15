@@ -184,6 +184,47 @@ class WsStartTest(unittest.TestCase):
         self.assertIn("enable-mcp", env["PENPOT_FLAGS"])
         self.assertEqual(env["SERENA_ENABLED"], "true")
 
+    def test_backend_uri_skips_infra_and_rewrites_nginx(self):
+        nginx = ("location /api { proxy_pass http://127.0.0.1:6060/api; }\n"
+                 "location /api/export { proxy_pass http://127.0.0.1:6061; }\n")
+        r = (fresh_runner()
+             .on(lambda a: a[:2] == ["docker", "exec"] and "cat" in a and any("nginx.conf" in x for x in a),
+                 stdout=nginx))
+        status, out, err = self.box.run(
+            r, "ws", "start", "--ws", "1",
+            "--services", "frontend,backend:remote",
+            "--backend-uri", "https://hourly.penpot.dev/")
+        self.assertEqual(status, 0, err)
+        self.assertFalse([a for a in r.argvs()
+                          if compose_project(a) == "penpotdev-infra" and "up" in a])
+        self.assertTrue([a for a in r.argvs() if a[:2] == ["docker", "cp"]
+                         and a[-1].endswith(":/tmp/pdv-nginx-remote.conf")])
+        self.assertTrue([a for a in r.argvs() if "nginx" in a and "-t" in a])
+        self.assertTrue([a for a in r.argvs() if "nginx" in a and "reload" in a])
+        self.assertEqual(env_of(detached_execs(r)[0])["PENPOT_DEVENV_SERVICES"], "frontend")
+        self.assertIn("https://hourly.penpot.dev (remote)", out)
+
+    def test_backend_uri_without_services_is_refused(self):
+        status, _, err = self.box.run(fresh_runner(), "ws", "start", "--ws", "1",
+                                      "--backend-uri", "https://hourly.penpot.dev")
+        self.assertEqual(status, 2)
+        self.assertIn("--services", err)
+
+    def test_backend_uri_with_local_backend_is_refused(self):
+        status, _, err = self.box.run(
+            fresh_runner(), "ws", "start", "--ws", "1",
+            "--services", "frontend,backend",
+            "--backend-uri", "https://hourly.penpot.dev")
+        self.assertEqual(status, 2)
+        self.assertIn("local backend", err)
+
+    def test_backend_remote_without_uri_is_refused(self):
+        status, _, err = self.box.run(
+            fresh_runner(), "ws", "start", "--ws", "1",
+            "--services", "frontend,backend:remote")
+        self.assertEqual(status, 2)
+        self.assertIn("--backend-uri", err)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@
 import time
 from pathlib import Path
 
-from .. import agents, config_js, image, infra, services, tmux
+from .. import agents, config_js, image, infra, remote_backend, services, tmux
 from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
@@ -20,7 +20,10 @@ def arguments(parser):
     parser.add_argument("--services", metavar="LIST",
                         help="start exactly these services (comma-separated); "
                              "an empty LIST starts none. Known: "
-                             + ", ".join(services.KNOWN))
+                             + ", ".join(services.KNOWN) + ", backend:remote")
+    parser.add_argument("--backend-uri", metavar="URL",
+                        help="use a deployed backend at URL instead of a local one "
+                             "(implies no backend window; use with --services)")
     parser.add_argument("--serena-context", metavar="CTX", default="desktop-app",
                         help="context passed to Serena (default: desktop-app)")
     parser.add_argument("--opencode-config", metavar="DIR",
@@ -38,11 +41,26 @@ def arguments(parser):
                        help="keep the frontend's caches at this start")
 
 
-def resolve_services(args) -> list[str] | None:
-    """The service list when `--services` was passed, else None (today's windows)."""
+def resolve_start(args) -> tuple[list[str] | None, str | None]:
+    """The window list (or None for today's start) and a remote backend URI if any."""
+    uri = remote_backend.normalize_uri(args.backend_uri) if args.backend_uri else None
     if args.services is None:
-        return None
-    return services.with_agentic(services.parse(args.services), args.agentic)
+        if uri:
+            raise PdvError("--backend-uri needs --services (e.g. frontend,backend:remote); "
+                           "a plain start always uses the local backend", 2)
+        return None, None
+    names, remote_flag = services.parse(args.services)
+    names = services.with_agentic(names, args.agentic)
+    if uri and "backend" in names:
+        raise PdvError("--backend-uri cannot be combined with a local backend in --services; "
+                       "omit backend or use backend:remote", 2)
+    if remote_flag and not uri:
+        raise PdvError("backend:remote needs --backend-uri URL "
+                       "(e.g. --backend-uri https://hourly.penpot.dev)", 2)
+    if uri and not remote_flag:
+        # URI alone is enough; backend:remote is optional documentation in the list.
+        pass
+    return names, uri
 
 
 def session_env(args, environ, selected: list[str] | None) -> list[tuple[str, str]]:
@@ -100,11 +118,13 @@ def wait_until_ready(docker, container: str, timeout: float = 120) -> bool:
     return True
 
 
-def print_info(inst) -> None:
+def print_info(inst, backend_uri: str | None = None) -> None:
     flag = "" if inst.n == 0 else f" --ws {inst.n}"
     print(f"\n[{inst.name}]")
     for label, url in inst.urls():
         print(f"  {label + ':':<21}{url}")
+    if backend_uri:
+        print(f"  {'Backend:':<21}{backend_uri} (remote)")
     print(f"  {'Attach:':<21}pdv ws attach{flag}")
     print(f"  {'Coding agent:':<21}pdv agent claude{flag}  (or: opencode, vscode, codex)")
 
@@ -136,8 +156,10 @@ def run(ctx, args):
     n = ctx.ws(args.ws)
     inst = ctx.instance(n)
     docker = ctx.docker
-    selected = resolve_services(args)
+    selected, backend_uri = resolve_start(args)
     session = session_env(args, ctx.environ, selected)
+    # Remote API: no local backend JVM and no shared infra for this start.
+    needs_infra = backend_uri is None
 
     if n == 0 and ctx.copy:
         raise PdvError(f"this is ws{ctx.copy}'s copy, and ws0 mounts the checkout pdv runs from; start ws0 "
@@ -155,7 +177,7 @@ def run(ctx, args):
     if state == "running" and not args.recreate:
         print(f"[{inst.name}] already running.")
         image_notices(ctx, inst, state)
-        print_info(inst)
+        print_info(inst, backend_uri)
         return tmux.attach(docker, inst.container, parse_env_args(args.env)) if args.attach else 0
 
     name, email = host_git_identity(ctx.run, ctx.checkout, args.git_user_name, args.git_user_email)
@@ -179,26 +201,32 @@ def run(ctx, args):
     written = config_js.ensure(inst.source_path, ctx.environ.get("PENPOT_FLAGS", ""), want_mcp)
     if written:
         print(f"[{inst.name}] wrote {config_js.PATH} from PENPOT_FLAGS.")
-    infra.ensure_up(ctx, docker)
+    if needs_infra:
+        infra.ensure_up(ctx, docker)
     if want_mcp:
         agents.write_mcp_configs(ctx, ctx.run, inst)
     if opencode:
         print(f"[{inst.name}] mounting personal opencode config: {opencode} -> ~/.config/opencode")
 
     print(f"Starting {inst.name}...")
-    infra.ensure_test_database(ctx, docker, inst)
+    if needs_infra:
+        infra.ensure_test_database(ctx, docker, inst)
     if not docker.compose(ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode)).ok:
         raise PdvError(f"[{inst.name}] the container did not start; see the compose output above")
     if not wait_until_ready(docker, inst.container):
         raise PdvError(f"[{inst.name}] the container's setup did not finish within 120 s; "
                        f"see docker logs {inst.container}")
 
+    if backend_uri:
+        print(f"[{inst.name}] pointing nginx at {backend_uri}...")
+        remote_backend.apply(docker, inst.container, backend_uri)
+
     docker.exec(inst.container, "sudo", "chown", "penpot:users", "/home/penpot", capture=True)
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
     services.start_session(docker, inst.container, session, selected)
-    print_info(inst)
+    print_info(inst, backend_uri)
 
     if args.attach:
         print(f"[{inst.name}] waiting for the tmux session...")
@@ -213,6 +241,8 @@ COMMAND = Command(
     summary="bring one workspace up",
     description="Bring one workspace up: the shared infra, the workspace's container, and its tmux session.\n"
                 "With --services LIST, only those services start (item 1.8); an empty LIST starts none.\n"
+                "With --backend-uri URL and --services (e.g. frontend,backend:remote), nginx proxies\n"
+                "API traffic to that deployed backend and no local backend window starts.\n"
                 "A plain start uses the image's start script; --services uses pdv's selective one.\n"
                 "Returns once the session is started, and prints the workspace's URLs.",
     run=run,

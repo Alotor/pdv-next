@@ -4049,6 +4049,18 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
     section 5.11 already leaves it as it is.
   The colleague's own setup can still confirm it on another distribution
   and Docker version.
+- **0.15 (mechanism): yes, via pdv rewrite; live hourly check still
+  open.** `pdv ws start --services frontend,backend:remote
+  --backend-uri https://…` rewrites the container's `/etc/nginx/nginx.conf`:
+  every `proxy_pass` to `127.0.0.1:6060` or `:6061` becomes the remote
+  origin, with `Host`, `proxy_ssl_server_name` and `proxy_ssl_name` set;
+  `nginx -t`, install, `nginx -s reload` (same discipline as
+  `select-worktree`). No backend tmux window; shared infra is not
+  started. Unit tests cover the rewrite. A full spike live pass
+  (password login, edit, websocket, image upload through
+  `@handle_redirect`, cookie scope) against `hourly.penpot.dev` is still
+  to run. Whole-file rewrite for now; an included snippet like
+  `penpot-checkout.conf` remains open in section 8.
 - **0.2, the thresholds: agreed** (2026-12-14, D37). Taken from the
   baseline of 0.1, whose spread is 5% in time and 1–2% in memory, so each
   threshold is outside the noise. Every number is the mean of three cold
@@ -4074,7 +4086,7 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
 |---|---|---|---|
 | 0.4 | Can the `:storybook` build start and stop inside the running shadow-cljs server? | from the frontend nREPL, call the watch and stop functions for `:storybook` while `:main` compiles and after | storybook keeps a compiler of its own, started only with the storybook service |
 | 0.14 | Does a frontend compiled once work with no watcher behind it? | from an empty `resources/public`: `build:wasm`, `build:app:assets`, `build:app:libs` and `shadow-cljs compile main worker`; stop every frontend process, load the application through nginx, open a file | `static` runs the watcher with a small heap and no storybook build |
-| 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream. Then the same forward from an included file replaced the way `select-worktree` replaces its own, with the `Host` header and TLS server name set inside it (section 8, Open) | the mode is dropped |
+| 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream. Then the same forward from an included file replaced the way `select-worktree` replaces its own, with the `Host` header and TLS server name set inside it (section 8, Open). **Answered (mechanism):** `pdv ws start --services frontend,backend:remote --backend-uri URL` rewrites the container's `nginx.conf` (6060/6061 → URI, Host + TLS SNI), `nginx -t`, install, reload; skips infra; no backend window. Live login/edit/upload against hourly still to confirm. Whole-file rewrite for now; included-file form still open. | the mode is dropped |
 | 0.16 | Does a runtime rebuilt by the plugins watcher reach the running application? | start the watcher, change the runtime, look for the change in the browser | the `plugins` service also triggers the frontend's library build |
 | 0.32 | How quickly can a served checkout's frontend follow a change with no watcher running? | in workdir mode, two worktrees with kept caches: change one ClojureScript file and one SCSS file, then time until `pdv serve`'s checkout shows it, (a) with `shadow-cljs compile main worker` and the assets build from that checkout, (b) with a watcher started on demand and stopped after a minute idle; note peak memory and the time of a first build from an empty cache | serving another checkout stays for review only, with one build when it is selected; frontend work in another checkout keeps a watcher, or a workspace |
 
