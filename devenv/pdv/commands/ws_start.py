@@ -3,11 +3,10 @@
 import time
 from pathlib import Path
 
-from .. import agents, config_js, image, infra, tmux
+from .. import agents, config_js, image, infra, services, tmux
 from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
-START_SCRIPT = "/home/start-tmux.sh"
 
 # Caller variables that reach the start script, for the heap and cache settings.
 FORWARDED_PREFIXES = ("PENPOT_DEVENV_",)
@@ -18,6 +17,10 @@ def arguments(parser):
     add_ws(parser)
     parser.add_argument("--attach", action="store_true", help="attach to the tmux session after starting")
     parser.add_argument("--agentic", action="store_true", help="add the mcp and serena services")
+    parser.add_argument("--services", metavar="LIST",
+                        help="start exactly these services (comma-separated); "
+                             "an empty LIST starts none. Known: "
+                             + ", ".join(services.KNOWN))
     parser.add_argument("--serena-context", metavar="CTX", default="desktop-app",
                         help="context passed to Serena (default: desktop-app)")
     parser.add_argument("--opencode-config", metavar="DIR",
@@ -35,16 +38,33 @@ def arguments(parser):
                        help="keep the frontend's caches at this start")
 
 
-def session_env(args, environ) -> list[tuple[str, str]]:
+def resolve_services(args) -> list[str] | None:
+    """The service list when `--services` was passed, else None (today's windows)."""
+    if args.services is None:
+        return None
+    return services.with_agentic(services.parse(args.services), args.agentic)
+
+
+def session_env(args, environ, selected: list[str] | None) -> list[tuple[str, str]]:
     """The variables the start script receives, in the order they are passed."""
     env = [("PENPOT_TMUX_ATTACH", "false")]
-    if args.agentic:
+    want_mcp = args.agentic or (selected is not None and "mcp" in selected)
+    want_serena = args.agentic or (selected is not None and "serena" in selected)
+    if want_mcp:
+        flags = environ.get("PENPOT_FLAGS", "")
+        if "enable-mcp" not in flags.split():
+            flags = f"{flags} enable-mcp".strip()
+        env.append(("PENPOT_FLAGS", flags))
+    if want_serena:
         env += [
-            ("PENPOT_FLAGS", f"{environ.get('PENPOT_FLAGS', '')} enable-mcp"),
             ("SERENA_ENABLED", "true"),
             ("SERENA_CONTEXT", args.serena_context),
         ]
-    env += [(k, v) for k, v in environ.items() if k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES]
+    if selected is not None:
+        env.append(("PENPOT_DEVENV_SERVICES", services.encode(selected)))
+    env += [(k, v) for k, v in environ.items()
+            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES)
+            and not (selected is not None and k == "PENPOT_DEVENV_SERVICES")]
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
     env += parse_env_args(args.env)
@@ -116,7 +136,8 @@ def run(ctx, args):
     n = ctx.ws(args.ws)
     inst = ctx.instance(n)
     docker = ctx.docker
-    session = session_env(args, ctx.environ)
+    selected = resolve_services(args)
+    session = session_env(args, ctx.environ, selected)
 
     if n == 0 and ctx.copy:
         raise PdvError(f"this is ws{ctx.copy}'s copy, and ws0 mounts the checkout pdv runs from; start ws0 "
@@ -154,11 +175,12 @@ def run(ctx, args):
         docker.compose(ctx.compose_instance(n, "down", "-t", "2"))
     else:
         image_notices(ctx, inst, state)
-    written = config_js.ensure(inst.source_path, ctx.environ.get("PENPOT_FLAGS", ""), args.agentic)
+    want_mcp = args.agentic or (selected is not None and "mcp" in selected)
+    written = config_js.ensure(inst.source_path, ctx.environ.get("PENPOT_FLAGS", ""), want_mcp)
     if written:
         print(f"[{inst.name}] wrote {config_js.PATH} from PENPOT_FLAGS.")
     infra.ensure_up(ctx, docker)
-    if args.agentic:
+    if want_mcp:
         agents.write_mcp_configs(ctx, ctx.run, inst)
     if opencode:
         print(f"[{inst.name}] mounting personal opencode config: {opencode} -> ~/.config/opencode")
@@ -175,7 +197,7 @@ def run(ctx, args):
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
-    docker.exec(inst.container, "sudo", "-EH", "-u", "penpot", START_SCRIPT, env=session, detach=True)
+    services.start_session(docker, inst.container, session, selected)
     print_info(inst)
 
     if args.attach:
@@ -190,6 +212,8 @@ COMMAND = Command(
     path=("ws", "start"),
     summary="bring one workspace up",
     description="Bring one workspace up: the shared infra, the workspace's container, and its tmux session.\n"
+                "With --services LIST, only those services start (item 1.8); an empty LIST starts none.\n"
+                "A plain start uses the image's start script; --services uses pdv's selective one.\n"
                 "Returns once the session is started, and prints the workspace's URLs.",
     run=run,
     arguments=arguments,
