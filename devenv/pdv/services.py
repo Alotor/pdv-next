@@ -27,6 +27,24 @@ WINDOW_TO_SERVICE = {
     "mcp": "mcp",
     "serena": "serena",
 }
+SERVICE_TO_WINDOW = {service: window for window, service in WINDOW_TO_SERVICE.items()}
+
+# Stopping a service also stops these (section 5.4).
+DEPENDENTS = {
+    "frontend": ("storybook",),
+}
+
+# Shell lines sent into a new window. Use ~/… : tmux new-window from docker exec
+# starts in /, while start-workspace.sh has already cd'd to ~.
+START_LINES = {
+    "frontend": ("cd ~/penpot/frontend", "./scripts/watch app"),
+    "storybook": ("cd ~/penpot/frontend", "./scripts/watch storybook"),
+    "exporter": ("cd ~/penpot/exporter", "rm -f target/app.js*", "./scripts/watch"),
+    "backend": ("cd ~/penpot/backend", "./scripts/start-dev"),
+    "mcp": ("cd ~/penpot/mcp", "./scripts/start-mcp-devenv"),
+    "serena": (),  # filled in start() with SERENA_CONTEXT
+}
+EXPORTER_SECOND_PANE = ("cd ~/penpot/exporter", "./scripts/wait-and-start.sh")
 
 # Copied into the container when `--services` is used.
 BUNDLED_START = Path(__file__).resolve().parent / "files" / "start-workspace.sh"
@@ -129,3 +147,101 @@ def status_rows(docker: Docker, container: str) -> list[StatusRow] | None:
         else:
             rows.append(StatusRow(name, "stopped"))
     return rows
+
+
+def require_known(names: list[str]) -> list[str]:
+    """Deduped known service names, or raise on an unknown one."""
+    unknown = sorted({n for n in names if n not in KNOWN})
+    if unknown:
+        raise PdvError(f"unknown service{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)} "
+                       f"(known: {', '.join(KNOWN)})", 2)
+    seen: set[str] = set()
+    out: list[str] = []
+    for name in names:
+        if name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def _windows_by_service(docker: Docker, container: str) -> dict[str, tmux.Window] | None:
+    windows = tmux.list_windows(docker, container)
+    if windows is None:
+        return None
+    by_service = {}
+    for window in windows:
+        name = WINDOW_TO_SERVICE.get(window.name)
+        if name and name not in by_service:
+            by_service[name] = window
+    return by_service
+
+
+def stop(docker: Docker, container: str, names: list[str]) -> list[str]:
+    """Kill the tmux windows for `names` (and dependents). Returns what was stopped."""
+    names = require_known(names)
+    by_service = _windows_by_service(docker, container)
+    if by_service is None:
+        raise PdvError("no tmux session yet.", 1)
+
+    wanted: list[str] = []
+    for name in names:
+        if name not in wanted:
+            wanted.append(name)
+        for dep in DEPENDENTS.get(name, ()):
+            if dep not in wanted:
+                wanted.append(dep)
+
+    to_kill = [n for n in wanted if n in by_service]
+    if not to_kill:
+        return []
+
+    windows = tmux.list_windows(docker, container) or []
+    kill_names = {SERVICE_TO_WINDOW[n] for n in to_kill}
+    remaining = [w for w in windows if w.name not in kill_names]
+    if not remaining:
+        # Killing the last window would end the session; keep a shell.
+        tmux.new_window(docker, container, "shell")
+
+    stopped = []
+    for name in to_kill:
+        window = SERVICE_TO_WINDOW[name]
+        if tmux.kill_window(docker, container, window):
+            stopped.append(name)
+        else:
+            raise PdvError(f"could not stop {name} (tmux window {window!r})")
+    return stopped
+
+
+def start(docker: Docker, container: str, names: list[str],
+          environ: dict[str, str] | None = None) -> list[str]:
+    """Open tmux windows for stopped services and send their start lines. Returns started names."""
+    names = require_known(names)
+    environ = environ or {}
+    tmux.ensure_session(docker, container)
+    by_service = _windows_by_service(docker, container) or {}
+
+    started = []
+    for name in names:
+        if name in by_service:
+            continue
+        window = SERVICE_TO_WINDOW[name]
+        if not tmux.new_window(docker, container, window):
+            raise PdvError(f"could not create the tmux window for {name}")
+        lines = list(START_LINES[name])
+        if name == "serena":
+            ctx = environ.get("SERENA_CONTEXT", "desktop-app")
+            lines = [
+                f"serena start-mcp-server --transport streamable-http --port 14281 "
+                f"--project penpot --context {ctx} --host 0.0.0.0",
+            ]
+        for line in lines:
+            if not tmux.send_line(docker, container, window, line):
+                raise PdvError(f"could not send start commands to {name}")
+        if name == "exporter":
+            if not tmux.split_window(docker, container, window):
+                raise PdvError("could not split the exporter window")
+            for line in EXPORTER_SECOND_PANE:
+                if not tmux.send_line(docker, container, window, line):
+                    raise PdvError("could not start the exporter's second pane")
+        started.append(name)
+    return started

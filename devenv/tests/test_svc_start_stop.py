@@ -1,0 +1,148 @@
+import unittest
+
+from pdv.runner import Result
+from pdv import services
+
+from .fake import FakeRunner, Sandbox, starts
+
+STATE = starts("docker", "inspect", "-f", "{{.State.Status}}")
+HAS = lambda a: a[:2] == ["docker", "exec"] and "has-session" in a  # noqa: E731
+LIST = lambda a: a[:2] == ["docker", "exec"] and "list-windows" in a  # noqa: E731
+KILL = lambda a: a[:2] == ["docker", "exec"] and "kill-window" in a  # noqa: E731
+NEW = lambda a: a[:2] == ["docker", "exec"] and "new-window" in a  # noqa: E731
+SEND = lambda a: a[:2] == ["docker", "exec"] and "send-keys" in a  # noqa: E731
+SPLIT = lambda a: a[:2] == ["docker", "exec"] and "split-window" in a  # noqa: E731
+
+
+def windows_text(*pairs):
+    """pairs of (index, name, panes)."""
+    return "".join(f"{i}\t{name}\t{panes}\n" for i, name, panes in pairs)
+
+
+def base_runner(state="running", windows=None):
+    r = FakeRunner().on(STATE, Result(0, f"{state}\n") if state else Result(1))
+    if windows is None:
+        r.on(HAS, returncode=1)
+    else:
+        r.on(HAS, returncode=0).on(LIST, stdout=windows)
+    return r
+
+
+class SvcStopTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def test_stops_window(self):
+        wins = windows_text((0, "frontend watch", 1), (1, "backend", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "stop", "--ws", "1", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("stopped backend", out)
+        kills = [a for a in r.argvs() if KILL(a)]
+        self.assertEqual(len(kills), 1)
+        self.assertIn("penpot:backend", kills[0])
+
+    def test_stopping_frontend_also_stops_storybook(self):
+        wins = windows_text((0, "frontend watch", 1), (1, "frontend storybook", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "stop", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("storybook", out)
+        kills = [a for a in r.argvs() if KILL(a)]
+        self.assertEqual(len(kills), 2)
+
+    def test_already_stopped(self):
+        wins = windows_text((0, "backend", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "stop", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("already stopped", out)
+        self.assertFalse([a for a in r.argvs() if KILL(a)])
+
+    def test_keeps_a_shell_when_stopping_the_last_window(self):
+        wins = windows_text((0, "backend", 1))
+        r = base_runner(windows=wins)
+        status, _, err = self.box.run(r, "svc", "stop", "--ws", "1", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertTrue([a for a in r.argvs() if NEW(a) and "shell" in a])
+
+    def test_unknown_service(self):
+        status, _, err = self.box.run(base_runner(windows=windows_text((0, "backend", 1))),
+                                      "svc", "stop", "--ws", "1", "nope")
+        self.assertEqual(status, 2)
+        self.assertIn("nope", err)
+
+
+class SvcStartTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def test_starts_missing_service(self):
+        wins = windows_text((0, "backend", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("started frontend", out)
+        self.assertTrue([a for a in r.argvs() if NEW(a) and "frontend watch" in a])
+        sends = [a for a in r.argvs() if SEND(a)]
+        self.assertTrue(any("~/penpot/frontend" in part for a in sends for part in a))
+        self.assertTrue(any("./scripts/watch app" in part for a in sends for part in a))
+
+    def test_skips_already_running(self):
+        wins = windows_text((0, "frontend watch", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("already running", out)
+        self.assertFalse([a for a in r.argvs() if NEW(a)])
+
+    def test_exporter_gets_a_split(self):
+        wins = windows_text((0, "shell", 1))
+        r = base_runner(windows=wins)
+        status, _, err = self.box.run(r, "svc", "start", "--ws", "1", "exporter")
+        self.assertEqual(status, 0, err)
+        self.assertTrue([a for a in r.argvs() if SPLIT(a)])
+        self.assertTrue(any("wait-and-start.sh" in part for a in r.argvs() if SEND(a) for part in a))
+
+    def test_creates_session_when_missing(self):
+        r = base_runner(windows=None)
+        # After ensure_session, list_windows is called again — answer with shell once session exists.
+        created = {"done": False}
+
+        def has(a):
+            return a[:2] == ["docker", "exec"] and "has-session" in a
+
+        def list_w(a):
+            return a[:2] == ["docker", "exec"] and "list-windows" in a
+
+        def new_session(a):
+            return a[:2] == ["docker", "exec"] and "new-session" in a
+
+        r = FakeRunner().on(STATE, Result(0, "running\n"))
+
+        def on_has(argv):
+            return Result(0 if created["done"] else 1)
+
+        def on_new_session(argv):
+            created["done"] = True
+            return Result(0)
+
+        def on_list(argv):
+            return Result(0, windows_text((0, "shell", 1)) if created["done"] else "")
+
+        r.on(has, on_has).on(new_session, on_new_session).on(list_w, on_list)
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("started backend", out)
+        self.assertTrue([a for a in r.argvs() if new_session(a)])
+
+
+class RequireKnownTest(unittest.TestCase):
+    def test_dedupes(self):
+        self.assertEqual(services.require_known(["backend", "backend"]), ["backend"])
+
+
+if __name__ == "__main__":
+    unittest.main()
