@@ -21,6 +21,13 @@ pdv covers every devenv command of `manage.sh` from this release:
 Beside it, each shipping when its own checks pass: heap limits for every
 JVM (track B) and an opt-in warm start (track C).
 
+**Where the work goes** (D39). pdv's tasks (track P) are done in pdv's
+own repository, this one, and pdv is not moved into Penpot. Task 0,
+tracks A, B and C, and the image release are pull requests to Penpot,
+for Penpot's own files. The first of them are on the branch
+`alotor-pdv-changes` of `ref/penpot`, not pushed: items 1.26a and 1.2a
+of the image release, task 0 with A1, A3 and A4.
+
 **Out of scope**: `pdv svc`, profiles, `--with` and `--without`, a
 configuration file, modes (`static`, `run`, `remote`), `pdv serve`, and
 the removal of `manage.sh`'s devenv commands. All of them are later
@@ -32,7 +39,7 @@ phases.
 |---|---|---|
 | Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes live on `develop`, rootful and rootless; its offline mode comes with the features it checks (D35) |
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
-| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a), `pdv` on the container's `PATH` (item 1.36) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
+| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C), 0.11 (track P) | the values, the go/no-go, and Python on every setup the team uses | written answers in section 9 |
 | Spike 0.31 answered: keyword loss not reproduced; item 1.30 dropped | a backend heap limit makes heap pressure routine; problem 53 no longer gates the collector (D34) | section 9 of `new-devenv.md` has the 0.31 answer; `backend/scripts/_env` still names Shenandoah |
 | Python 3.11 or newer on the host of whoever runs pdv | pdv is Python, standard library only (D20) | `python3 -c 'import sys, tomllib; print(sys.version)'` prints 3.11 or newer |
@@ -74,8 +81,11 @@ machine. The harness's offline mode comes with the features it checks
   comment listing the variables), `docs/technical-guide/developer/devenv.md`
   (a short "Start-up variables" section).
 - **Acceptance**
-  - The table above is in the docs page and in the header comment,
-    word for word.
+  - The table above is in the docs page and in the header comment.
+    On the branch `alotor-pdv-changes`, task 0 went in with A1, and the
+    Penpot docs list only `PENPOT_DEVENV_SERVICES`: a variable gets its
+    row when the script that reads it lands (B1, C1), so no document
+    names a variable nothing reads.
   - No behaviour changes: the file has the header only, and nothing
     calls it yet.
 - **Verify**
@@ -85,14 +95,15 @@ machine. The harness's offline mode comes with the features it checks
 
 ### Track P — The pdv command
 
-Owns: `devenv/` (the package, its tests and the launcher's install
-script), the pdv sections of the docs, `pdv --help`. Reads the shared
+Owns, in pdv's repository (D39): `devenv/` (the package, its tests and
+the launcher's install script), pdv's documents, `pdv --help`. Reads the shared
 files (`docker/devenv/defaults.env`, the compose files) and changes one
 of them only through a new override file of its own.
 
 #### P1 — The core (M)
 
-Item 1.34.
+Item 1.34. Done before D39: the launcher it describes runs the found
+checkout's `devenv/` code; P6 makes it run pdv's own.
 
 - **Files**: `devenv/` (new): the launcher and its install script,
   the checkout lookup, `instance` (`Instance(n)`: ports, names, paths,
@@ -242,9 +253,12 @@ Docker"). After P2.
 
 #### P5 — Documents (S)
 
-- **Files**: `docs/technical-guide/developer/devenv.md`,
-  `.serena/memories/devenv/core.md`, `pdv --help` and each command's
-  `--help`.
+- **Files**: in pdv's repository, `README.md` and `devenv/README.md`,
+  `pdv --help` and each command's `--help`. In Penpot, only what its
+  own scripts read: the "Start-up variables" section of
+  `docs/technical-guide/developer/devenv.md` and the start-up line of
+  `.serena/memories/devenv/core.md` (both on `alotor-pdv-changes`),
+  and a pointer to pdv if Penpot wants one.
 - **Acceptance**: installing the launcher, the checkout lookup, each
   command, `--services`, the version message and the variables are
   described; a table maps each `manage.sh` devenv command to its `pdv`
@@ -252,6 +266,29 @@ Docker"). After P2.
   a flag that does not exist.
 - **Verify**: `pdv ws start --help` lists `--services`, `--clean` and
   `--no-clean`; `pdv --help` lists every command of P2.
+
+#### P6 — pdv's own code, against any checkout (S)
+
+D39. After P1.
+
+- **Files**: `devenv/launcher`, `devenv/install`, the launcher's tests,
+  `pdv` at this repository's root.
+- **Does**: the launcher runs the code of the pdv repository it belongs
+  to, the `devenv/` it sits in, against the checkout it finds. The
+  install script links `~/.local/bin/pdv` to it instead of copying it,
+  so the link finds that code. The lookup loses the step "the checkout
+  the launcher lives in" (D31). `PDV_DEVENV_DIR` stays, for development.
+- **Acceptance**
+  - Installed from pdv's repository, `pdv --repo PATH` works on a
+    Penpot checkout that has no `devenv/`, from any directory.
+  - From inside `~/.penpot/penpot_workspaces/ws1`, `pdv` acts on ws1.
+  - The unit tests cover the lookup without the removed step.
+- **Verify**
+  ```bash
+  python3 -m unittest discover -s devenv
+  devenv/install && cd /tmp && pdv --repo ~/src/penpot debug compose --ws 1
+  cd ~/.penpot/penpot_workspaces/ws1/frontend && pdv debug compose --ws 1
+  ```
 
 ### Track A — The start path, inside the container
 
@@ -432,7 +469,8 @@ Item 1.7.
 ```
 task 0 ──► A1 ──► A3, A4 (either order)
 P1 ──► P2 ──► P3 (needs A1) ──► P5
-              └────► P4 (any time after P2, on the rootless machine)
+       │      └────► P4 (any time after P2, on the rootless machine)
+       └────► P6 (any time after P1)
 task 0 ──► B1 ──► B2
 task 0 ──► C1 (after spike 0.5)
 ```
@@ -442,7 +480,7 @@ written before P2 lands, but their "set from outside" checks need P2's
 forwarding of `PENPOT_DEVENV_*` and `JAVA_OPTS`; until then they are
 checked with `docker exec -e`.
 
-Four streams at most: P, A, B and C. P owns `devenv/`, A the
+Four streams at most: P, A, B and C. P owns pdv's repository, A the
 container side of the start path, B the heap lines, C the cache lines.
 Where A, B and C share a file (the two watch scripts), each edits only
 its own lines, which task 0 names. No stream edits `manage.sh`.
@@ -453,7 +491,8 @@ The phase 2 table of `new-devenv.md`, section 7. In short: the harness
 passes with no `--services`, for `pdv ws start` and for `./manage.sh
 run-devenv`; `pdv ws start --services frontend,backend` opens the editor with
 no exporter process and no `:storybook` build; `pdv` runs from any
-directory and from a workspace runs that workspace's code; Andrey's
+directory and from a workspace acts on that workspace, on checkouts
+that have no `devenv/`; Andrey's
 workdir setup works; each devenv command of
 `manage.sh` has its `pdv` command, with the behaviour of items 1.11,
 1.16, 1.20, 1.21, 1.28, 1.29 and 1.32's host side; a mixed image and
@@ -466,8 +505,8 @@ the changed paths; and, for B and C, their own rows.
   other commands keep working, unchanged; the harness checks it with
   every pull request. The image and branch changes they see are the
   ones every start gets: the heap limits, one install per module.
-- **pdv users** run `devenv/install` once, with Python 3.11 on the
-  host. pdv and `manage.sh` use the same containers, volumes, ports and
+- **pdv users** clone pdv's repository and run its `devenv/install`
+  once, with Python 3.11 on the host. pdv and `manage.sh` use the same containers, volumes, ports and
   infra, so a workspace started by one is stopped, attached or dropped by
   the other.
 - **Image.** `--services` needs the image release; an older image

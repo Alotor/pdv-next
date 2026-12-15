@@ -1,9 +1,9 @@
 # pdv-next
 
-The working repository for the new Penpot devenv, a command called
-**pdv**, written in Python. It holds the plans, and the code while it
-is being written. The result goes into Penpot as pull requests; this
-repository is left behind once they land.
+The repository of the new Penpot devenv, a command called **pdv**,
+written in Python. It holds the plans and pdv's code, which stays here.
+Penpot gets pull requests only for its own files: the image, the start
+path, the watch scripts and what they read (D39).
 
 ## Why
 
@@ -31,14 +31,13 @@ command today; `--services` is not written yet (see *Using pdv* below).
 |---|---|
 | `plans/` | The research, design and execution plans |
 | `ref/pdv/` | Submodule: [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper around `manage.sh`, the starting point of the design; the plans call it `ref/pdv`. Reference only. |
-| `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). Reference only. |
+| `ref/penpot/` | Submodule: Penpot, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). The Penpot-side changes are on its branch `alotor-pdv-changes`. |
 | `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
 | `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
-| `scripts/` | Scripts bound for Penpot's `scripts/`: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
+| `scripts/` | pdv's scripts: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
 | `measurements/` | Baseline measurements, one folder per date |
 
-New code goes at the top level or in a subfolder until it moves into
-Penpot. `devenv/` and `scripts/` keep the paths they will have there.
+New code goes at the top level or in a subfolder.
 
 ## The plans
 
@@ -91,8 +90,9 @@ To run `pdv` from anywhere, link this repository's wrapper onto the
 ln -sf "$PWD/pdv" ~/.local/bin/pdv
 ```
 
-`devenv/install` copies the launcher instead; a copy does not follow
-this repository, so prefer the link while pdv is developed here.
+`devenv/install` copies the launcher instead. A copy runs the found
+checkout's `devenv/`, which Penpot checkouts do not have, so use the
+link until task P6 makes the launcher run this repository's code.
 
 ### Which checkout and which workspace
 
@@ -181,9 +181,12 @@ attach to what the other started.
 
 ### Not written yet
 
-Selective startup (`--services`) and the start-path, heap and cache
-work inside Penpot are the rest of phase 2, listed in
-`plans/new-devenv-release-1.md`.
+Selective startup (`--services`) and the launcher running this
+repository's code from any install (task P6) are the rest of pdv's
+phase 2. Inside Penpot, the start path that `--services` needs (the
+image's start stub, `start-workspace.sh`, the watch scripts) is on the
+branch `alotor-pdv-changes`, not yet merged; the heap and cache work is
+not started. All are listed in `plans/new-devenv-release-1.md`.
 
 ## Contributing
 

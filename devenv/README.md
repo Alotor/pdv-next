@@ -1,8 +1,8 @@
 # devenv: pdv's code
 
 `pdv` is the Penpot devenv command (`plans/new-devenv.md`, sections 5.2
-and 5.17). Python 3.11 or newer, the standard library only. This folder
-moves to `devenv/` at the root of the Penpot repository as it is.
+and 5.17). Python 3.11 or newer, the standard library only. It lives in
+this repository, not in Penpot (D39).
 
 ## Layout
 
@@ -56,22 +56,18 @@ ln -sf "$PWD/pdv" ~/.local/bin/pdv          # pdv on the PATH, following this re
 
 The link is to this repository's `./pdv` wrapper, so changes to the code
 and to the launcher apply with no reinstall. `devenv/install` copies the
-launcher to `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) instead, as
-Penpot's developers will install it.
+launcher to `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) instead.
 
-While the code lives outside Penpot, the checkout has no `devenv/` of its
-own. `PDV_DEVENV_DIR` makes the launcher run this folder's code against
-any checkout, and this repository's `./pdv` sets it:
+A Penpot checkout has no `devenv/` of its own. `PDV_DEVENV_DIR` makes the
+launcher run this folder's code against any checkout, and this
+repository's `./pdv` sets it. Task P6 makes the launcher find this
+folder by itself:
 
 ```bash
 ./pdv --repo ~/src/penpot debug compose --ws 1
 cd ~/.penpot/penpot_workspaces/ws2 && pdv debug compose          # ws2 by default
 PDV_DEVENV_DIR=~/projects/pdv-next/devenv ~/.local/bin/pdv help   # an installed copy
 ```
-
-In Penpot, `./pdv` at the checkout's root is a link to `devenv/launcher`:
-it runs without installing, and acts on its own checkout from any
-directory (D31).
 
 ## Adding a command
 

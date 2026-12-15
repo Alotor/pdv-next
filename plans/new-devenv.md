@@ -728,37 +728,38 @@ among them. The scripts the container runs stay bash: the branch's
 `pdv svc` (phase 3) is part of `pdv`: on the host, `pdv svc` runs the same
 code inside the container through `docker exec -u penpot`.
 
-**Where it lives, and how it is found** (D23, D27). The code is in
-Penpot, in `devenv/` at the root, so each branch carries the `pdv` that
-matches its scripts. Three folders share the name and do not overlap:
-`devenv/` is `pdv`'s code, `docker/devenv/` builds the image and holds
-the files it copies, and `.devenv/` holds agentic mode's files and,
-ignored by git, a workspace's runtime state (logs, locks,
-`config.env`). The command on the `PATH` is a small launcher, installed once
-by a script in that directory. The launcher finds the checkout, as
-`ref/pdv` does, in this order:
+**Where it lives, and how it is found** (D23, D39). The code is in a
+repository of its own, in its `devenv/` folder; Penpot gets only the
+changes to its own files (the image, the start path, the watch scripts).
+One `pdv` serves every checkout and every branch, so it checks for what
+it needs from the checkout and the image, and names what is missing.
+In Penpot, `docker/devenv/` builds the image and holds the files it
+copies, and `.devenv/` holds agentic mode's files and, ignored by git, a
+workspace's runtime state (logs, locks, `config.env`). The command on
+the `PATH` is a small launcher, installed once by a script in `pdv`'s
+repository. The launcher finds the checkout, as `ref/pdv` does, in this
+order:
 
 1. `--repo PATH`,
 2. `PENPOT_REPO`,
 3. the Penpot checkout of the current directory (its git top level,
    when it has `docker/devenv/`), a workspace copy or a linked
    worktree included,
-4. the checkout the launcher lives in, when it runs uninstalled as
-   `./pdv`, the link to `devenv/launcher` at each checkout's root (D31),
-5. the `repo` key of the developer's file (section 5.3).
+4. the `repo` key of the developer's file (section 5.3).
 
-It then runs that checkout's `pdv` code. A checkout that is a
+It then runs `pdv`'s own code against that checkout. `./pdv` at the
+root of `pdv`'s repository runs it uninstalled. A checkout that is a
 workspace copy (under `PENPOT_WORKSPACES_DIR/wsN`), or the checkout a
 `wsN` slot links to, makes `wsN` the default workspace however it was
 found, so an agent in its slot cannot act on ws0 by leaving out `--ws`.
 `pdv ws start --ws 0` from a copy is refused, since ws0 mounts the
-checkout `pdv` runs from; ws0 is started from the main checkout, or
+checkout `pdv` acts on; ws0 is started from the main checkout, or
 with `--repo`, `PENPOT_REPO` or the `repo` key naming it (D32). So `pdv` works from any directory: from a folder that holds Penpot, a fork and other projects,
 as Andrey works, the configured `repo` answers. A checkout older than
-`pdv` gets a message that names `manage.sh`. With a Python older than
-3.11, the launcher says how to install one and stops. Inside the
-container the image's `bashrc` puts the branch's launcher on the
-`PATH`, so the same commands work there (principle 3; item 1.36).
+what a command needs gets today's start, or a message that names what
+to update. With a Python older than 3.11, the launcher says how to
+install one and stops. How `pdv` runs inside the container, so the same
+commands work there (principle 3), is open (section 8).
 
 **`manage.sh` is frozen** (D22). It gets no new work. Its release
 builds (`build-*-bundle`, `build-*-docker-image`, `version`) stay,
@@ -771,7 +772,7 @@ both commands.
 
 ```
 devenv/
-  launcher                 the command on the PATH: finds the checkout, runs its pdv
+  launcher                 the command on the PATH: finds the checkout, runs pdv on it
   config                   config layers → one resolved configuration → config.env
   instance                 Instance(n): ports, names, paths, db numbers (pure)
   compose                  docker compose calls for infra and instances
@@ -2918,8 +2919,8 @@ and `--backend-uri`, the renderer with `wasm` in the list.
 
 Nothing to configure, and one thing to install.
 
-1. `devenv/install` from the checkout puts the `pdv` launcher on
-   the `PATH`; it needs Python 3.11.
+1. `devenv/install` from `pdv`'s repository puts the `pdv` launcher
+   on the `PATH`; it needs Python 3.11.
 2. `pdv ws start --attach`, as the documentation says. The same services
    start in the same tmux session as `./manage.sh run-devenv --attach`.
 3. What is different: the machine has more memory left, a status window
@@ -3424,7 +3425,7 @@ One pull request, one image, before phase 2 needs it. Spike 0.8 first.
 | 1.26a | The image's `start-tmux.sh` becomes the stub that runs the branch's `docker/devenv/files/start-workspace.sh` when it has one, and the legacy start otherwise; the image gains the label `penpot.devenv.start-version` (section 5.4, "Who owns startup") | `docker/devenv/files/start-tmux.sh`, `docker/devenv/Dockerfile` |
 | 1.9 | Documented one-off commands: remove the leftover render-wasm target directories, and the old download caches of each home volume once the shared volume is in use | `docs/` |
 | 1.33 | clojure-lsp installed on the image's `PATH`, for editors and for Serena alike (problem 55) | `docker/devenv/Dockerfile` |
-| 1.36 | `bashrc` puts `pdv` on the `PATH` from `~/penpot/devenv/` when the branch has it, so `pdv` works inside the container as on the host (principle 3) | `docker/devenv/files/bashrc` |
+| 1.36 | Dropped (D39): `bashrc` was to put `pdv` on the `PATH` from `~/penpot/devenv/`, which no branch has; how `pdv` runs inside the container is open (section 8) | — |
 
 **Migration and rollback.**
 
@@ -3469,7 +3470,7 @@ The execution plan is `new-devenv-release-1.md`. In outline:
 
 | # | Change | Track |
 |---|---|---|
-| 1.34 | `pdv`'s core: the launcher on the `PATH` and the checkout lookup, `Instance(n)` (ports, names, paths, database numbers), the compose calls for infra and instance, unit tests; the compose command lines equal `manage.sh`'s for ws0, ws1 and ws5 (section 5.2) | P |
+| 1.34 | `pdv`'s core, in its own repository (D39): the launcher on the `PATH` and the checkout lookup, `Instance(n)` (ports, names, paths, database numbers), the compose calls for infra and instance, unit tests; the compose command lines equal `manage.sh`'s for ws0, ws1 and ws5 (section 5.2) | P |
 | 1.35 | `pdv`'s commands: `ws start`, `ws stop`, `ws drop`, `ws attach`, `ws logs`, `ws exec`, `agent`, `image pull`, `image build`, `help`, with the phase 2 flags of section 5.17. They carry the items moved from phase 0 (1.11, 1.16, 1.20, 1.21, 1.28, 1.29) and the host side of 1.32 | P |
 | 1.8 | Service list honoured by the branch's `start-workspace.sh`; `--services` on `pdv ws start`; `mcp` in the list adds the `enable-mcp` flag, and the flag adds `mcp`, as today | A, P |
 | 1.4 | `:storybook` compiled by the app watcher only when the service list names storybook | A |
@@ -3480,7 +3481,8 @@ The execution plan is `new-devenv-release-1.md`. In outline:
 | 1.3 | shadow-cljs JVMs return memory after the compile peak | B |
 | 1.7 | `clean_cache` (default `always`) with the `auto` stamp, for frontend, wasm and exporter; `--clean` / `--no-clean`. An opt-in experiment, gated by spike 0.5 | C |
 
-Track P owns `devenv/` and `pdv`'s documents. Track A owns the
+Track P owns `pdv`'s repository: its code, tests and documents (D39).
+Tracks A, B and C are pull requests to Penpot. Track A owns the
 start path inside the container: the branch's `start-workspace.sh`,
 the install step and the service-list variable of the watch scripts.
 Track B owns heap settings: `_env`'s `JAVA_OPTS`, the `JAVA_OPTS` line
@@ -3496,7 +3498,7 @@ and A, each when its checks pass. No track edits `manage.sh`.
 |---|---|
 | Default startup is unchanged | the harness passes offline and live against the recording, rootful and rootless, with `--cmd pdv` and with `--cmd manage` |
 | `pdv` covers the devenv | every row of section 5.17's table "From `manage.sh` to `pdv`" but `serve` works, and each `pdv` command works on a workspace `manage.sh` started |
-| `pdv` runs from anywhere | from a directory outside any checkout, with `PENPOT_REPO` set, `pdv ws start` starts that checkout's ws0; from ws1's directory, it runs ws1's `pdv` code; with Python older than 3.11, the launcher says how to install one and exits with an error |
+| `pdv` runs from anywhere | from a directory outside any checkout, with `PENPOT_REPO` set, `pdv ws start` starts that checkout's ws0; from ws1's directory, it acts on ws1; on a checkout without `devenv/`, as every Penpot checkout is, it works; with Python older than 3.11, the launcher says how to install one and exits with an error |
 | The first release works | `pdv ws start --services frontend,backend`: the editor opens a file against the local backend; `pdv ws exec -- ps -eo args` shows no exporter process; the frontend log shows `:main` and `:worker` and no `:storybook` |
 | Leaving a service out saves its cost | the baseline of the lean start against the full one: the omitted services' memory is gone and the container's CPU is idle at rest |
 | Mixed versions are handled | old image with this branch: `--services` stops before creating the container, with a message naming `pdv image pull`; a plain start works. New image with an older branch: a plain start opens today's windows |
@@ -3831,7 +3833,7 @@ devenv image, and stays on the reference and rootless machines.
 | Question | Decision |
 |---|---|
 | Starting point | `ref/pdv` (section 5.16). Its host-side workarounds become part of `pdv`; its container-side ones go into Penpot's scripts one pull request each. Its parity harness moves into the repository in phase 1 and judges every phase after, for `pdv` and for `manage.sh`. |
-| The CLI | A new command, `pdv`, in Python 3.11 with the standard library only, not a drop-in replacement for `manage.sh`: a shorter command set of its own, code in Penpot under `devenv/`, a launcher on the `PATH` that finds the checkout from any directory (sections 5.2 and 5.17; D19, D20, D23). Workspace commands under `pdv ws`, service commands under `pdv svc`, no top-level shortcuts; `pdv` alone prints the help; a mistyped name gets the closest match and nothing runs (D28). |
+| The CLI | A new command, `pdv`, in Python 3.11 with the standard library only, not a drop-in replacement for `manage.sh`: a shorter command set of its own, code in a repository of its own with Penpot getting only the changes to its own files, a launcher on the `PATH` that finds the checkout from any directory (sections 5.2 and 5.17; D19, D20, D23, D39). Workspace commands under `pdv ws`, service commands under `pdv svc`, no top-level shortcuts; `pdv` alone prints the help; a mistyped name gets the closest match and nothing runs (D28). |
 | `manage.sh` | Frozen. Its release builds stay; its devenv commands point to `pdv` for one release once `pdv` covers them, then go (item 3.9, D22). |
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless. Heap limits and warm caches ship beside it, each when its checks pass (D21). |
@@ -3878,6 +3880,12 @@ devenv image, and stays on the reference and rootless machines.
 
 ### Open
 
+- **`pdv` inside the container** (D39). `pdv`'s code is not in the
+  branch, so the container has no `pdv` of its own: `pdv svc` from
+  phase 3, and agents in the container, need one. `pdv ws start`
+  could mount its own repository read-only and put it on the `PATH`
+  with a compose override of its own, or the image could carry a
+  released `pdv`. Decided before phase 3.
 - **Session isolation.** Every workspace and the deployed-backend proxy
   serve `https://localhost` on different ports, and cookies are scoped
   by host, not port. Distinct host names per workspace, or a browser

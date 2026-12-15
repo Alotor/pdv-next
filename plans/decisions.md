@@ -48,6 +48,9 @@ review.
 **Left out.** Mirroring Penpot's paths (`scripts/devenv/`, `manage.sh`)
 so the move is a copy: not needed yet.
 
+Partly superseded by D39: pdv itself stays in this repository; only the
+changes to Penpot's own files go into Penpot.
+
 ## D2. The project is called pdv; the repository pdv-next
 
 Date: 2026-11-19. Where: the repository folder, `AGENTS.md`.
@@ -408,6 +411,9 @@ checkout, and missing in a workspace copied before it existed. A pdv
 installed on its own, outside Penpot: it would drift from the branch
 whose scripts it starts.
 
+Partly superseded by D39: the launcher runs pdv's own code, not the
+code of the checkout it found.
+
 ## D24. Several checkouts share one container, with `pdv serve`
 
 Date: 2026-12-11. Where: `new-devenv.md`, sections 5.10, 5.11, 5.15, 6
@@ -494,6 +500,8 @@ matches what it is.
 their tests, and `pdv` is a package with a launcher. `docker/devenv/`:
 it is the image's build context, and its files are copied into the
 image, while `pdv` runs on the host from the checkout.
+
+Superseded by D39.
 
 ## D28. Workspace commands under `pdv ws`, and help on every path
 
@@ -610,6 +618,8 @@ rather than on whatever the configuration names.
 subdirectory or from outside the checkout, which the launcher on the
 `PATH` does. A `./pdv` that ignores `--repo` and `PENPOT_REPO`: one
 lookup order for every way in is easier to explain.
+
+Superseded by D39.
 
 ## D32. The workspace default follows the checkout, however it was found
 
@@ -795,3 +805,47 @@ still fails.
 a pdv-only drift would be recorded instead of caught. Leaving the nREPL
 out of `ws start` until `manage.sh` is gone: item 1.32 is the editor
 access the plan gives in phase 2 (D18).
+
+## D39. pdv stays in its own repository; Penpot gets only its own files
+
+Date: 2026-12-15. Where: `new-devenv.md`, sections 5.2, 6.1, 7 and 8;
+`new-devenv-release-1.md`; `AGENTS.md`, `README.md`,
+`devenv/README.md`.
+
+pdv's code, its tests, its launcher and install script stay in this
+repository, and so do the parity harness and the baseline script that
+judge it. Penpot gets pull requests only for its own files: the image
+and its start stub, the branch's `start-workspace.sh`, the watch
+scripts, `_env`, `scripts/ci`, and the documentation of what those read.
+The first of them are on the branch `alotor-pdv-changes` of
+`ref/penpot`: items 1.26a, 1.2a, 1.8's container half, 1.4 and 1.25.
+
+What follows from it:
+
+- One pdv serves every checkout and every branch. A branch no longer
+  carries the pdv that matches its scripts, so pdv checks for what it
+  needs from the checkout and the image (the nREPL file, the start
+  version of task P3) and names what is missing; a branch without them
+  gets today's start.
+- The launcher runs the code of the pdv repository it belongs to, against
+  the checkout it finds (task P6). `./pdv` at this repository's root is
+  the uninstalled way in, with `--repo`; Penpot gets no `./pdv`, and the
+  lookup loses the step "the checkout the launcher lives in".
+- Item 1.36, `bashrc` putting the branch's `pdv` on the container's
+  `PATH`, is dropped: no branch has it. How pdv runs inside the
+  container, which `pdv svc` needs from phase 3, is open (section 8).
+- pdv's documentation lives here. Penpot's documents describe the
+  variables its scripts read, and may point to pdv.
+
+**Why.** Penpot reviews changes to its own files, each small and of use
+to `manage.sh` and `ref/pdv` as well. pdv changes, and is tried, without
+a Penpot pull request for each change, and it works on any branch,
+older review branches included, as far as their scripts allow. The drift
+D23 feared, between pdv and the branch whose scripts it starts, is
+caught by those checks instead of avoided by shipping both together.
+Moving pdv into Penpot later would be a new decision.
+
+**Left out.** pdv in Penpot under `devenv/` (D27), with `./pdv` at each
+checkout's root (D31): each branch would carry a pdv matching its
+scripts, but every pdv change would be a Penpot pull request, and a
+branch older than pdv would have none.

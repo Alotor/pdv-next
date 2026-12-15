@@ -27,9 +27,9 @@ plan has read, or when the plan changes a row below.
 | | `ref/pdv` | The plan |
 |---|---|---|
 | Purpose | One developer's daily tool, built around the gaps of Penpot's devenv | Changes to Penpot's devenv, for every contributor |
-| Where it lives | Its own repository, outside Penpot | Penpot pull requests, one per change, in phases 0 to 4; pdv's code in the Penpot repository |
+| Where it lives | Its own repository, outside Penpot | pdv in its own repository too; Penpot pull requests, one per change, for Penpot's own files, in phases 0 to 4 (D39) |
 | Shape | A command, `pdv`, that loads a checkout's `manage.sh` and calls its functions; unknown verbs go to `manage.sh` | A new command, `pdv`, with a command set of its own that replaces `manage.sh`'s devenv commands; `manage.sh` frozen, its devenv commands removed once pdv covers them, its release builds kept (D19, D22; section 5.2) |
-| Where it runs | The host only; the container has no Docker CLI | The host and the container, with the same output (principle 3) |
+| Where it runs | The host only; the container has no Docker CLI | The host and the container, with the same output (principle 3); how pdv reaches the container is open (D39) |
 | Language | bash; its seeding in Babashka and Clojure, run in the container | Python 3.11 or newer, standard library only, from the first release (D20, D21); the scripts in the container stay bash |
 | End state | Each workaround retired once Penpot ships its replacement | The replacements; `ref/pdv` keeps its own `pdv` command until its maintainer retires it (D19) |
 
@@ -88,7 +88,7 @@ plan has read, or when the plan changes a row below.
 | Workdir mode | None | Penpot's `run-devenv --workdir DIR`, carried by pdv as `pdv ws start --workdir DIR` and the `[container] workdir` key, so it applies at every start; ws0 only, and its main checkout cannot be a worktree (section 5.11, D23) | Taken from Penpot |
 | Serving another checkout | None | Penpot's `select-worktree NAME` as `pdv serve NAME`: nginx serves the frontend of a built checkout under the workdir, a worktree included, with the running backend (section 5.11, item 3.10, D24) | Taken from Penpot |
 | The opencode configuration | `run --opencode-config-dir DIR`, passed to `manage.sh` | `pdv ws start --opencode-config DIR` and the `[container] opencode_config` key, mounted at every start (D23) | Taken from Penpot, made a setting |
-| Finding the checkout | `--repo PATH`, then `PENPOT_REPO`, then the git worktree it runs from, then `~/Code/penpot` | `--repo PATH`, `PENPOT_REPO`, the Penpot checkout of the current directory, then the `repo` key of `~/.config/pdv/config.toml`; a launcher on the `PATH` runs that checkout's pdv (section 5.2, D23) | Taken |
+| Finding the checkout | `--repo PATH`, then `PENPOT_REPO`, then the git worktree it runs from, then `~/Code/penpot` | `--repo PATH`, `PENPOT_REPO`, the Penpot checkout of the current directory, then the `repo` key of `~/.config/pdv/config.toml`; a launcher on the `PATH` runs pdv, from its own repository, against that checkout (section 5.2, D23, D39) | Taken |
 | Disk | None | `pdv du` and `pdv clean`; per-workspace sizes (phase 4D) | Plan only |
 | Port binding | As today | `bind` setting for loopback | Plan only |
 | A deployed backend | None | `backend:remote` against an address the developer sets (section 5.15) | Plan only |
