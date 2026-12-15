@@ -1756,23 +1756,25 @@ already used).
 workspace hits its own limit and the host stays usable.
 
 **Serena.** 2–2.5 GiB at rest, 1.5 GiB of it clojure-lsp, with no
-memory limit. With stray checkouts in the workspace it reached 8.5 GiB
-and never started (section 3.1).
+hard heap ceiling on the native binary (spike 0.7). With stray
+checkouts in the workspace it reached 8.5 GiB and never started
+(section 3.1).
 
 - **Restrict what it analyses.** Serena builds clojure-lsp's source paths
   by scanning the project for build files, and that scan ignores
-  `.gitignore`. Give it the real list: either the `ignored_paths` setting
-  in `.serena/project.yml` (empty today) or a committed `.lsp/config.edn`
-  with explicit source paths. Which of the two the scan obeys is not
-  verified. This also covers `external/`, which the scan picked up too.
+  `.gitignore` and does not apply `ignored_paths` when walking for
+  `deps.edn`. Item 1.12 sets `ls_specific_settings.clojure.source_paths`
+  in `.serena/project.yml` to the real monorepo roots (and
+  `ignored_paths` for `tmp/**` and `external/**` for Serena's own
+  index). An explicit `source_paths` list skips the walk (spike 0.6).
 - **Keep disposable checkouts out of the workspace** (section 5.7), so
   the problem cannot come back through a new directory name.
-- **Limit it.** clojure-lsp is a GraalVM native binary, and those
-  normally accept a maximum heap option at start. Serena launches it, so
-  the option has to go through Serena's language-server settings or a
-  small wrapper script. Not verified.
+- **Limit it.** The GraalVM-native clojure-lsp has no documented maximum
+  heap flag Serena can pass (spike 0.7). Path restriction is the
+  control; a container memory limit remains the hard ceiling.
 - **Start it after the cold compile**, not during it: its first failure
   came while three compiles and the backend start were competing with it.
+  That start-order change stays with phase 2's `start-workspace.sh`.
 - Off unless asked (as today, via `--agentic`), and separable from MCP,
   so an agent that only needs the Penpot MCP does not pay for it.
 - A failed language server shows in `pdv svc status` (section 5.5). Today
@@ -3939,10 +3941,26 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   stand. They are measured from this baseline, which has a working Serena
   (3.3 GiB steady). Without Serena the steady figure is 11.6 GiB, against
   section 3.1's 11.1 GiB.
-- **0.6, second question only: a normal indexing run peaks at about
-  4.4 GiB** (3.9–4.7 GiB) for every language server together, in a workspace
-  with no stray checkouts. The first question, Serena in ws1 with its three
-  checkouts, is still open.
+- **0.6: yes on paths; normal peak about 4.4 GiB.** A normal indexing
+  run peaks at about 4.4 GiB (3.9–4.7 GiB) for every language server
+  together, in a workspace with no stray checkouts. Serena's Clojure
+  project-descriptor walk (Serena 2.1.0) does not honour `.gitignore`
+  and does not prune via `ignored_paths`—only a fixed set of directory
+  names (`node_modules`, `target`, …). A `deps.edn` under `tmp/wt-…`
+  is therefore picked up and synthesised into `source-paths`. Setting
+  `ls_specific_settings.clojure.source_paths` in `.serena/project.yml`
+  skips that walk; `ignored_paths` for `tmp/**` and `external/**` still
+  helps Serena's own file tools. Item 1.12 does both (Penpot pull
+  request #13776). A full re-run of Serena against ws1's three live
+  checkouts was not repeated; the scan behaviour is enough to show why
+  those checkouts broke indexing and how the explicit list prevents it.
+- **0.7: no hard heap limit on the native binary.** clojure-lsp as
+  shipped for Serena is a GraalVM native image; its troubleshooting
+  docs say there is no hard memory ceiling to set at start, and Serena
+  exposes no heap setting for Clojure beyond `ls_path` /
+  `ls_extra_args`. A wrapper onto the JVM build with `-J-Xmx` was left
+  out: path restriction (0.6 / item 1.12) is the fix, and a container
+  memory limit stays the only hard ceiling.
 - **0.27: `:exclude-when-defined-by` for the macro does not work; fix
   the hook and exclude `sm$`.** In the devenv image (`clj-kondo
   v2026.10.20`), analysis of
