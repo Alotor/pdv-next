@@ -49,15 +49,19 @@ def arguments(parser):
                        help="keep the frontend's caches at this start")
 
 
-def resolve_start(args) -> tuple[list[str] | None, str | None]:
-    """The window list (or None for today's start) and a remote backend URI if any."""
+def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
+    """The window list (or None for today's start) and a remote backend URI if any.
+
+    The list comes from --services, or else from the caller's PENPOT_DEVENV_SERVICES.
+    """
     uri = remote_backend.normalize_uri(args.backend_uri) if args.backend_uri else None
-    if args.services is None:
+    raw = args.services if args.services is not None else environ.get(services.VARIABLE)
+    if raw is None:
         if uri:
             raise PdvError("--backend-uri needs --services (e.g. frontend,backend:remote); "
                            "a plain start always uses the local backend", 2)
         return None, None
-    names, remote_flag = services.parse(args.services)
+    names, remote_flag = services.parse(raw)
     names = services.with_agentic(names, args.agentic)
     if uri and "backend" in names:
         raise PdvError("--backend-uri cannot be combined with a local backend in --services; "
@@ -65,13 +69,10 @@ def resolve_start(args) -> tuple[list[str] | None, str | None]:
     if remote_flag and not uri:
         raise PdvError("backend:remote needs --backend-uri URL "
                        "(e.g. --backend-uri https://hourly.penpot.dev)", 2)
-    if uri and not remote_flag:
-        # URI alone is enough; backend:remote is optional documentation in the list.
-        pass
     return names, uri
 
 
-def session_env(args, environ, selected: list[str] | None) -> list[tuple[str, str]]:
+def session_env(args, environ, selected: list[str] | None = None) -> list[tuple[str, str]]:
     """The variables the start script receives, in the order they are passed."""
     env = [("PENPOT_TMUX_ATTACH", "false")]
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
@@ -87,10 +88,9 @@ def session_env(args, environ, selected: list[str] | None) -> list[tuple[str, st
             ("SERENA_CONTEXT", args.serena_context),
         ]
     if selected is not None:
-        env.append(("PENPOT_DEVENV_SERVICES", services.encode(selected)))
+        env.append((services.VARIABLE, services.encode(selected)))
     env += [(k, v) for k, v in environ.items()
-            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES)
-            and not (selected is not None and k == "PENPOT_DEVENV_SERVICES")]
+            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES) and k != services.VARIABLE]
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
     env += parse_env_args(args.env)
@@ -178,7 +178,8 @@ def run(ctx, args):
     n = ctx.ws(args.ws)
     inst = ctx.instance(n)
     docker = ctx.docker
-    selected, backend_uri = resolve_start(args)
+    flag = "" if n == 0 else f" --ws {n}"
+    selected, backend_uri = resolve_start(args, ctx.environ)
     session = session_env(args, ctx.environ, selected)
     # Remote API: no local backend JVM and no shared infra for this start.
     needs_infra = backend_uri is None
@@ -200,11 +201,13 @@ def run(ctx, args):
 
     state = docker.state(inst.container)
     if state == "running" and args.sync:
-        flag = f" --ws {n}"
         raise PdvError(f"[{inst.name}] is running; `pdv ws stop{flag}` first, so --sync does not change files "
                        "under its running services")
     if state == "running" and not args.recreate:
         print(f"[{inst.name}] already running.")
+        if selected is not None:
+            print(f"[{inst.name}] note: the service selection applies when the session starts; "
+                  f"`pdv ws stop{flag}` first, or pass --recreate.")
         image_notices(ctx, inst, state)
         print_info(inst, backend_uri, ctx.has_nrepl_file)
         return tmux.attach(docker, inst.container, parse_env_args(args.env)) if args.attach else 0
@@ -220,6 +223,9 @@ def run(ctx, args):
     image_name = image.name(ctx.host.devenv_tag)
     if not docker.image_exists(image_name) and not docker.pull(image_name).ok:
         raise PdvError(f"could not pull {image_name}")
+    # The tree the container will mount: the checkout when a copy is about to be made from it.
+    tree = ctx.checkout if copy_needed or workdir else inst.source_path
+    use_branch = selected is not None and services.branch_start(docker, image_name, tree, selected)
     network_before = docker.network_id()
     docker.ensure_network()
     reason = recreate_reason(args, docker, inst.container, state, network_before)
@@ -247,7 +253,8 @@ def run(ctx, args):
 
     rootless.ensure_access(docker, workdir or inst.source_path, image_name, inst.name)
 
-    print(f"Starting {inst.name}...")
+    print(f"Starting {inst.name}" + (f" ({', '.join(selected) or 'no service'})" if selected is not None else "")
+          + "...")
     if needs_infra:
         infra.ensure_test_database(ctx, docker, inst)
     up = ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode, workdir=workdir, gpu=args.gpu)
@@ -265,7 +272,7 @@ def run(ctx, args):
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
-    services.start_session(docker, inst.container, session, selected)
+    services.start_session(docker, inst.container, session, selected, use_branch)
     print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:
@@ -283,7 +290,8 @@ COMMAND = Command(
                 "With --services LIST, only those services start (item 1.8); an empty LIST starts none.\n"
                 "With --backend-uri URL and --services (e.g. frontend,backend:remote), nginx proxies\n"
                 "API traffic to that deployed backend and no local backend window starts.\n"
-                "A plain start uses the image's start script; --services uses pdv's selective one.\n"
+                "A plain start uses the image's start script. --services uses the branch's start-workspace.sh\n"
+                "through the image when both support it, and pdv's own selective script otherwise.\n"
                 "Returns once the session is started, and prints the workspace's URLs.",
     run=run,
     arguments=arguments,

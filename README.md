@@ -23,7 +23,8 @@ pdv ws start --services frontend,backend
 
 starts the frontend and the backend, and the services left out use no
 memory and no CPU. Every devenv command of `manage.sh` has its pdv
-command today; `--services` is not written yet (see *Using pdv* below).
+command today. `--services` needs an image and a branch that can select
+services, which are not released yet (see *Using pdv* below).
 
 ## Layout
 
@@ -132,6 +133,7 @@ pdv ws attach           # ws2
 |---|---|
 | `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
+| `--services LIST` | starts only these services: a comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`, or `''` for none. Needs an image with the `penpot.devenv.start-version` label and a branch with `docker/devenv/files/start-workspace.sh`; without them pdv stops before creating anything and says which to update. `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
@@ -177,11 +179,11 @@ attach to what the other started.
 
 ### Not written yet
 
-Selective startup (`--services`) is the rest of pdv's phase 2. Inside
-Penpot, the start path that `--services` needs (the image's start stub,
-`start-workspace.sh`, the watch scripts) is on the branch
-`alotor-pdv-changes`, not yet merged; the heap and cache work is not
-started. All are listed in `plans/new-devenv-release-1.md`.
+Inside Penpot, the start path that `--services` needs (the image's
+start stub, `start-workspace.sh`, the watch scripts) and the heap
+variables are on the branch `alotor-pdv-changes`, not yet merged. The
+heap defaults wait for tonight's trial (spike 0.2); the cache work is
+not started. All are listed in `plans/new-devenv-release-1.md`.
 
 ## Contributing
 

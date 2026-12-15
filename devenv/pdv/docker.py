@@ -22,6 +22,12 @@ class Docker:
     def image_exists(self, image: str) -> bool:
         return self._capture("image", "inspect", image).ok
 
+    def image_label(self, image: str, key: str) -> str | None:
+        """The value of one label of a local image, or None when it has none."""
+        r = self._capture("image", "inspect", "-f", f'{{{{index .Config.Labels "{key}"}}}}', image)
+        value = r.stdout.strip() if r.ok else ""
+        return None if value in ("", "<no value>") else value
+
     def pull(self, image: str) -> Result:
         return self.run(["docker", "pull", image])
 
