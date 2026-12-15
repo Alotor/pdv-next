@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from .. import agents, config_js, image, infra, remote_backend, services, tmux, workspace
+from .. import agents, config_js, image, infra, remote_backend, rootless, services, tmux, workspace
 from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
@@ -244,6 +244,8 @@ def run(ctx, args):
         print(f"[{inst.name}] mounting personal opencode config: {opencode} -> ~/.config/opencode")
     if workdir:
         print(f"[{inst.name}] mounting workdir: {workdir} -> /home/penpot/workdir")
+
+    rootless.ensure_access(docker, workdir or inst.source_path, image_name, inst.name)
 
     print(f"Starting {inst.name}...")
     if needs_infra:

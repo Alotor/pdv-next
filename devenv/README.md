@@ -24,6 +24,7 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
 | `pdv/config_js.py` | `config.js`, written from `PENPOT_FLAGS` when missing. |
+| `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |

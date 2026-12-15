@@ -171,16 +171,19 @@ backend's nREPL is published on `127.0.0.1`, port 6064 for ws0 and
   is recreated;
 - one line says when the container runs an older image than the local
   one, or the local image is behind the registry (checked at most every
-  12 hours).
+  12 hours);
+- on rootless Docker, the container's `penpot` is given write access to
+  the mounted tree with ACLs, before the container starts (item 1.17).
+  It needs `setfacl` on the host. On rootful Docker nothing is written.
 
 pdv and `manage.sh` give the same containers, so either can stop or
 attach to what the other started.
 
 ### Not written yet
 
-Selective startup (`--services`), rootless Docker's write access, and
-the start-path, heap and cache work inside Penpot are the rest of
-phase 2, listed in `plans/new-devenv-release-1.md`.
+Selective startup (`--services`) and the start-path, heap and cache
+work inside Penpot are the rest of phase 2, listed in
+`plans/new-devenv-release-1.md`.
 
 ## Contributing
 
