@@ -1,22 +1,53 @@
-"""The service list for `pdv ws start --services` (item 1.8).
+"""Service names for `--services`, and a first cut of `pdv svc status`.
 
 Until the image stub and the branch's start-workspace.sh land in Penpot
 (items 1.26a / A1), a selection runs pdv's own start script inside the
-container. A plain start still calls the image's `/home/start-tmux.sh`.
+container. A plain start still uses the image's `/home/start-tmux.sh`.
+
+`status_rows` only looks at tmux windows: a present window is `running`,
+an absent one is `stopped`. Readiness (ports, compiles) comes later.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 
+from . import tmux
 from .command import PdvError
 from .docker import Docker
 
 # Names `--services` accepts in phase 2. Modes (`frontend:static`) come in phase 3.
 KNOWN = ("frontend", "storybook", "exporter", "backend", "mcp", "serena")
 
+# tmux window name → service (as start-tmux.sh / start-workspace.sh name them).
+WINDOW_TO_SERVICE = {
+    "frontend watch": "frontend",
+    "frontend storybook": "storybook",
+    "exporter": "exporter",
+    "backend": "backend",
+    "mcp": "mcp",
+    "serena": "serena",
+}
+
 # Copied into the container when `--services` is used.
 BUNDLED_START = Path(__file__).resolve().parent / "files" / "start-workspace.sh"
 CONTAINER_START = "/tmp/pdv-start-workspace.sh"
 IMAGE_START = "/home/start-tmux.sh"
+
+
+@dataclass(frozen=True)
+class StatusRow:
+    name: str
+    state: str  # running | stopped
+    window: str | None = None
+    panes: int | None = None
+
+    def as_dict(self) -> dict:
+        row = {"name": self.name, "state": self.state}
+        if self.window is not None:
+            row["window"] = self.window
+        if self.panes is not None:
+            row["panes"] = self.panes
+        return row
 
 
 def parse(raw: str) -> list[str]:
@@ -64,3 +95,23 @@ def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
         raise PdvError(f"could not copy the start script into {container}")
     docker.exec(container, "sudo", "-EH", "-u", "penpot", "bash", CONTAINER_START,
                 env=env, detach=True)
+
+
+def status_rows(docker: Docker, container: str) -> list[StatusRow] | None:
+    """One row per known service from the tmux session, or None if there is none."""
+    windows = tmux.list_windows(docker, container)
+    if windows is None:
+        return None
+    by_service: dict[str, tmux.Window] = {}
+    for window in windows:
+        name = WINDOW_TO_SERVICE.get(window.name)
+        if name and name not in by_service:
+            by_service[name] = window
+    rows = []
+    for name in KNOWN:
+        window = by_service.get(name)
+        if window:
+            rows.append(StatusRow(name, "running", window.name, window.panes))
+        else:
+            rows.append(StatusRow(name, "stopped"))
+    return rows
