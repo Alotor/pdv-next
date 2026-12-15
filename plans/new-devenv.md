@@ -2791,6 +2791,7 @@ another user (D30).
 | `--serena-context CTX` | context passed to Serena; default `desktop-app` | phase 2 |
 | `--opencode-config DIR` | mount DIR as the container's opencode configuration; also the key `[container] opencode_config` | phase 2; the key in phase 4B |
 | `--workdir DIR` | ws0 only: mount DIR at `/home/penpot/workdir` and use `DIR/penpot` as the checkout; not with `--ws` or `--sync`; also the key `[container] workdir` | phase 2; the key in phase 4B |
+| `--gpu` | give the container the host's NVIDIA GPU, as `manage.sh run-devenv --gpu`; applied when the container is created | phase 2 |
 | `--git-user-name NAME`, `--git-user-email EMAIL` | git identity inside the container; default from the host | phase 2 |
 | `-e KEY=VAL` | environment variable for the session | phase 2 |
 | `--recreate` | remove the container before starting; its volumes are kept | phase 2 |
@@ -2814,7 +2815,7 @@ another user (D30).
 | `ws attach` | — | phase 2 |
 | `ws stop` | `--all`; removes stopped containers too, volumes kept; stops the shared infra when no running workspace needs it | phase 2; the infra rule in phase 3 |
 | `ws drop` | `--all`; also removes the image on a full teardown | phase 2 |
-| `ws logs` | the container's log | phase 2 |
+| `ws logs` | the container's log; `--tail N` (default 50), `--no-follow` | phase 2 |
 | `ws exec` | `-- <command>`; runs it in the container as `penpot` | phase 2 |
 | `ws list` | `--json`; every workspace, running or not; replaces `ref/pdv`'s `status` | phase 3 |
 
@@ -2822,7 +2823,7 @@ another user (D30).
 
 | Command | Flags | Since |
 |---|---|---|
-| `agent <claude, opencode, vscode or codex>` | then anything else goes to the client | phase 2 |
+| `agent <claude, opencode, vscode or codex>` | `--bin EXE` in place of the client's executable; then anything else goes to the client | phase 2 |
 | | starts the workspace when it is down, after the developer confirms; `--ws new` | phase 4A |
 | `config` | `--json`; prints the resolved configuration and where each value came from | phase 4B |
 | `profiles list` | `--json`; each profile, where it is defined, its services and modes, and its estimated memory; more `profiles` commands may follow | phase 4B |

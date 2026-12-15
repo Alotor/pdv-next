@@ -24,6 +24,7 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
 | `pdv/config_js.py` | `config.js`, written from `PENPOT_FLAGS` when missing. |
+| `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 
@@ -31,10 +32,15 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 
 | Module | Command |
 |---|---|
-| `pdv/commands/ws_start.py` | `pdv ws start`: image, network, infra, test database, container, tmux session, URLs |
+| `pdv/commands/ws_start.py` | `pdv ws start`: image, network, copy, infra, test database, container, tmux session, URLs |
 | `pdv/commands/ws_stop.py` | `pdv ws stop`, `pdv ws stop --all` |
 | `pdv/commands/ws_attach.py` | `pdv ws attach` |
+| `pdv/commands/ws_logs.py` | `pdv ws logs` |
+| `pdv/commands/ws_exec.py` | `pdv ws exec` |
+| `pdv/commands/ws_drop.py` | `pdv ws drop`, `pdv ws drop --all` |
+| `pdv/commands/agent.py` | `pdv agent` |
 | `pdv/commands/image_pull.py` | `pdv image pull` |
+| `pdv/commands/image_build.py` | `pdv image build` |
 | `pdv/commands/debug_compose.py` | `pdv debug compose`, hidden: the checkout found and the compose calls pdv would make |
 
 How to use them is in the top-level `README.md`.

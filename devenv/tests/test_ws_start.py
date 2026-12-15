@@ -96,13 +96,6 @@ class WsStartTest(unittest.TestCase):
         self.assertIn("already running", out)
         self.assertFalse([a for a in r.argvs() if compose_project(a) and "up" in a])
 
-    def test_a_missing_copy_creates_nothing(self):
-        r = fresh_runner()
-        status, _, err = self.box.run(r, "ws", "start", "--ws", "2")
-        self.assertEqual(status, 1)
-        self.assertIn("manage.sh run-devenv --ws 2", err)
-        self.assertFalse([a for a in r.argvs() if compose_project(a)])
-
     def test_from_a_copy_the_default_is_that_copy(self):
         copy = self.box.workspaces / "ws1"
         r = fresh_runner()

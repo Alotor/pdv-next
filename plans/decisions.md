@@ -769,3 +769,29 @@ noise, so a good limit could fail by chance. 25% headroom: a larger
 saving, but less room before an out-of-memory error. A GC-time
 threshold: the memory errors and the start time already show a heap
 that is too small.
+
+
+## D38. The harness expects pdv's published nREPL on top of the recording
+
+Date: 2026-12-15. Where: `scripts/devenv-parity`; items 1.14 and 1.32,
+task P2 of `new-devenv-release-1.md`.
+
+`pdv ws start` adds `docker/devenv/docker-compose.nrepl.yml` to its
+compose calls when the checkout has it, which `./manage.sh run-devenv`
+never does (item 1.32's host side). So pdv's workspace has one port and
+one variable that the recording, made from `manage.sh`, has not:
+`6064/tcp -> 127.0.0.1:6064` and `PENPOT_NREPL_HOST`. `devenv-parity
+check --cmd pdv` adds those two lines to the recording before comparing,
+when the checkout has the file; `--cmd manage` compares with the
+recording as it is.
+
+**Why.** Both commands stay judged against one recording, which keeps
+`manage.sh`'s workspace as the reference, and the only difference
+allowed is written in the harness, next to the reason. Every other line
+still has to match, so a port or variable pdv added or lost by mistake
+still fails.
+
+**Left out.** A second recording for pdv: two files to keep in step, and
+a pdv-only drift would be recorded instead of caught. Leaving the nREPL
+out of `ws start` until `manage.sh` is gone: item 1.32 is the editor
+access the plan gives in phase 2 (D18).

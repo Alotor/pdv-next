@@ -31,6 +31,13 @@ HERE = Path(__file__).resolve().parent
 RECORDINGS = HERE / "devenv-parity.d"
 PORT_STRIDE = 10000
 SOURCE_MOUNT = "/home/penpot/penpot"
+NREPL_FILE = "docker/devenv/docker-compose.nrepl.yml"
+# What pdv adds to every start beyond manage.sh's, by section of the capture, when the checkout has
+# the nREPL overlay (item 1.32): the backend's nREPL published on loopback.
+PDV_ADDS = {
+    "ports": ["  6064/tcp -> 127.0.0.1:6064"],
+    "environment": ["  PENPOT_NREPL_HOST"],
+}
 # Seconds a window count must hold still: when recording, and when it differs from the recording.
 STABLE_FOR = 10
 MISMATCH_HOLD = 30
@@ -207,6 +214,32 @@ def live(args, repo, cmd, want):
     return text
 
 
+def with_lines(text, additions):
+    """The capture `text` with lines added to its sections, each section kept sorted as capture sorts it."""
+    out, section, rows = [], None, []
+
+    def flush():
+        if section is not None:
+            out.extend(sorted(set(rows + additions.get(section, []))) if section in additions else rows)
+
+    for line in text.splitlines():
+        if line.startswith("  "):
+            rows.append(line)
+            continue
+        flush()
+        out.append(line)
+        section, rows = line, []
+    flush()
+    return "\n".join(out) + "\n"
+
+
+def expected(recording, cmd, repo):
+    """The recording, with what pdv adds by design when the command is pdv."""
+    if cmd == "pdv" and (repo / NREPL_FILE).is_file():
+        return with_lines(recording, PDV_ADDS)
+    return recording
+
+
 # --------------------------------------------------------------- commands
 
 def cmd_check(args):
@@ -214,7 +247,7 @@ def cmd_check(args):
     path = recording_path(args)
     if not path.is_file():
         raise Usage(f"no recording at {path}; make one with `devenv-parity record`")
-    want = path.read_text()
+    want = expected(path.read_text(), args.cmd, repo)
     try:
         got = live(args, repo, args.cmd, window_count(want))
     finally:

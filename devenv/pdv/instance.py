@@ -10,6 +10,8 @@ from pathlib import Path
 
 PORT_STRIDE = 10000
 PORT_MAX = 65535
+# ws0's host port for the backend's nREPL; docker-compose.nrepl.yml has the same default.
+NREPL_BASE = 6064
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,10 @@ class Instance:
     @property
     def ports(self) -> Ports:
         return self.bases.offset(self.n)
+
+    @property
+    def nrepl_port(self) -> int:
+        return NREPL_BASE + self.n * PORT_STRIDE
 
     @property
     def source_path(self) -> Path:

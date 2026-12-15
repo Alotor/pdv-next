@@ -1,5 +1,6 @@
 """Runs external commands; tests replace it with a fake that records calls."""
 
+import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -33,3 +34,11 @@ class Runner:
         r = subprocess.run(list(argv), env=None if env is None else dict(env), cwd=cwd,
                            text=True, stdout=pipe, stderr=pipe)
         return Result(r.returncode, r.stdout or "", r.stderr or "")
+
+    def exec(self, argv: Sequence[str], *, env: Mapping[str, str] | None = None, cwd: Path | None = None):
+        """Replaces pdv with `argv`, as a shell's exec does; does not return."""
+        sys.stdout.flush()
+        sys.stderr.flush()
+        if cwd is not None:
+            os.chdir(cwd)
+        os.execvpe(argv[0], list(argv), dict(os.environ if env is None else env))

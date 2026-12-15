@@ -22,8 +22,8 @@ pdv ws start --services frontend,backend
 ```
 
 starts the frontend and the backend, and the services left out use no
-memory and no CPU. `pdv ws start`, `stop` and `attach` work
-today; `--services` is not written yet (see *Using pdv* below).
+memory and no CPU. Every devenv command of `manage.sh` has its pdv
+command today; `--services` is not written yet (see *Using pdv* below).
 
 ## Layout
 
@@ -122,17 +122,25 @@ pdv ws attach           # ws2
 | `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
+| `pdv ws logs [--ws N]` | The container's log: the last 50 lines, then what it writes. `--tail N`, `--no-follow`. |
+| `pdv ws exec [--ws N] -- COMMAND` | Runs a command in the container as `penpot`, with the image's `bashrc` (emsdk, the JDK, cargo, pnpm), in the checkout directory matching the current one. Its exit status is the command's. |
+| `pdv ws drop [--ws N]`, `--all` | `ws stop`; for ws0 or `--all` it also removes the local devenv images. |
+| `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
+| `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
 | `pdv help [COMMAND]` | The help of pdv or of any command. |
 
 `pdv ws start` also takes:
 
 | Flag | What it does |
 |---|---|
+| `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
+| `--workdir DIR` | ws0 only: mounts DIR at `~/workdir`; DIR/penpot must be the checkout pdv acts on |
+| `--gpu` | gives the container the host's NVIDIA GPU |
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
 | `--recreate` | removes the container first, running or not; volumes are kept |
@@ -141,6 +149,15 @@ pdv ws attach           # ws2
 `JAVA_OPTS` and any `PENPOT_DEVENV_*` variable set in your shell reach
 the session too. A mistyped command or flag stops with the closest name
 and exit status 2, and acts on nothing.
+
+A wsN with no copy yet gets one: `.git` and the working files, with
+uncommitted and untracked ones, never git-ignored files, so a copy
+starts cold (D30). The copy goes on the branch `wsN/<branch>`. A slot
+linked to a worktree is never synced.
+
+When the checkout has `docker/devenv/docker-compose.nrepl.yml`, the
+backend's nREPL is published on `127.0.0.1`, port 6064 for ws0 and
+6064 + 10000·N for wsN.
 
 `ws start` also repairs what would stop a start:
 
@@ -161,14 +178,9 @@ attach to what the other started.
 
 ### Not written yet
 
-These still go through `./manage.sh` in the checkout:
-
-- creating or syncing a workspace copy (`./manage.sh run-devenv --ws N`
-  the first time, `--sync` after);
-- `--workdir` and `--gpu`, the logs, the coding agents and `image build`.
-
-Selective startup (`--services`) and the rest of phase 2 are new, and
-listed in `plans/new-devenv-release-1.md`.
+Selective startup (`--services`), rootless Docker's write access, and
+the start-path, heap and cache work inside Penpot are the rest of
+phase 2, listed in `plans/new-devenv-release-1.md`.
 
 ## Contributing
 

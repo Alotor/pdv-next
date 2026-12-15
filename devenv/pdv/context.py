@@ -98,7 +98,13 @@ class Context:
     def compose_infra(self, *args: str) -> compose.ComposeCall:
         return compose.infra(self.checkout, self.host, *args)
 
+    @cached_property
+    def has_nrepl_file(self) -> bool:
+        return (self.checkout / compose.NREPL_FILE).is_file()
+
     def compose_instance(self, n: int, *args: str, **options) -> compose.ComposeCall:
+        """A compose call for wsN; the nREPL file comes in when the checkout has it."""
+        options.setdefault("nrepl", self.has_nrepl_file)
         return compose.instance(self.instance(n), self.host, *args, **options)
 
 

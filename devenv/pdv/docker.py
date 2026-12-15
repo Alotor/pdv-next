@@ -103,15 +103,46 @@ class Docker:
         return self.run(["docker", "cp", str(source), destination])
 
     def exec(self, container: str, *command: str, env: Iterable[tuple[str, str]] = (),
-             detach: bool = False, tty: bool = False, capture: bool = False) -> Result:
+             detach: bool = False, tty: bool = False, interactive: bool = False, user: str | None = None,
+             workdir: str | None = None, capture: bool = False) -> Result:
+        """`docker exec`; `tty` gives a terminal and stdin, `interactive` stdin alone."""
         argv = ["docker", "exec"]
         if detach:
             argv.append("-d")
         if tty:
             argv.append("-ti")
+        elif interactive:
+            argv.append("-i")
+        if user:
+            argv += ["-u", user]
+        if workdir:
+            argv += ["-w", workdir]
         for k, v in env:
             argv += ["-e", f"{k}={v}"]
         return self.run([*argv, container, *command], capture=capture)
+
+    def images(self, repository: str) -> list[str]:
+        """The ids of every local image of `repository`, any tag."""
+        r = self._capture("images", repository, "-q")
+        return sorted(set(r.stdout.split())) if r.ok else []
+
+    def remove_images(self, ids: list[str]) -> Result:
+        return self.run(["docker", "rmi", *ids])
+
+    def runtimes(self) -> list[str] | None:
+        """The daemon's container runtimes, or None when it cannot be asked."""
+        r = self._capture("info", "--format", "{{range $name, $_ := .Runtimes}}{{$name}} {{end}}")
+        return r.stdout.split() if r.ok else None
+
+    def mount_source(self, container: str, destination: str) -> str | None:
+        """The host path bind-mounted at `destination`, if any."""
+        r = self._capture("inspect", "-f", '{{range .Mounts}}{{if eq .Type "bind"}}'
+                          '{{.Destination}}\t{{.Source}}{{println}}{{end}}{{end}}', container)
+        for line in r.stdout.splitlines() if r.ok else []:
+            dest, _, source = line.partition("\t")
+            if dest == destination:
+                return source
+        return None
 
     def compose(self, call: ComposeCall, capture: bool = False) -> Result:
         return self.run(call.argv, env=call.env, cwd=call.cwd, capture=capture)
