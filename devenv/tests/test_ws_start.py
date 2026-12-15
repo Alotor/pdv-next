@@ -1,6 +1,7 @@
 import unittest
 
 from pdv.runner import Result
+from pdv import services
 
 from .fake import FakeRunner, Sandbox, compose_project, has, starts
 
@@ -137,6 +138,51 @@ class WsStartTest(unittest.TestCase):
         self.box.run(r, "ws", "start", "--ws", "1", "--git-user-email", "dev@example.com")
         git = [c.argv[-2:] for c in r.calls if has("git", "config", "--global")(c.argv)]
         self.assertEqual(git, [["user.name", "Dev"], ["user.email", "dev@example.com"]])
+
+    def test_services_copies_pdv_script_and_sets_the_list(self):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1",
+                                      "--services", "frontend,backend")
+        self.assertEqual(status, 0, err)
+        cps = [a for a in r.argvs() if a[:2] == ["docker", "cp"]]
+        self.assertEqual(len(cps), 1)
+        self.assertEqual(cps[0][2], str(services.BUNDLED_START))
+        self.assertTrue(cps[0][3].endswith(":" + services.CONTAINER_START))
+        [start] = detached_execs(r)
+        self.assertEqual(start[-2:], ["bash", services.CONTAINER_START])
+        self.assertEqual(env_of(start)["PENPOT_DEVENV_SERVICES"], "frontend,backend")
+
+    def test_empty_services_is_set_not_unset(self):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1", "--services", "")
+        self.assertEqual(status, 0, err)
+        env = env_of(detached_execs(r)[0])
+        self.assertEqual(env["PENPOT_DEVENV_SERVICES"], "")
+
+    def test_plain_start_uses_the_image_script(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1")
+        [start] = detached_execs(r)
+        self.assertEqual(start[-1], services.IMAGE_START)
+        self.assertNotIn("PENPOT_DEVENV_SERVICES", env_of(start))
+        self.assertFalse([a for a in r.argvs() if a[:2] == ["docker", "cp"]])
+
+    def test_unknown_service_creates_nothing(self):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1",
+                                      "--services", "frontend,nope")
+        self.assertEqual(status, 2)
+        self.assertIn("nope", err)
+        self.assertFalse([a for a in r.argvs() if compose_project(a)])
+
+    def test_agentic_with_services_adds_mcp_and_serena(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1",
+                     "--services", "frontend", "--agentic")
+        env = env_of(detached_execs(r)[0])
+        self.assertEqual(env["PENPOT_DEVENV_SERVICES"], "frontend,mcp,serena")
+        self.assertIn("enable-mcp", env["PENPOT_FLAGS"])
+        self.assertEqual(env["SERENA_ENABLED"], "true")
 
 
 if __name__ == "__main__":

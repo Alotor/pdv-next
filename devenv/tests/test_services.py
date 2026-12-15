@@ -1,0 +1,32 @@
+import unittest
+
+from pdv.command import PdvError
+from pdv import services
+
+
+class ParseTest(unittest.TestCase):
+    def test_empty_list(self):
+        self.assertEqual(services.parse(""), [])
+
+    def test_order_and_dedupe(self):
+        self.assertEqual(services.parse("backend, frontend, backend"), ["backend", "frontend"])
+
+    def test_unknown_names(self):
+        with self.assertRaises(PdvError) as cm:
+            services.parse("frontend,nope")
+        self.assertEqual(cm.exception.status, 2)
+        self.assertIn("nope", str(cm.exception))
+        self.assertIn("frontend", str(cm.exception))
+
+    def test_agentic_appends_mcp_and_serena(self):
+        self.assertEqual(services.with_agentic(["frontend"], True),
+                         ["frontend", "mcp", "serena"])
+        self.assertEqual(services.with_agentic(["mcp"], True), ["mcp", "serena"])
+        self.assertEqual(services.with_agentic(["frontend"], False), ["frontend"])
+
+    def test_bundled_start_script_exists(self):
+        self.assertTrue(services.BUNDLED_START.is_file(), services.BUNDLED_START)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Iterable
+from pathlib import Path
 
 from .compose import ComposeCall
 from .runner import Result, Runner
@@ -83,6 +84,10 @@ class Docker:
             if m:
                 found.add(int(m.group(1)))
         return found
+
+    def cp(self, source: str | Path, destination: str) -> Result:
+        """`docker cp` from a host path into a container path (`name:path`)."""
+        return self.run(["docker", "cp", str(source), destination])
 
     def exec(self, container: str, *command: str, env: Iterable[tuple[str, str]] = (),
              detach: bool = False, tty: bool = False, capture: bool = False) -> Result:
