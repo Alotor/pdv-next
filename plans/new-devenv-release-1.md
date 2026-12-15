@@ -25,8 +25,9 @@ JVM (track B) and an opt-in warm start (track C).
 own repository, this one, and pdv is not moved into Penpot. Task 0,
 tracks A, B and C, and the image release are pull requests to Penpot,
 for Penpot's own files. The first of them are on the branch
-`alotor-pdv-changes` of `ref/penpot`, not pushed: items 1.26a and 1.2a
-of the image release, task 0 with A1, A3 and A4.
+`alotor-pdv-changes` of `ref/penpot`, not pushed: items 1.26a, 1.2a and
+1.24 of the image release, task 0 with A1, A3 and A4, and B1's
+variables without their defaults, which spike 0.2's trial sets.
 
 **Out of scope**: `pdv svc`, profiles, `--with` and `--without`, a
 configuration file, modes (`static`, `run`, `remote`), `pdv serve`, and
