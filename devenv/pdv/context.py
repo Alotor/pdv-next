@@ -109,9 +109,6 @@ class Context:
 
 
 def from_environ(environ: Mapping[str, str], code_dir: Path) -> Context:
-    """The context the launcher set up, or this code's own checkout without it."""
-    if environ.get("PDV_CHECKOUT"):
-        checkout, found_by = Path(environ["PDV_CHECKOUT"]), environ.get("PDV_FOUND_BY", "env")
-    else:
-        checkout, found_by = code_dir.parent, "self"
+    """The context the launcher set up, with the checkout in PDV_CHECKOUT."""
+    checkout, found_by = Path(environ["PDV_CHECKOUT"]), environ.get("PDV_FOUND_BY", "env")
     return Context(checkout=checkout, found_by=found_by, environ=environ, code_dir=code_dir)

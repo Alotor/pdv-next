@@ -1,22 +1,32 @@
 import importlib.machinery
 import importlib.util
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-LAUNCHER = Path(__file__).resolve().parent.parent / "launcher"
+DEVENV = Path(__file__).resolve().parent.parent
+LAUNCHER = DEVENV / "launcher"
 _loader = importlib.machinery.SourceFileLoader("pdv_launcher", str(LAUNCHER))
 _spec = importlib.util.spec_from_loader("pdv_launcher", _loader)
 launcher = importlib.util.module_from_spec(_spec)
 _loader.exec_module(launcher)
 
 
-def make_checkout(path: Path, with_pdv=True) -> Path:
+def make_checkout(path: Path) -> Path:
+    """A Penpot checkout as pdv sees one: no devenv/ of its own."""
     (path / "docker" / "devenv").mkdir(parents=True)
     (path / ".git").mkdir()
-    if with_pdv:
-        (path / "devenv").mkdir()
-        (path / "devenv" / "main.py").write_text("")
+    return path
+
+
+def make_code(path: Path) -> Path:
+    """A pdv code folder: a launcher with main.py beside it."""
+    path.mkdir(parents=True)
+    (path / "launcher").write_text("")
+    (path / "main.py").write_text("")
     return path
 
 
@@ -98,24 +108,6 @@ class FindCheckoutTest(unittest.TestCase):
             self.find()
         self.assertIn("config.toml", str(e.exception))
 
-    def test_dot_pdv_finds_its_own_checkout_from_anywhere(self):
-        link = self.ws0 / "pdv"
-        link.symlink_to(LAUNCHER)
-        (self.ws0 / "devenv" / "launcher").write_text("")
-        self.write_config(self.ws1)
-        found = launcher.find_checkout(None, self.env, str(self.outside), str(self.ws0 / "devenv" / "launcher"))
-        self.assertEqual(found, (self.ws0, "launcher"))
-
-    def test_the_current_directory_wins_over_dot_pdv(self):
-        found = launcher.find_checkout(None, self.env, str(self.ws1), str(self.ws0 / "devenv" / "launcher"))
-        self.assertEqual(found, (self.ws1, "cwd"))
-
-    def test_an_installed_copy_has_no_checkout_of_its_own(self):
-        installed = self.home / ".local" / "bin" / "pdv"
-        installed.parent.mkdir(parents=True)
-        installed.write_text("")
-        self.assertIsNone(launcher.own_checkout(str(installed)))
-
     def write_config(self, repo):
         cfg = self.home / ".config" / "pdv"
         cfg.mkdir(parents=True, exist_ok=True)
@@ -125,35 +117,61 @@ class FindCheckoutTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.code = make_code(self.tmp / "pdv-repo" / "devenv")
+        self.ws1 = make_checkout(self.tmp / "ws1")
 
-    def test_runs_the_checkouts_own_code(self):
-        ws1 = make_checkout(self.tmp / "ws1")
-        command, env = launcher.main(["ws", "start"], {"HOME": str(self.tmp)}, str(ws1), (3, 11, 0))
-        self.assertEqual(command[1:], [str(ws1 / "devenv" / "main.py"), "ws", "start"])
-        self.assertEqual((env["PDV_CHECKOUT"], env["PDV_FOUND_BY"]), (str(ws1), "cwd"))
+    def main(self, env=None, launcher_path=None, version=(3, 11, 0)):
+        return launcher.main(["ws", "start"], {"HOME": str(self.tmp), **(env or {})}, str(self.ws1),
+                             version, str(launcher_path or self.code / "launcher"))
+
+    def test_runs_the_code_beside_the_launcher_on_any_checkout(self):
+        command, env = self.main()
+        self.assertEqual(command[1:], [str(self.code / "main.py"), "ws", "start"])
+        self.assertEqual((env["PDV_CHECKOUT"], env["PDV_FOUND_BY"]), (str(self.ws1), "cwd"))
+
+    def test_a_link_to_the_launcher_runs_the_code_it_points_to(self):
+        link = self.tmp / "bin" / "pdv"
+        link.parent.mkdir()
+        link.symlink_to(self.code / "launcher")
+        command, _ = self.main(launcher_path=link)
+        self.assertEqual(command[1], str(self.code / "main.py"))
 
     def test_pdv_devenv_dir_overrides_the_code(self):
-        ws1 = make_checkout(self.tmp / "ws1", with_pdv=False)
-        code = self.tmp / "code"
-        code.mkdir()
-        (code / "main.py").write_text("")
-        command, _ = launcher.main([], {"HOME": str(self.tmp), "PDV_DEVENV_DIR": str(code)}, str(ws1), (3, 12, 1))
-        self.assertEqual(command[1], str(code / "main.py"))
+        other = make_code(self.tmp / "other")
+        command, _ = self.main(env={"PDV_DEVENV_DIR": str(other)})
+        self.assertEqual(command[1], str(other / "main.py"))
 
-    def test_a_checkout_without_pdv_names_manage_sh(self):
-        old = make_checkout(self.tmp / "old", with_pdv=False)
+    def test_a_copied_launcher_names_the_install_script(self):
+        copy = self.tmp / "bin" / "pdv"
+        copy.parent.mkdir()
+        copy.write_text("")
         with self.assertRaises(launcher.LauncherError) as e:
-            launcher.main([], {"HOME": str(self.tmp)}, str(old), (3, 11, 0))
-        self.assertIn("manage.sh", str(e.exception))
+            self.main(launcher_path=copy)
+        self.assertIn("devenv/install", str(e.exception))
 
     def test_old_python_gets_one_line_naming_the_version(self):
         with self.assertRaises(launcher.LauncherError) as e:
-            launcher.main([], {}, str(self.tmp), (3, 10, 12))
+            self.main(version=(3, 10, 12))
         message = str(e.exception)
         self.assertIn("3.11", message)
         self.assertIn("3.10.12", message)
         self.assertNotIn("\n", message)
         self.assertEqual(e.exception.status, 1)
+
+
+class InstallTest(unittest.TestCase):
+    def test_installs_a_link_that_runs_pdv_on_a_checkout_without_devenv(self):
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        checkout = make_checkout(tmp / "penpot")
+        env = {"HOME": str(tmp), "PATH": os.environ["PATH"], "PDV_BIN_DIR": str(tmp / "bin")}
+        subprocess.run([str(DEVENV / "install")], env=env, check=True, capture_output=True)
+        installed = tmp / "bin" / "pdv"
+        self.assertTrue(installed.is_symlink())
+        self.assertEqual(installed.resolve(), LAUNCHER)
+        r = subprocess.run([sys.executable, str(installed), "--repo", str(checkout), "help"],
+                           env=env, capture_output=True, text=True, cwd=tmp)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("pdv", r.stdout)
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ this repository, not in Penpot (D39).
 
 | Path | What it is |
 |---|---|
-| `launcher` | The command on the `PATH`. It finds the checkout and runs that checkout's `main.py`. Parseable by old Pythons, so it can say which version is needed. |
-| `install` | Copies the launcher to `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`). Optional: `./pdv` runs without it. |
+| `launcher` | The command on the `PATH`. It finds the checkout and runs the `main.py` beside it, following links. Parseable by old Pythons, so it can say which version is needed. |
+| `install` | Links `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) to the launcher. Optional: `./pdv`, the same link at the repository's root, runs without it. |
 | `main.py` | The entry point the launcher runs. |
 | `pdv/cli.py` | Argument parsing: command groups, help on every path, the closest name for a slip (exit 2). |
 | `pdv/command.py` | `Command`, which a command module declares; `PdvError`; shared arguments such as `--ws`. |
@@ -51,22 +51,19 @@ How to use them is in the top-level `README.md`.
 ```bash
 python3 -m unittest discover -s devenv      # the tests, before each commit
 ./pdv --repo ~/src/penpot help              # pdv, uninstalled
-ln -sf "$PWD/pdv" ~/.local/bin/pdv          # pdv on the PATH, following this repository
+devenv/install                              # pdv on the PATH, following this repository
 ```
 
-The link is to this repository's `./pdv` wrapper, so changes to the code
-and to the launcher apply with no reinstall. `devenv/install` copies the
-launcher to `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) instead.
-
-A Penpot checkout has no `devenv/` of its own. `PDV_DEVENV_DIR` makes the
-launcher run this folder's code against any checkout, and this
-repository's `./pdv` sets it. Task P6 makes the launcher find this
-folder by itself:
+`./pdv` and the installed `~/.local/bin/pdv` are links to
+`devenv/launcher`, which runs the code beside it against the checkout it
+finds, so changes apply with no reinstall. A Penpot checkout has no
+`devenv/` of its own and needs none. `PDV_DEVENV_DIR` runs another
+folder's code instead, for trying a second copy of pdv:
 
 ```bash
 ./pdv --repo ~/src/penpot debug compose --ws 1
 cd ~/.penpot/penpot_workspaces/ws2 && pdv debug compose          # ws2 by default
-PDV_DEVENV_DIR=~/projects/pdv-next/devenv ~/.local/bin/pdv help   # an installed copy
+PDV_DEVENV_DIR=~/other/pdv/devenv pdv help                       # another copy's code
 ```
 
 ## Adding a command

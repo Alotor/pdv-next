@@ -83,16 +83,13 @@ Without installing, from this repository:
 ./pdv --repo ~/src/penpot help
 ```
 
-To run `pdv` from anywhere, link this repository's wrapper onto the
-`PATH`. It is a link, so changes to the code apply with no reinstall:
+To run `pdv` from anywhere, install it. `devenv/install` links
+`~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) to this repository's
+launcher, so changes to the code apply with no reinstall:
 
 ```
-ln -sf "$PWD/pdv" ~/.local/bin/pdv
+devenv/install
 ```
-
-`devenv/install` copies the launcher instead. A copy runs the found
-checkout's `devenv/`, which Penpot checkouts do not have, so use the
-link until task P6 makes the launcher run this repository's code.
 
 ### Which checkout and which workspace
 
@@ -101,8 +98,7 @@ pdv acts on the first checkout it finds:
 1. `--repo PATH`, given before the command (`pdv --repo ~/src/penpot ws start`);
 2. `PENPOT_REPO`;
 3. the checkout of the current directory, from any of its subdirectories;
-4. the checkout `./pdv` lives in;
-5. `repo` in the `[pdv]` table of `~/.config/pdv/config.toml`.
+4. `repo` in the `[pdv]` table of `~/.config/pdv/config.toml`.
 
 The workspace is `--ws N`, from 0 to 5. Without it, a workspace copy
 (`~/.penpot/penpot_workspaces/wsN`, or a `wsN` slot linked to a
@@ -181,12 +177,11 @@ attach to what the other started.
 
 ### Not written yet
 
-Selective startup (`--services`) and the launcher running this
-repository's code from any install (task P6) are the rest of pdv's
-phase 2. Inside Penpot, the start path that `--services` needs (the
-image's start stub, `start-workspace.sh`, the watch scripts) is on the
-branch `alotor-pdv-changes`, not yet merged; the heap and cache work is
-not started. All are listed in `plans/new-devenv-release-1.md`.
+Selective startup (`--services`) is the rest of pdv's phase 2. Inside
+Penpot, the start path that `--services` needs (the image's start stub,
+`start-workspace.sh`, the watch scripts) is on the branch
+`alotor-pdv-changes`, not yet merged; the heap and cache work is not
+started. All are listed in `plans/new-devenv-release-1.md`.
 
 ## Contributing
 

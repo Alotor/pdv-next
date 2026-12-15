@@ -95,6 +95,12 @@ class CliTest(unittest.TestCase):
         status, _, _ = self.run_cli("debug", "secret")
         self.assertEqual(status, 0)
 
+    def test_without_the_launcher_there_is_no_checkout(self):
+        del self.env["PDV_CHECKOUT"]
+        status, _, err = self.run_cli("ws", "stop")
+        self.assertEqual(status, 2)
+        self.assertIn("launcher", err)
+
     def test_repo_reaching_pdv_means_the_launcher_was_skipped(self):
         status, _, err = self.run_cli("--repo", "/x", "ws", "stop")
         self.assertEqual(status, 2)

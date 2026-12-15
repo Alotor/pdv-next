@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""pdv's launcher: finds the Penpot checkout and runs that checkout's pdv.
+"""pdv's launcher: finds the Penpot checkout and runs pdv on it.
 
-Installed once as ~/.local/bin/pdv by devenv/install. Also runs uninstalled,
-as ./pdv at a checkout's root, a link to this file. The checkout is the
-first of: --repo PATH, PENPOT_REPO, the Penpot checkout of the current
-directory, the checkout this file lives in when it is not the installed
-copy, the `repo` key of ~/.config/pdv/config.toml. Its devenv/main.py then
-runs with PDV_CHECKOUT and PDV_FOUND_BY set.
+Runs the main.py beside it, in pdv's repository, following links: the
+installed ~/.local/bin/pdv is a link to this file (devenv/install), and
+so is ./pdv at the repository's root. The checkout is the first of:
+--repo PATH, PENPOT_REPO, the Penpot checkout of the current directory,
+the `repo` key of ~/.config/pdv/config.toml. main.py runs with
+PDV_CHECKOUT and PDV_FOUND_BY set.
 
 PDV_DEVENV_DIR, for development only, runs the pdv code of that directory
-instead of the checkout's.
+instead.
 
 This file stays parseable by old Pythons, so that it can say which version
 is needed: no syntax or annotations newer than 3.6.
@@ -75,15 +75,6 @@ def checkout_of(start):
     return None
 
 
-def own_checkout(launcher_path):
-    """The checkout whose devenv/ holds this file, or None for an installed copy."""
-    path = Path(launcher_path).resolve()
-    if path.parent.name != "devenv":
-        return None
-    checkout = path.parent.parent
-    return checkout if (checkout / "docker" / "devenv").is_dir() else None
-
-
 def config_repo(environ):
     """The `repo` key of [pdv] in the developer's file, or None."""
     base = environ.get("XDG_CONFIG_HOME") or os.path.join(environ.get("HOME", "~"), ".config")
@@ -101,7 +92,7 @@ def config_repo(environ):
     return repo, path
 
 
-def find_checkout(repo, environ, cwd, launcher_path=None):
+def find_checkout(repo, environ, cwd):
     """Returns (checkout, found_by), or raises LauncherError."""
     if repo is not None:
         found = checkout_of(repo)
@@ -116,9 +107,6 @@ def find_checkout(repo, environ, cwd, launcher_path=None):
     found = checkout_of(cwd)
     if found is not None:
         return found, "cwd"
-    found = own_checkout(launcher_path) if launcher_path else None
-    if found is not None:
-        return found, "launcher"
     repo, path = config_repo(environ)
     if repo:
         found = checkout_of(repo)
@@ -130,16 +118,24 @@ def find_checkout(repo, environ, cwd, launcher_path=None):
         "--repo PATH, PENPOT_REPO, or `repo` under [pdv] in {}.".format(path))
 
 
-def main(argv, environ, cwd, version, launcher_path=None):
+def code_dir(environ, launcher_path):
+    """The pdv code to run: PDV_DEVENV_DIR, or the folder of this file, links followed."""
+    if environ.get("PDV_DEVENV_DIR"):
+        code = Path(environ["PDV_DEVENV_DIR"]).expanduser().resolve()
+    else:
+        code = Path(launcher_path).resolve().parent
+    if not (code / "main.py").is_file():
+        raise LauncherError(
+            "pdv: no pdv code in {} (no main.py). Install pdv with devenv/install from its "
+            "repository, which links the launcher instead of copying it.".format(code))
+    return code
+
+
+def main(argv, environ, cwd, version, launcher_path):
     check_version(version)
     repo, args = split_repo(argv)
-    checkout, found_by = find_checkout(repo, environ, cwd, launcher_path)
-    code = Path(environ["PDV_DEVENV_DIR"]).expanduser().resolve() if environ.get("PDV_DEVENV_DIR") \
-        else checkout / "devenv"
-    entry = code / "main.py"
-    if not entry.is_file():
-        raise LauncherError(
-            "pdv: {} has no pdv (no devenv/main.py); use ./manage.sh in that checkout.".format(checkout))
+    entry = code_dir(environ, launcher_path) / "main.py"
+    checkout, found_by = find_checkout(repo, environ, cwd)
     env = dict(environ, PDV_CHECKOUT=str(checkout), PDV_FOUND_BY=found_by)
     return [sys.executable, str(entry)] + args, env
 
