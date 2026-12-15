@@ -3359,9 +3359,9 @@ runs its spike when it is picked up. A fix that touches the start path
 also passes the harness once phase 1 has landed it. None touches
 `manage.sh` (D22).
 
-| # | Change | Where | Spike |
-|---|---|---|---|
-| 1.12 | Serena: analyse only the real source paths (not `tmp/`, not `external/`); memory limit for clojure-lsp. Starting it after the cold compile is a start-order change, so it goes with the branch's `start-workspace.sh` in phase 2 | `.serena/project.yml` or `.lsp/config.edn`, `docker/devenv/files/serena_config.yml` | 0.6, 0.7 |
+Every item of this phase has landed or been dropped (below). Starting
+Serena after the cold compile, the start-order part of item 1.12, goes
+with the branch's `start-workspace.sh` in phase 2 (task A1).
 
 1.33 of the image release comes from `ref/pdv` (section 5.16); it
 leaves `ref/pdv` as the last rule above says. Items 1.31 and 1.32
@@ -3397,6 +3397,7 @@ from `PENPOT_FLAGS` on the host (1.21), `pdv ws stop` of stopped containers
 | 1.22 | RPC handlers no longer reported as unused (`sm$` hook + exclude) | pull request #13772, 2026-12-14 |
 | 1.31 | A frontend release build leaves `resources/public` directories and `config.js` in place (problem 56) | pull request #13767, 2026-12-14 |
 | 1.32 | The backend's nREPL with `cider-nrepl-handler` from `:dev`, published on loopback via compose override (problem 54) | pull request #13770, 2026-12-14 |
+| 1.12 | Serena analyses only the real source paths: `source_paths` in `.serena/project.yml`, `tmp/` and `external/` ignored. The native clojure-lsp has no heap limit to set (spike 0.7), so the container's limit stays its only ceiling | pull request #13776, 2026-12-14 |
 
 Item 1.27 landed in another form than the plan's. `_env` lists
 `disable-admin-console` among its own flags, after the developer's
