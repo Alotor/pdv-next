@@ -38,7 +38,7 @@ phases.
 
 | Prerequisite | Why | Check |
 |---|---|---|
-| Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes live on `develop`, rootful and rootless; its offline mode comes with the features it checks (D35) |
+| Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes live on `develop`, rootful (rootless in phase 3, D40); its offline mode comes with the features it checks (D35) |
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
 | The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C), 0.11 (track P) | the values, the go/no-go, and Python on every setup the team uses | written answers in section 9 |
@@ -72,8 +72,8 @@ today's behaviour.
 
 Sizes: XS under an hour, S half a day, M a day or two. Tasks marked
 *live* pass `scripts/devenv-parity check`, with `--cmd pdv` once P2 has
-landed and with `--cmd manage` always, on a rootful and a rootless
-machine. The harness's offline mode comes with the features it checks
+landed and with `--cmd manage` always, on a rootful machine; the
+rootless runs are phase 3's (D40). The harness's offline mode comes with the features it checks
 (D35), and every task's pull request passes it from then on.
 
 ### Task 0 — The contract (XS)
@@ -160,8 +160,8 @@ and the host side of 1.32 lives here, written once in pdv (D22).
   script, and `--clean`/`--no-clean` as `PENPOT_DEVENV_CLEAN_CACHE`
   (`always`, `never`), for tracks B and C.
 - **Acceptance**
-  - `pdv ws start` with no flags passes the live harness, rootful and
-    rootless.
+  - `pdv ws start` with no flags passes the live harness, rootful
+    (rootless in phase 3, D40).
   - `ws exec` (1.11): `pdv ws exec --ws 1 -- id -un` prints `penpot`, and
     `pdv ws exec --ws 1 -- emcc --version` works without a login shell.
   - Network (1.16): with the devenv network removed, `pdv ws start --ws 1`
@@ -227,10 +227,11 @@ Item 1.8, second half, and item 1.26b. Needs A1.
   DEVENV_TAG=<tag before the image release> pdv ws start --ws 1             # works as today
   ```
 
-#### P4 — Rootless Docker (M, *live*, rootless machine)
+#### P4 — Rootless Docker (M, *live*)
 
 Item 1.17, as `ref/pdv`'s `acl` does it (section 5.16, "Rootless
-Docker"). After P2.
+Docker"). After P2. The code ships in this release; phase 2 checks the
+rootful row, and the rootless rows are checked in phase 3 (D40).
 
 - **Files**: `devenv/` (a step of `ws start` before the instance starts,
   and after the copy of a wsN).
@@ -240,7 +241,7 @@ Docker"). After P2.
   the workspace, without following symbolic links. Needs `setfacl` on the
   host and says so when it is missing. Does nothing on rootful Docker.
 - **Acceptance**
-  - On a rootless machine, `pdv ws start --services frontend,backend` in
+  - Phase 3: on a rootless machine, `pdv ws start --services frontend,backend` in
     ws0, in a copied wsN and in a slot linked to a worktree needs no
     manual step, and the watchers start without `EACCES`.
   - On a rootful machine, no ACL is written (`getfacl` shows none on a
@@ -470,7 +471,7 @@ Item 1.7.
 ```
 task 0 ──► A1 ──► A3, A4 (either order)
 P1 ──► P2 ──► P3 (needs A1) ──► P5
-       │      └────► P4 (any time after P2, on the rootless machine)
+       │      └────► P4 (any time after P2; its rootless check in phase 3)
        └────► P6 (any time after P1)
 task 0 ──► B1 ──► B2
 task 0 ──► C1 (after spike 0.5)
@@ -497,8 +498,9 @@ that have no `devenv/`; Andrey's
 workdir setup works; each devenv command of
 `manage.sh` has its `pdv` command, with the behaviour of items 1.11,
 1.16, 1.20, 1.21, 1.28, 1.29 and 1.32's host side; a mixed image and
-branch is refused before launch; installs run once; rootless works on
-the changed paths; and, for B and C, their own rows.
+branch is refused before launch; installs run once; and, for B and C,
+their own rows. All of it on rootful Docker; rootless is checked in
+phase 3 (D40).
 
 ## Migration and rollback
 

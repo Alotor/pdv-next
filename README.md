@@ -198,6 +198,7 @@ backend's nREPL is published on `127.0.0.1`, port 6064 for ws0 and
 - on rootless Docker, the container's `penpot` is given write access to
   the mounted tree with ACLs, before the container starts (item 1.17).
   It needs `setfacl` on the host. On rootful Docker nothing is written.
+  The rootless path is not checked yet; that comes in phase 3.
 
 pdv and `manage.sh` give the same containers, so either can stop or
 attach to what the other started.

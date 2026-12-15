@@ -2698,7 +2698,8 @@ the database choice and the heap kept in the worktree's git directory.
    - The daemon is the one the caller chose. A rootless daemon is often
      reached through `DOCKER_HOST`, which `manage.sh`'s `env -i` drops
      from its compose calls; pdv's compose calls carry it (D36).
-   - Test every phase on both rootful and rootless Docker.
+   - Test every phase on both rootful and rootless Docker, from phase 3;
+     phase 2 is checked on rootful only (D40).
 4. **A second measurement.** 15.6 GiB with every watcher on and 4.7 GiB
    without the frontend watchers, on their machine. In line with section
    3.1: 11 GiB here before the language servers, about 13.5 GiB with
@@ -3330,7 +3331,8 @@ apply to all of them:
   touched.
 - **It works on rootful and on rootless Docker.** The harness runs on
   both: `ref/pdv`'s author has a rootless machine, and this plan was measured
-  on a rootful one.
+  on a rootful one. Phase 2 is the exception: rootful only, its rootless
+  checks done in phase 3 (D40).
 - **The release builds are untouched**: the bundle workflow in CI is
   green.
 - **The documents say what the code does**: the developer guide,
@@ -3496,14 +3498,14 @@ and A, each when its checks pass. No track edits `manage.sh`.
 
 | What | How to check |
 |---|---|
-| Default startup is unchanged | the harness passes offline and live against the recording, rootful and rootless, with `--cmd pdv` and with `--cmd manage` |
+| Default startup is unchanged | the harness passes offline and live against the recording, rootful, with `--cmd pdv` and with `--cmd manage`; rootless in phase 3 (D40) |
 | `pdv` covers the devenv | every row of section 5.17's table "From `manage.sh` to `pdv`" but `serve` works, and each `pdv` command works on a workspace `manage.sh` started |
 | `pdv` runs from anywhere | from a directory outside any checkout, with `PENPOT_REPO` set, `pdv ws start` starts that checkout's ws0; from ws1's directory, it acts on ws1; on a checkout without `devenv/`, as every Penpot checkout is, it works; with Python older than 3.11, the launcher says how to install one and exits with an error |
 | The first release works | `pdv ws start --services frontend,backend`: the editor opens a file against the local backend; `pdv ws exec -- ps -eo args` shows no exporter process; the frontend log shows `:main` and `:worker` and no `:storybook` |
 | Leaving a service out saves its cost | the baseline of the lean start against the full one: the omitted services' memory is gone and the container's CPU is idle at rest |
 | Mixed versions are handled | old image with this branch: `--services` stops before creating the container, with a message naming `pdv image pull`; a plain start works. New image with an older branch: a plain start opens today's windows |
 | Installs happen once | a start runs `pnpm install` once per module; restarting the frontend window runs none |
-| Rootless works for the changed paths | on a rootless setup, `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
+| No ACL on rootful | after `pdv ws start`, `getfacl --skip-base` shows no ACL in the workspace; the rootless rows are phase 3's (D40) |
 | Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on the backend, both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory |
 | A limit from outside wins (track B) | with `JAVA_OPTS="-Xmx2g"` set before the start, `jcmd <pid> VM.flags` shows `MaxHeapSize` of 2 GiB on the backend and on the shadow-cljs JVMs |
 | The limits pass the agreed thresholds (track B) | the thresholds of phase 1, measured on the reference machine: peak memory, cold start time to an editor with a file open, a real export, the frontend, backend and common tests, with no `OutOfMemoryError` in any log |
@@ -3580,6 +3582,7 @@ startup is usable today via the injected script; the parity path without
 | `pdv ws list` is complete | it lists two running workspaces and a stopped one with its state |
 | tmux still feels like home | attaching shows one window per running service plus the status window, and the service menu starts and stops one |
 | The lighter setups are lighter | `frontend:static,backend` at rest at most 2.5 GiB; `frontend,backend:remote` at most 6 GiB |
+| Rootless works, phase 2's paths included (D40) | on a rootless setup, the harness passes with `--cmd pdv` and `--cmd manage`; `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
 
 ### Phase 4 — Chosen by need
 
@@ -3798,7 +3801,7 @@ needs it waits or asks its owner.
 | Role | What it does | Rule |
 |---|---|---|
 | Reference | the baseline before and after each change; spikes 0.1 to 0.3 and 0.5; the harness's recorded reference | Runs no agents. The same machine for every phase. If it is not the machine of section 3, spike 0.1 runs there first and the targets are reset from its numbers. |
-| Rootless | the harness on rootless Docker for every pull request that touches start-up, mounts or files shared between host and container; spike 0.12 | — |
+| Rootless | the harness on rootless Docker for every pull request that touches start-up, mounts or files shared between host and container; spike 0.12 | From phase 3; phase 2's rootless checks run there too (D40). |
 | Agent machines | one stream each | About two agents with a running workspace per 31 GiB until the heap limits land. |
 | macOS, if available | spike 0.11; later, the devenv on macOS | — |
 
@@ -3836,7 +3839,7 @@ devenv image, and stays on the reference and rootless machines.
 | The CLI | A new command, `pdv`, in Python 3.11 with the standard library only, not a drop-in replacement for `manage.sh`: a shorter command set of its own, code in a repository of its own with Penpot getting only the changes to its own files, a launcher on the `PATH` that finds the checkout from any directory (sections 5.2 and 5.17; D19, D20, D23, D39). Workspace commands under `pdv ws`, service commands under `pdv svc`, no top-level shortcuts; `pdv` alone prints the help; a mistyped name gets the closest match and nothing runs (D28). |
 | `manage.sh` | Frozen. Its release builds stay; its devenv commands point to `pdv` for one release once `pdv` covers them, then go (item 3.9, D22). |
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
-| The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless. Heap limits and warm caches ship beside it, each when its checks pass (D21). |
+| The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
 | Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |

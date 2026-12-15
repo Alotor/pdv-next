@@ -849,3 +849,32 @@ Moving pdv into Penpot later would be a new decision.
 checkout's root (D31): each branch would carry a pdv matching its
 scripts, but every pdv change would be a Penpot pull request, and a
 branch older than pdv would have none.
+
+## D40. The rootless checks move to phase 3
+
+Date: 2026-12-15. Where: `new-devenv.md`, sections 5.16, 7 and 8;
+`new-devenv-release-1.md`; `README.md`.
+
+Phase 2 is checked on rootful Docker only. The rootless runs it asked
+for go to phase 3: the live harness of every *live* task, `pdv ws
+start` with and without `--services` in ws0, in a copied wsN and in a
+worktree slot, and P4's acceptance on a rootless daemon. From phase 3
+on, every phase is checked on both again.
+
+What follows from it:
+
+- P4's code ships in the first release as written: the grant of
+  `ref/pdv`'s `acl`, which spike 0.12 found to be all rootless Docker
+  needs. Of its acceptance, phase 2 checks the rootful half, that no
+  ACL is written.
+- A rootless user may hit a failure in the first release that a check
+  would have caught. pdv's README says the rootless path is not yet
+  checked, and `manage.sh` with `ref/pdv` keeps working for them.
+
+**Why.** Setting up a rootless daemon beside the rootful one is slow,
+and every *live* task would run on it twice. The grant has spike 0.12
+behind it, and a failure there is fixed without touching anything
+else.
+
+**Left out.** Checking rootless in phase 2 as planned: it holds the
+release for a path that already has evidence it works.

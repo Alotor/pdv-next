@@ -131,4 +131,4 @@ plan has read, or when the plan changes a row below.
 | Area | `ref/pdv` | The plan | Status |
 |---|---|---|---|
 | Parity harness | `test/parity.sh`: offline against the checkout's `start-tmux.sh`, and its tools against a stub `docker`; live against `run-devenv` | Moved into Penpot in phase 1, comparing with a recording, adapted from `0ca38d7` or later without `ref/pdv`'s database-naming checks; both `pdv ws start` and `./manage.sh run-devenv` are checked against it | Taken, adapted |
-| Rootful and rootless | Its author runs rootless | Every phase tested on both | Same goal |
+| Rootful and rootless | Its author runs rootless | Every phase tested on both; phase 2's rootless checks run in phase 3 (D40) | Same goal |
