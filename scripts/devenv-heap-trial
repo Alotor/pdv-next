@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""The heap-limit trial of spike 0.2: cold starts and load under sets of limits.
+
+    devenv-heap-trial run --ws N --out DIR --sets SETS.json [options]
+    devenv-heap-trial load --ws N --out DIR [options]
+    devenv-heap-trial report DIR
+
+SETS.json maps a set's name to the variables of its starts, in order:
+
+    {"control": {},
+     "768m": {"PENPOT_DEVENV_BACKEND_HEAP": "768m", "PENPOT_DEVENV_FRONTEND_HEAP": "768m",
+              "PENPOT_DEVENV_EXPORTER_HEAP": "768m"}}
+
+`run` takes each set in turn. Each start is a cold start of `pdv ws start --ws N
+--agentic`, measured by devenv-baseline (memory, timings, the editor probe, the
+JVM heaps). After the first start of a set, with the workspace still up, it runs
+the load: an export through the exporter, an import of a large file, and the
+frontend, common and backend tests. Then it searches every tmux pane and log for
+memory errors. `load` runs the load alone on a running workspace. `report`
+writes report.md: one row per set, with the thresholds of D37 in mind.
+
+The export and the editor probe log in with PENPOT_BASELINE_EMAIL and
+PENPOT_BASELINE_PASSWORD, and use the file of --file-url. The import deletes the
+file it created. Standard library only, except devenv-baseline's editor probe.
+"""
+
+import argparse
+import http.cookiejar
+import json
+import os
+import re
+import ssl
+import statistics
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASELINE = HERE / "devenv-baseline"
+PDV = HERE.parent / "pdv"
+PORT_STRIDE = 10000
+HTTPS_PORT_BASE = 3449
+WORKSPACES_DIR = Path(os.environ.get("PENPOT_WORKSPACES_DIR", Path.home() / ".penpot/penpot_workspaces"))
+
+MEMORY_ERRORS = re.compile(r"OutOfMemoryError|GC overhead limit exceeded|JavaScript heap out of memory")
+
+# The JVMs the trial limits, as devenv-baseline's samples name them.
+JVM_GROUPS = {"frontend": "fe_shadow", "exporter": "exp_shadow", "backend": "backend"}
+
+# Rest window of D37, in seconds after the start command.
+REST_WINDOW = (600, 900)
+
+TESTS = "scripts/ci --test --no-lint --no-fmt --no-build --isolated frontend common backend"
+
+
+def container_name(ws):
+    return f"penpot-devenv-ws{ws}-main"
+
+
+def log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def docker_exec(ws, script, timeout):
+    """Runs a bash script as penpot in the workspace container, with its login environment."""
+    cmd = ["docker", "exec", "-u", "penpot", "-w", "/home/penpot/penpot", container_name(ws),
+           "bash", "-c", f'source "$HOME/.bashrc" >/dev/null 2>&1; {script}']
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b"").decode(errors="replace") + (e.stderr or b"").decode(errors="replace")
+        return None, out + f"\n[timed out after {timeout} s]"
+
+
+# ---------------------------------------------------------------- the API
+
+class Api:
+    """A logged-in session on the workspace's backend and exporter."""
+
+    def __init__(self, ws):
+        self.base = f"https://localhost:{HTTPS_PORT_BASE + ws * PORT_STRIDE}"
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=ctx),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def request(self, path, body=None, ctype="application/json", accept="application/json", timeout=120):
+        req = urllib.request.Request(self.base + path, data=body, method="POST" if body is not None else "GET",
+                                     headers={"Accept": accept, **({"Content-Type": ctype} if body else {})})
+        with self.opener.open(req, timeout=timeout) as r:
+            return r.read()
+
+    def rpc(self, method, params=None, timeout=120):
+        if params is None:
+            return json.loads(self.request(f"/api/main/methods/{method}", timeout=timeout))
+        return json.loads(self.request(f"/api/main/methods/{method}", json.dumps(params).encode(),
+                                       timeout=timeout))
+
+    def login(self, email, password):
+        self.rpc("login-with-password", {"email": email, "password": password})
+        return self.rpc("get-profile")
+
+
+def boards(file_data, limit):
+    """(page id, board id, name) of the top-level boards, first page first."""
+    root = "00000000-0000-0000-0000-000000000000"
+    data = file_data["data"]
+    found = []
+    for page_id in data["pages"]:
+        objects = data["pagesIndex"][page_id]["objects"]
+        for oid, obj in objects.items():
+            if obj.get("type") == "frame" and oid != root and obj.get("parentId") == root:
+                found.append((page_id, oid, obj.get("name") or oid))
+                if len(found) >= limit:
+                    return found
+    return found
+
+
+def transit_export(profile_id, file_id, picked, wasm):
+    """The exporter's export-shapes request, in transit's verbose JSON."""
+    return json.dumps({
+        "~:cmd": "~:export-shapes",
+        "~:wait": True,
+        "~:is-wasm": wasm,
+        "~:profile-id": f"~u{profile_id}",
+        "~:name": "heap-trial",
+        "~:exports": [{"~:file-id": f"~u{file_id}", "~:page-id": f"~u{page}", "~:object-id": f"~u{oid}",
+                       "~:type": "~:png", "~:scale": 2, "~:suffix": "", "~:name": name}
+                      for page, oid, name in picked],
+    }).encode()
+
+
+def multipart(fields, file_field, path):
+    boundary = uuid.uuid4().hex
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; '
+                 f'filename="{Path(path).name}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode())
+    parts.append(Path(path).read_bytes())
+    parts.append(f"\r\n--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+# ---------------------------------------------------------------- the load
+
+def load_export(ws, file_url, boards_n, wasm, out):
+    email, password = os.environ.get("PENPOT_BASELINE_EMAIL"), os.environ.get("PENPOT_BASELINE_PASSWORD")
+    file_id = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(file_url or "").fragment.split("?", 1)[-1])) \
+        .get("file-id") if file_url else None
+    if not (email and password and file_id):
+        return {"status": "skipped", "detail": "needs PENPOT_BASELINE_EMAIL, PENPOT_BASELINE_PASSWORD and --file-url"}
+    api = Api(ws)
+    t0 = time.time()
+    try:
+        profile = api.login(email, password)
+        picked = boards(api.rpc(f"get-file?id={file_id}", timeout=300), boards_n)
+        if not picked:
+            return {"status": "failed", "detail": "the file has no top-level boards"}
+        body = api.request("/api/export", transit_export(profile["id"], file_id, picked, wasm),
+                           ctype="application/transit+json", accept="application/transit+json", timeout=900)
+        (out / "export-response.json").write_bytes(body)
+        return {"status": "ok", "seconds": round(time.time() - t0), "boards": len(picked)}
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "seconds": round(time.time() - t0), "detail": f"{type(e).__name__}: {e}"}
+
+
+def load_import(ws, path, out):
+    email, password = os.environ.get("PENPOT_BASELINE_EMAIL"), os.environ.get("PENPOT_BASELINE_PASSWORD")
+    if not (email and password and path):
+        return {"status": "skipped", "detail": "needs the credentials and --import FILE"}
+    api = Api(ws)
+    t0 = time.time()
+    try:
+        profile = api.login(email, password)
+        body, ctype = multipart({"name": "heap-trial import", "project-id": profile["defaultProjectId"]},
+                                "file", path)
+        stream = api.request("/api/main/methods/import-binfile", body, ctype=ctype,
+                             accept="text/event-stream", timeout=1800).decode(errors="replace")
+        (out / "import-events.txt").write_text(stream)
+        seconds = round(time.time() - t0)
+        if "event: error" in stream or "event: end" not in stream:
+            return {"status": "failed", "seconds": seconds, "detail": "no end event, or an error event"}
+        end = stream.split("event: end", 1)[1]
+        ids = re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", end)
+        for fid in ids:
+            try:
+                api.rpc("delete-file", {"id": fid})
+            except Exception as e:  # noqa: BLE001
+                log(f"could not delete imported file {fid}: {e}")
+        return {"status": "ok", "seconds": seconds, "deleted": ids}
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "seconds": round(time.time() - t0), "detail": f"{type(e).__name__}: {e}"}
+
+
+def load_tests(ws, out):
+    t0 = time.time()
+    code, text = docker_exec(ws, TESTS, timeout=3 * 3600)
+    (out / "tests.log").write_text(text)
+    status = "ok" if code == 0 else "failed"
+    return {"status": status, "seconds": round(time.time() - t0), "exit": code}
+
+
+def capture_panes(ws, out):
+    """Every tmux pane, whole, into out/panes/."""
+    d = out / "panes"
+    d.mkdir(parents=True, exist_ok=True)
+    code, listing = docker_exec(ws, "tmux list-panes -a -F '#{window_index}.#{pane_index} #{window_name}'", 30)
+    for line in (listing or "").splitlines():
+        if not re.match(r"^\d+\.\d+ ", line):
+            continue
+        target, name = line.split(" ", 1)
+        _, text = docker_exec(ws, f"tmux capture-pane -p -J -t 'penpot:{target}' -S -200000", 60)
+        (d / f"{target} {name}.txt".replace("/", "_")).write_text(text)
+
+
+def memory_errors(out):
+    """Lines that name a memory error, in every text file under out/."""
+    hits = []
+    for f in sorted(out.rglob("*.txt")) + sorted(out.rglob("*.log")):
+        for line in f.read_text(errors="replace").splitlines():
+            if MEMORY_ERRORS.search(line):
+                hits.append(f"{f.relative_to(out)}: {line.strip()[:200]}")
+    return hits
+
+
+def run_load(args, out):
+    out.mkdir(parents=True, exist_ok=True)
+    result = {}
+    log("load: export")
+    result["export"] = load_export(args.ws, args.file_url, args.boards, args.export_wasm, out)
+    log(f"load: export {result['export']['status']}")
+    log("load: import")
+    result["import"] = load_import(args.ws, args.import_file, out)
+    log(f"load: import {result['import']['status']}")
+    if args.no_tests:
+        result["tests"] = {"status": "skipped"}
+    else:
+        log("load: tests")
+        result["tests"] = load_tests(args.ws, out)
+        log(f"load: tests {result['tests']['status']}")
+    capture_panes(args.ws, out)
+    result["memory_errors"] = memory_errors(out)
+    (out / "load.json").write_text(json.dumps(result, indent=2))
+    return result
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_load(args):
+    if subprocess.run(["docker", "inspect", container_name(args.ws)], capture_output=True).returncode:
+        sys.exit(f"{container_name(args.ws)} is not running")
+    print(json.dumps(run_load(args, Path(args.out)), indent=2))
+
+
+def stop(ws):
+    subprocess.run([str(PDV), "ws", "stop", "--ws", str(ws)], cwd=WORKSPACES_DIR / f"ws{ws}",
+                   capture_output=True)
+
+
+def cmd_run(args):
+    sets = json.loads(Path(args.sets).read_text())
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "sets.json").write_text(json.dumps(sets, indent=2))
+    for name, variables in sets.items():
+        for i in range(1, args.runs + 1):
+            run_dir = out / name / f"run{i}"
+            if (run_dir / "meta.json").exists():
+                log(f"{name} run{i}: done before, skipped")
+                continue
+            run_dir.mkdir(parents=True, exist_ok=True)
+            stop(args.ws)
+            log(f"{name} run{i}: rest {args.rest} s")
+            time.sleep(args.rest)
+            env = {**os.environ, **variables}
+            cmd = [sys.executable, str(BASELINE), "run", "--ws", str(args.ws), "--out", str(run_dir),
+                   "--label", f"{name} run{i}", "--duration", str(args.duration)]
+            if args.file_url:
+                cmd += ["--file-url", args.file_url]
+            cmd += ["--", str(PDV), "ws", "start", "--ws", str(args.ws), "--agentic"]
+            log(f"{name} run{i}: start, {' '.join(f'{k}={v}' for k, v in variables.items()) or 'no limits'}")
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            (run_dir / "trial.log").write_text(r.stdout + r.stderr)
+            log(f"{name} run{i}: measured (exit {r.returncode})")
+            if i == 1:
+                result = run_load(args, out / name / "load")
+                log(f"{name}: {len(result['memory_errors'])} memory errors")
+    stop(args.ws)
+    cmd_report(argparse.Namespace(dir=str(out)))
+    log(f"report: {out / 'report.md'}")
+
+
+def rss_stats(run_dir):
+    """Peak and rest-window mean RSS, in MiB, of each limited JVM."""
+    import csv
+    path = run_dir / "samples.csv"
+    if not path.exists():
+        return {}
+    rows = list(csv.DictReader(path.open()))
+    stats = {}
+    for jvm, group in JVM_GROUPS.items():
+        values = [(float(r["elapsed_s"]), float(r[f"{group}_mb"] or 0)) for r in rows]
+        rest = [v for t, v in values if REST_WINDOW[0] <= t <= REST_WINDOW[1]]
+        stats[jvm] = (max((v for _, v in values), default=None), statistics.mean(rest) if rest else None)
+    return stats
+
+
+def events(run_dir):
+    path = run_dir / "events.csv"
+    found = {}
+    if path.exists():
+        for line in path.read_text().splitlines()[1:]:
+            t, name, _ = (line.split(",", 2) + [""])[:3]
+            found.setdefault(name, float(t))
+    return found
+
+
+def max_heaps(run_dir):
+    path = run_dir / "heap.txt"
+    return sorted(set(re.findall(r"MaxHeapSize=(\d+)", path.read_text()))) if path.exists() else []
+
+
+def mean(values):
+    values = [v for v in values if v is not None]
+    return statistics.mean(values) if values else None
+
+
+def fmt(v, unit=""):
+    return "—" if v is None else f"{v:.0f}{unit}"
+
+
+def cmd_report(args):
+    out = Path(args.dir)
+    sets = json.loads((out / "sets.json").read_text())
+    lines = ["# Heap trial", "",
+             "Means over each set's runs. RSS in MiB: peak / mean over 600–900 s. "
+             "D37: editor by 212 s, backend by 79 s, builds by 191 s, each limit saving at least 0.5 GiB, "
+             "no memory errors.", "",
+             "| Set | Runs | Editor | Backend | Builds | Frontend RSS | Exporter RSS | Backend RSS "
+             "| MaxHeapSize (MiB) | Export | Import | Tests | Memory errors |",
+             "|---" * 13 + "|"]
+    for name, _ in sets.items():
+        runs = sorted((out / name).glob("run*")) if (out / name).exists() else []
+        ev = [events(r) for r in runs]
+        rss = [rss_stats(r) for r in runs]
+        builds = [max([e.get("fe_main_built"), e.get("fe_worker_built"), e.get("fe_storybook_built")],
+                      key=lambda x: x or 0) if e else None for e in ev]
+        heaps = sorted({int(h) // 2**20 for r in runs for h in max_heaps(r)})
+        load_path = out / name / "load" / "load.json"
+        load = json.loads(load_path.read_text()) if load_path.exists() else {}
+
+        def jvm(j):
+            return f"{fmt(mean([s.get(j, (None, None))[0] for s in rss]))} / " \
+                   f"{fmt(mean([s.get(j, (None, None))[1] for s in rss]))}"
+
+        def st(k):
+            v = load.get(k, {})
+            return f"{v.get('status', '—')}" + (f" {v['seconds']} s" if v.get("seconds") is not None else "")
+
+        lines.append(
+            f"| {name} | {len(runs)} | {fmt(mean([e.get('editor_ready') for e in ev]), ' s')} "
+            f"| {fmt(mean([e.get('backend_ready') for e in ev]), ' s')} | {fmt(mean(builds), ' s')} "
+            f"| {jvm('frontend')} | {jvm('exporter')} | {jvm('backend')} "
+            f"| {', '.join(str(h) for h in heaps) or '—'} | {st('export')} | {st('import')} | {st('tests')} "
+            f"| {len(load.get('memory_errors', [])) if load else '—'} |")
+    (out / "report.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def load_options(q):
+        q.add_argument("--ws", type=int, required=True)
+        q.add_argument("--out", required=True)
+        q.add_argument("--file-url", help="the file the editor probe opens and the export draws from")
+        q.add_argument("--boards", type=int, default=10, help="boards to export (default 10)")
+        q.add_argument("--export-wasm", action="store_true", help="ask the exporter for its wasm renderer")
+        q.add_argument("--import", dest="import_file", help="a .penpot file to import, then delete")
+        q.add_argument("--no-tests", action="store_true")
+
+    r = sub.add_parser("run", help="every set: cold starts, then the load")
+    load_options(r)
+    r.add_argument("--sets", required=True, help="JSON file: set name -> variables")
+    r.add_argument("--runs", type=int, default=3, help="cold starts per set (default 3)")
+    r.add_argument("--rest", type=int, default=60, help="seconds of rest before each start (default 60)")
+    r.add_argument("--duration", type=int, default=900, help="seconds each start is sampled (default 900)")
+    r.set_defaults(func=cmd_run)
+
+    lo = sub.add_parser("load", help="the load alone, on a running workspace")
+    load_options(lo)
+    lo.set_defaults(func=cmd_load)
+
+    rep = sub.add_parser("report", help="report.md from a trial's directory")
+    rep.add_argument("dir")
+    rep.set_defaults(func=cmd_report)
+
+    args = p.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
