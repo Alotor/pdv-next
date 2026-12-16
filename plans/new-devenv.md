@@ -1995,7 +1995,7 @@ output and in caches that every workspace downloads again.
        sit under the one workdir mount (spike 0.34). It needs git 2.48
        or later on both sides: older git refuses the whole repository
        once one relative worktree exists. The released image has 2.47;
-       the Penpot branch installs 2.53 from trixie-backports, so a
+       Penpot's branch `alotor-devenv-git` installs 2.53 from trixie-backports, so a
        locally built image has it until the image release. And `~/penpot` becomes a symbolic link to
        `~/workdir/penpot`: from a second mount of the checkout, the
        relative paths lead nowhere, git lists the worktrees as stale,
@@ -3813,7 +3813,7 @@ feature:
 
 Needs item 3.10 and git 2.48 in the image: one relative worktree locks
 git 2.47, the released image's, out of the whole repository (spike
-0.34, D53). The newer git is on the Penpot branch, so 4G is built and
+0.34, D53). The newer git is on Penpot's branch `alotor-devenv-git`, so 4G is built and
 checked on a locally built image (`pdv image build`), and reaches
 everyone with the image release (D48).
 
@@ -3821,14 +3821,14 @@ everyone with the image release (D48).
 |---|---|
 | 4G.1 | `pdv wt new NAME [REF \| -b BRANCH \| --pr N]`, `pdv wt list`, `pdv wt rm NAME`, from either side: `git worktree add --relative-paths` under `<workdir>/worktrees/`, refused when the host's or the image's git is older than 2.48; dependencies from one store under the workdir (`pnpm_config_store_dir`, set in workdir mode's session); the shadow-cljs cache copied from the main checkout; the renderer's output copied when `render-wasm/` matches, built otherwise. `list` shows each worktree's branch, size and whether it is served; `rm` refuses uncommitted changes without `--force` and keeps the branch |
 | 4G.2 | `~/penpot` a symbolic link to `~/workdir/penpot` in workdir mode, not a second mount (section 8, Open) |
-| 4G.3 | git 2.48 or later in the image, from trixie-backports (2.53); on the Penpot branch, released with the image (D48) |
+| 4G.3 | git 2.48 or later in the image, from trixie-backports (2.53); on Penpot's branch `alotor-devenv-git`, released with the image (D48) |
 | 4G.4 | The agents' skill (4A.4): in workdir mode, a task goes in a `pdv wt` worktree; a task that changes the backend, the schema or the API asks for a workspace |
 
 **Where it stands.** 4G.1 runs on the host: `pdv wt new/list/rm`, and the
 shared store in workdir mode's session. From the container it waits for
 pdv there (section 8, Open); until then an agent in the container makes
 its worktrees with plain git, which `worktree.useRelativePaths`, set by
-the first `pdv wt new`, makes relative. 4G.3 is on the Penpot branch.
+the first `pdv wt new`, makes relative. 4G.3 is on `alotor-devenv-git`.
 Building and serving a worktree's frontend is item 3.10's: the frontend
 watch builds the renderer at every start, which a worktree with the
 renderer's output copied in must skip.

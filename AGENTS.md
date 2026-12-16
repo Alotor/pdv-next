@@ -15,7 +15,7 @@ around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
 | Path | What it is | Rules |
 |---|---|---|
 | `ref/pdv/` | Submodule: the colleague's tool, `ref/pdv` in the plans | Reference only. Read it, do not edit or commit in it. |
-| `ref/penpot/` | Submodule: Penpot | Reference for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`), on the branch `alotor-pdv-changes`, which holds the Penpot-side changes (penpot/penpot#13835) on top of `develop`. Those changes are made there and only there. |
+| `ref/penpot/` | Submodule: Penpot | Reference for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`), on the branch `alotor-pdv-changes`, which holds the Penpot-side changes (penpot/penpot#13835) on top of `develop`. A Penpot change outside that pull request's subject goes on a branch of its own from `develop`, named `alotor-…`: `alotor-devenv-git` holds git 2.48 or later in the image (D53). |
 | `plans/` | The research, design and execution plans | See below. |
 | top level, or a subfolder | The new code | pdv's code lives here, not in Penpot (D39). |
 | `devenv/` | pdv's code, tests and launcher | See `devenv/README.md`. `python3 -m unittest discover -s devenv` passes before each commit. |

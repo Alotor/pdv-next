@@ -41,7 +41,7 @@ pdv ws list                  # every workspace, with its services
 |---|---|
 | `plans/` | The research, design and execution plans |
 | `ref/pdv/` | Submodule: [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper around `manage.sh`, the starting point of the design; the plans call it `ref/pdv`. Reference only. |
-| `ref/penpot/` | Submodule: Penpot, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). The Penpot-side changes are on its branch `alotor-pdv-changes`, proposed in [penpot/penpot#13835](https://github.com/penpot/penpot/pull/13835). |
+| `ref/penpot/` | Submodule: Penpot, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). The Penpot-side changes are on its branch `alotor-pdv-changes`, proposed in [penpot/penpot#13835](https://github.com/penpot/penpot/pull/13835), and the image's newer git, for worktrees, on `alotor-devenv-git`. |
 | `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
 | `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
 | `scripts/` | pdv's scripts: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
@@ -157,7 +157,7 @@ pdv wt rm pr-1234              # the branch stays
 The worktrees are made with relative paths, so git reads them from the
 host and from ws0's container. That needs git 2.48 or later on both
 sides: the released image has 2.47, so start ws0 from an image built
-from Penpot's `alotor-pdv-changes` branch (`pdv image build --tag
+from Penpot's `alotor-devenv-git` branch (`pdv image build --tag
 local`, then `DEVENV_TAG=local`); `pdv wt new` refuses otherwise. A new
 worktree gets the checkout's frontend compile cache, `config.js` and,
 when `render-wasm/` is the same, the renderer's output. In workdir mode
