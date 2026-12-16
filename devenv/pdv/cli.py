@@ -26,7 +26,7 @@ of ~/.config/pdv/config.toml.
 GROUPS = {
     ("ws",): "act on a workspace's container",
     ("svc",): "act on the services inside a workspace",
-    ("wt",): "worktrees beside ws0's checkout, in workdir mode",
+    ("wt",): "worktrees of a workspace's checkout, for light tasks",
     ("image",): "the devenv image",
 }
 

@@ -62,11 +62,13 @@ def infra(checkout: Path, host: Host, *args: str) -> ComposeCall:
 
 def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | None = None,
              workdir: Path | None = None, source_path: Path | None = None, gpu: bool = False,
-             nrepl: bool = False) -> ComposeCall:
+             nrepl: bool = False, worktrees=None) -> ComposeCall:
     """A compose call for one instance; `source_path` replaces ws0's in workdir mode.
 
     `nrepl` publishes the backend's nREPL on loopback, with a file manage.sh
-    never adds, so its calls stay as they are.
+    never adds, so its calls stay as they are. `worktrees`, a
+    `worktrees.Mount`, mounts the folder of the checkout's worktrees and the
+    checkout under its own name, with pdv's own files.
     """
     files = ["-f", MAIN_FILE]
     extra = {}
@@ -78,6 +80,14 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
         extra["PENPOT_WORKDIR"] = str(workdir)
     if gpu:
         files += ["-f", GPU_FILE]
+    if worktrees is not None:
+        from .worktrees import ALIAS_FILE, COMPOSE_FILE  # worktrees imports context, which imports this module
+        files += ["-f", str(COMPOSE_FILE)]
+        extra["PDV_WORKTREES"], extra["PDV_WORKTREES_TARGET"] = str(worktrees.folder), worktrees.target
+        if worktrees.alias:
+            files += ["-f", str(ALIAS_FILE)]
+            extra["PDV_CHECKOUT_ALIAS_SOURCE"] = str(worktrees.checkout)
+            extra["PDV_CHECKOUT_ALIAS_TARGET"] = worktrees.alias
     if nrepl:
         files += ["-f", NREPL_FILE]
         extra["PENPOT_NREPL_PORT"] = str(inst.nrepl_port)

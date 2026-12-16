@@ -27,14 +27,14 @@ def git(cwd, *args):
 
 
 class WtBase(unittest.TestCase):
-    """A real git repository at <root>/penpot, the workdir layout; Docker is faked."""
+    """A real git repository at <root>/penpot, its worktrees in <root>/penpot-worktrees; Docker is faked."""
 
     def setUp(self):
         self.box = Sandbox()
         co = self.box.checkout
         (co / "render-wasm").mkdir()
         (co / "render-wasm" / "Cargo.toml").write_text("[package]\n")
-        (co / ".gitignore").write_text("frontend/.shadow-cljs/\n.devenv/\nfrontend/resources/public/js/\n"
+        (co / ".gitignore").write_text("/.pnpm-store\nfrontend/.shadow-cljs/\n.devenv/\nfrontend/resources/public/js/\n"
                                        "frontend/src/app/render_wasm/api/shared.js\n")
         git(co, "init", "-q", "-b", "develop")
         git(co, "add", ".")
@@ -48,10 +48,10 @@ class WtBase(unittest.TestCase):
                           ("frontend/src/app/render_wasm/api/shared.js", "shared")):
             (co / rel).parent.mkdir(parents=True, exist_ok=True)
             (co / rel).write_text(text)
-        self.worktrees = self.box.root / "worktrees"
+        self.worktrees = self.box.root / "penpot-worktrees"
 
     def runner(self, *, ws0=None, image_git="git version 2.53.0", host_git=None, served=None):
-        """ws0 None: no container; else the host path its workdir mount comes from."""
+        """ws0 None: no container; else the host folder mounted at the worktrees' container path, or ''."""
         r = FakeRunner()
         if host_git:
             r.on(HOST_GIT, stdout=host_git)
@@ -60,7 +60,7 @@ class WtBase(unittest.TestCase):
             r.on(STATE, Result(1))
         else:
             r.on(STATE, stdout="running\n")
-            r.on(MOUNTS, stdout=f"/home/penpot/workdir\t{ws0}\n" if ws0 else "")
+            r.on(MOUNTS, stdout=f"/home/penpot/penpot-worktrees\t{ws0}\n" if ws0 else "")
             r.on(EXEC_GIT, stdout=image_git)
             r.on(SERVED, Result(0, f'set $penpot_checkout "{served}";\n') if served else Result(1))
         r.on(IMAGE, Result(0))
@@ -80,7 +80,9 @@ class WtNewTest(WtBase):
         self.assertEqual(git(self.box.checkout, "config", "extensions.relativeWorktrees").strip(), "true")
         self.assertEqual(git(self.box.checkout, "config", "worktree.useRelativePaths").strip(), "true")
         self.assertEqual(git(wt, "branch", "--show-current").strip(), "t1")
-        self.assertIn("/home/penpot/workdir/worktrees/t1", out)
+        self.assertIn("/home/penpot/penpot-worktrees/t1", out)
+        self.assertEqual(Path(wt, ".pnpm-store").readlink(), Path("../.pnpm-store"))
+        self.assertTrue((self.worktrees / ".pnpm-store").is_dir())
 
     def test_copies_the_cache_its_stamp_config_js_and_the_renderer(self):
         status, out, err = self.new("t1")
@@ -124,28 +126,56 @@ class WtNewTest(WtBase):
         self.assertNotEqual(r.returncode, 0)
 
     def test_a_running_ws0_is_asked_for_its_git(self):
-        r = self.runner(ws0=self.box.root, image_git="git version 2.47.3")
+        r = self.runner(ws0=self.worktrees, image_git="git version 2.47.3")
         r.rules.insert(0, (EXEC_GIT, Result(0, "git version 2.53.0")))
         status, _, err = self.box.run(r, "wt", "new", "t1")
         self.assertEqual(status, 0, err)
 
-    def test_a_running_ws0_without_the_workdir_is_refused(self):
+    def test_a_running_container_without_the_folder_is_refused_and_the_folder_made(self):
         status, _, err = self.new("t1", ws0="")
         self.assertEqual(status, 1)
-        self.assertIn("--workdir", err)
+        self.assertIn("pdv ws start --recreate", err)
+        self.assertTrue(self.worktrees.is_dir())
+        self.assertFalse((self.worktrees / "t1").exists())
 
-    def test_names_that_select_worktree_would_resolve_elsewhere_are_refused(self):
-        (self.box.root / "other-project").mkdir()
-        for name in ("penpot", "other-project", "a/b", ".."):
+    def test_a_running_copy_without_the_checkout_under_its_own_name_is_refused(self):
+        copy = self.box.copy(1)
+        git(copy, "init", "-q", "-b", "develop")
+        git(copy, "add", ".")
+        git(copy, "commit", "-q", "-m", "init")
+        folder = self.box.workspaces / "ws1-worktrees"
+        r = self.runner(ws0=folder)
+        r.rules.insert(0, (MOUNTS, Result(0, f"/home/penpot/ws1-worktrees\t{folder}\n")))
+        status, _, err = self.box.run(r, "wt", "new", "t1", env={"PDV_CHECKOUT": str(copy)})
+        self.assertEqual(status, 1)
+        self.assertIn("--recreate", err)
+        r = self.runner()
+        r.rules.insert(0, (STATE, Result(0, "running\n")))
+        r.rules.insert(0, (MOUNTS, Result(0, f"/home/penpot/ws1-worktrees\t{folder}\n/home/penpot/ws1\t{copy}\n")))
+        r.rules.insert(0, (EXEC_GIT, Result(0, "git version 2.53.0")))
+        r.rules.insert(0, (SERVED, Result(1)))
+        status, _, err = self.box.run(r, "wt", "new", "t1", env={"PDV_CHECKOUT": str(copy)})
+        self.assertEqual(status, 0, err)
+
+    def test_bad_names_are_refused(self):
+        for name in ("a/b", "..", ".pnpm-store", "x y"):
             status, _, err = self.new(name)
             self.assertEqual(status, 2, (name, err))
 
-    def test_a_checkout_outside_a_penpot_folder_is_refused(self):
-        moved = self.box.root / "elsewhere"
-        self.box.checkout.rename(moved)
-        status, _, err = self.box.run(self.runner(), "wt", "new", "t1", env={"PDV_CHECKOUT": str(moved)})
-        self.assertEqual(status, 2)
-        self.assertIn("DIR/penpot", err)
+    def test_a_workspace_copy_gets_worktrees_of_its_own(self):
+        copy = self.box.copy(1)
+        git(copy, "init", "-q", "-b", "develop")
+        git(copy, "add", ".")
+        git(copy, "commit", "-q", "-m", "init")
+        r = self.runner()
+        status, out, err = self.box.run(r, "wt", "new", "t1", env={"PDV_CHECKOUT": str(copy)})
+        self.assertEqual(status, 0, err)
+        self.assertEqual((self.box.workspaces / "ws1-worktrees" / "t1" / ".git").read_text().strip(),
+                         "gitdir: ../../ws1/.git/worktrees/t1")
+        self.assertTrue((self.box.workspaces / "ws1-worktrees" / "t1" / ".git").is_file())
+        self.assertIn("ws1's container: /home/penpot/ws1-worktrees/t1", out)
+        [state] = r.find(STATE)
+        self.assertIn("ws1", state.argv[-1])
 
     def test_run_from_inside_a_worktree_acts_on_the_checkout(self):
         self.new("t1")
@@ -177,7 +207,7 @@ class WtListRmTest(WtBase):
         self.new("t1")
         self.new("t2")
         (self.worktrees / "t2" / "edit.txt").write_text("x")
-        r = self.runner(ws0=self.box.root, served="/home/penpot/workdir/worktrees/t1")
+        r = self.runner(ws0=self.worktrees, served="/home/penpot/penpot-worktrees/t1")
         status, out, err = self.box.run(r, "wt", "list", "--json")
         self.assertEqual(status, 0, err)
         rows = {row["name"]: row for row in json.loads(out)}
@@ -204,11 +234,35 @@ class WtListRmTest(WtBase):
 
     def test_rm_refuses_the_served_worktree(self):
         self.new("t1")
-        r = self.runner(ws0=self.box.root, served="/home/penpot/workdir/worktrees/t1")
+        r = self.runner(ws0=self.worktrees, served="/home/penpot/penpot-worktrees/t1")
         status, _, err = self.box.run(r, "wt", "rm", "t1")
         self.assertEqual(status, 1)
         self.assertIn("serves t1", err)
         self.assertTrue((self.worktrees / "t1").is_dir())
+
+    def test_removing_the_last_worktree_lets_older_git_read_the_repository(self):
+        self.new("t1")
+        self.new("t2")
+        self.box.run(self.runner(), "wt", "rm", "t1")
+        self.assertEqual(git(self.box.checkout, "config", "extensions.relativeWorktrees").strip(), "true")
+        status, out, _ = self.box.run(self.runner(), "wt", "rm", "t2")
+        self.assertIn("older than 2.48", out)
+        r = subprocess.run(["git", "-C", str(self.box.checkout), "config", "extensions.relativeWorktrees"],
+                           capture_output=True)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_list_repairs_a_worktree_made_in_the_container(self):
+        self.new("t1")
+        # What `git worktree add` from the container's ~/penpot writes: the checkout as `penpot`.
+        made = self.worktrees / "c1"
+        git(self.box.checkout, "worktree", "add", "-q", "--relative-paths", str(made), "-b", "c1")
+        (made / ".git").write_text("gitdir: ../../elsewhere/.git/worktrees/c1\n")
+        status, out, err = self.box.run(self.runner(), "wt", "list")
+        self.assertEqual(status, 0, err)
+        self.assertIn("repaired", out)
+        self.assertEqual((made / ".git").read_text().strip(), "gitdir: ../../penpot/.git/worktrees/c1")
+        self.assertEqual((made / ".pnpm-store").readlink(), Path("../.pnpm-store"))
+        self.assertEqual(git(made, "branch", "--show-current").strip(), "c1")
 
     def test_rm_of_an_unknown_name(self):
         status, _, err = self.box.run(self.runner(), "wt", "rm", "nope")

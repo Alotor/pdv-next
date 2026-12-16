@@ -1299,3 +1299,64 @@ to any git older than 2.48, and to tools on libgit2 that lack it.
   yet.
 - A store setting in Penpot's scripts: pnpm's own variable overrides
   `storeDir`.
+
+Changed by D54: the worktrees' place, their store and the second mount.
+
+## D54. A checkout's worktrees in a folder beside it, mounted by pdv: in any workspace
+
+Date: 2026-12-17. Where: `new-devenv.md`, sections 5.11, 6.14, 7
+(phase 4G) and 8; `README.md`; `devenv/pdv/worktrees.py`,
+`devenv/pdv/files/`.
+
+The worktrees of a checkout C live in `<C>-worktrees/NAME`, for every
+checkout a workspace runs: ws0's with or without workdir mode, a wsN
+copy (`ws1-worktrees`), a linked fork. pdv mounts that folder in the
+workspace's container at `/home/penpot/<C's name>-worktrees`, beside
+the checkout, and, when C's folder is not named `penpot`, mounts C again
+at `/home/penpot/<C's name>`. A worktree's relative path back to its
+checkout, `../../<C's name>/.git`, then holds on the host and in the
+container. Both mounts come from pdv's own compose files, added at `ws
+start` when the folder exists; manage.sh's are untouched.
+
+- `pdv wt new` makes the folder when the running container lacks the
+  mounts, and refuses with `pdv ws start [--ws N] --recreate`; the git
+  check runs against the workspace's container, or its image when it is
+  stopped.
+- Each worktree has `.pnpm-store`, a link to the folder's one store, so
+  every pnpm install in it, an agent's plain one included, hard-links
+  from the store on the same mount. No session variable.
+- A worktree made in the container from `~/penpot` with plain git
+  records its way back through `penpot`. In a wsN, where the host calls
+  the copy `wsN`, `pdv wt list` and `pdv wt rm` run `git worktree
+  repair` on the host first, and link the store.
+- `pdv ws start --sync` is refused while a copy has worktrees: it
+  replaces the copy's `.git`, and the worktrees' records with it.
+- `pdv wt rm` of the last worktree unsets `extensions.relativeWorktrees`,
+  so git older than 2.48 reads the repository again.
+
+**Why.** A developer working in ws1 wants worktrees there too: an
+agent's task in ws1's container is on ws1's branch and stack, not
+ws0's. Workdir mode's layout cannot give that: a copy has no workdir.
+Mounting the folder beside the checkout works for every checkout with
+one rule, and it removes D53's second-mount trap: in workdir mode
+`~/penpot` and `~/workdir/penpot` both have the worktrees' folder
+beside them, so `git worktree prune` from either finds them (checked on
+ws2: from `~/penpot`, `prune --dry-run` lists nothing). The store link,
+not `pnpm_config_store_dir`, reaches installs that pdv does not start.
+
+**Cost.** A workspace started before its first worktree is recreated
+once, which keeps its volumes. A worktree made with plain git from a
+copy's container is unreadable on the host until the next `pdv wt list`
+or `rm` repairs it. Serving a worktree outside the workdir needs
+`select-worktree` to look in `~/<C's name>-worktrees/` (item 3.10).
+
+**Left out.**
+- Mounting the folder always: an empty folder beside every copy, and a
+  recreate of every running workspace when pdv updates.
+- The folder inside the checkout: Serena and clojure-lsp would index
+  every worktree, and git sees it as untracked.
+- `~/penpot` as a symbolic link to `~/workdir/penpot` (D53):
+  the folder's mount makes it unnecessary.
+- Excluding `.git/worktrees` from `--sync`'s rsync: its `--delete`
+  would still remove the worktrees' branches, which the main checkout
+  lacks. Refusing is plainer.

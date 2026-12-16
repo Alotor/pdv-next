@@ -1,0 +1,7 @@
+# pdv's own: the checkout mounted again under its own folder name, so a
+# worktree's relative path back to it, ../../NAME/.git, holds in the
+# container too (D54). Left out when the checkout's folder is `penpot`.
+services:
+  main:
+    volumes:
+      - "${PDV_CHECKOUT_ALIAS_SOURCE}:${PDV_CHECKOUT_ALIAS_TARGET}:z"

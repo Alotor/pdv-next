@@ -77,7 +77,7 @@ plan has read, or when the plan changes a row below.
 
 | Area | `ref/pdv` | The plan | Status |
 |---|---|---|---|
-| Workspaces | `manage.sh`'s wsN slots; its author links slots to git worktrees | Full clones, each registered as a git remote; a slot linked to a worktree keeps working; beside them, worktrees in ws0's workdir made by `pdv wt` with relative paths, so git works on both sides, served with `pdv serve` (section 5.11, journey 6.14, D53) | Differs: the plan keeps clones for running stacks, and adds worktrees in one container for light tasks |
+| Workspaces | `manage.sh`'s wsN slots; its author links slots to git worktrees | Full clones, each registered as a git remote; a slot linked to a worktree keeps working; beside them, worktrees in a folder beside a workspace's checkout, made by `pdv wt` with relative paths, so git works on both sides, served with `pdv serve` (section 5.11, journey 6.14, D53, D54) | Differs: the plan keeps clones for running stacks, and adds worktrees in a workspace's container for light tasks |
 | Which workspace a command acts on | The running instance whose mount is the caller's worktree | The workspace of the current directory, found the same way for a linked worktree (section 5.4) | Taken |
 | Rootless Docker | `acl` before every start | The same grant inside `pdv ws start` (item 1.17) | Taken |
 | Post-start repairs | `tune`: `config.js`, clojure-lsp setting, skills link, cargo home, image check, tmux mouse | Each fixed at its source: items 1.16, 1.20 and 1.21 in `pdv`'s first release, the rest in phase 0 and the image release (items 1.18, 1.19, 1.22, 1.24); the skills link stays local (D33, item 1.23 dropped) | Taken as fixes, not as a repair step; skills link not taken into the repo |

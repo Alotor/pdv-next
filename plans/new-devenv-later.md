@@ -163,8 +163,8 @@ pdv scratch flush [--older-than 2d]
   container. A worktree created on one side is broken on the other, and
   agents work on both. An export has no such link. The cost: no commits
   from inside a scratch. Work that should be kept belongs in a workspace,
-  or in a `pdv wt` worktree in workdir mode, whose relative paths hold on
-  both sides (D53). A scratch stays the lighter choice for a test run in
+  or in a `pdv wt` worktree, whose relative paths hold on both sides
+  (D53, D54). A scratch stays the lighter choice for a test run in
   any workspace: 15 MB for backend and common, against a full checkout.
 - **Minimum code:** `--modules` exports only the listed modules plus what
   they depend on (backend → common; frontend → common, render-wasm,

@@ -1,4 +1,4 @@
-"""`pdv wt list`: the worktrees beside ws0's checkout."""
+"""`pdv wt list`: the worktrees of the workspace's checkout."""
 
 import json
 
@@ -24,19 +24,22 @@ def format_text(lay: worktrees.Layout, rows: list[worktrees.WorktreeRow]) -> str
                                         ("stale", r.stale)) if on))
              for r in rows]
     widths = [max(len(row[i]) for row in table) for i in range(3)]
-    lines = [f"[wt] {lay.folder}"]
+    lines = [f"[ws{lay.n} worktrees] {lay.folder}"]
     for row in table:
         lines.append("  " + "  ".join(cell.ljust(w) for cell, w in zip(row, widths)) + ("  " + row[3] if row[3] else ""))
-    lines.append("  sizes leave out the packages shared through the workdir's pnpm store")
+    lines.append("  sizes leave out the packages shared through the folder's pnpm store")
     return "\n".join(line.rstrip() for line in lines) + "\n"
 
 
 def run(ctx, args):
     lay = worktrees.layout(ctx)
+    fixed = worktrees.repair(ctx, lay)
     rows = worktrees.rows(ctx, lay)
     if args.json:
         print(json.dumps([r.as_dict() for r in rows], indent=2))
     else:
+        for line in fixed:
+            print(f"[wt] repaired: {line}")
         print(format_text(lay, rows), end="")
     return 0
 
@@ -45,7 +48,7 @@ COMMAND = Command(
     path=("wt", "list"),
     summary="list the worktrees, with branch, size and which is served",
     description="List the checkout's worktrees: branch, the disk each adds beyond the shared\n"
-                "pnpm store, whether ws0's nginx serves it, and uncommitted changes.",
+                "pnpm store, whether the workspace's nginx serves it, and uncommitted changes.",
     run=run,
     arguments=arguments,
     order=2,

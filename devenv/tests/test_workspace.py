@@ -47,6 +47,26 @@ class CopyTest(unittest.TestCase):
         r = runner or first(fresh_runner(), COPYING)
         return r, *self.box.run(r, "ws", "start", *argv)
 
+    def test_a_copys_worktrees_folder_is_mounted(self):
+        self.start("--ws", "2")
+        (self.box.workspaces / "ws2-worktrees").mkdir()
+        r, status, _, err = self.start("--ws", "2")
+        self.assertEqual(status, 0, err)
+        [up] = ups(r, 2)
+        call = r.find(lambda a: a is up)[0]
+        self.assertEqual(call.env["PDV_WORKTREES"], str(self.box.workspaces / "ws2-worktrees"))
+        self.assertEqual(call.env["PDV_WORKTREES_TARGET"], "/home/penpot/ws2-worktrees")
+        self.assertEqual(call.env["PDV_CHECKOUT_ALIAS_SOURCE"], str((self.box.workspaces / "ws2").resolve()))
+        self.assertEqual(call.env["PDV_CHECKOUT_ALIAS_TARGET"], "/home/penpot/ws2")
+
+    def test_sync_is_refused_while_the_copy_has_worktrees(self):
+        self.start("--ws", "2")
+        (self.box.workspaces / "ws2" / ".git" / "worktrees" / "t1").mkdir(parents=True)
+        r, status, _, err = self.start("--ws", "2", "--sync")
+        self.assertEqual(status, 1)
+        self.assertIn("--sync replaces", err)
+        self.assertFalse([a for a in r.argvs() if a[0] == "rsync"])
+
     def test_a_missing_copy_is_made_then_started(self):
         r, status, out, err = self.start("--ws", "2")
         self.assertEqual(status, 0, err)
@@ -134,18 +154,21 @@ class WorkdirTest(unittest.TestCase):
         self.assertEqual(call.env["PENPOT_WORKDIR"], str(self.workdir))
         self.assertEqual(call.env["PENPOT_SOURCE_PATH"], str(self.checkout))
 
-    def test_every_checkout_in_the_workdir_installs_from_one_pnpm_store(self):
-        store = "pnpm_config_store_dir=/home/penpot/workdir/.pnpm-store"
+    def test_the_checkouts_worktrees_folder_is_mounted_beside_it(self):
+        r = self.runner()
+        self.box.run(r, "ws", "start", "--workdir", str(self.workdir), env=self.env)
+        [up] = ups(r, 0)
+        self.assertNotIn("PDV_WORKTREES", r.find(lambda a: a is up)[0].env)
+        (self.workdir / "penpot-worktrees").mkdir()
         r = self.runner()
         status, _, err = self.box.run(r, "ws", "start", "--workdir", str(self.workdir), env=self.env)
         self.assertEqual(status, 0, err)
-        [start] = r.find(lambda a: a[:2] == ["docker", "exec"] and a[-1] == "/home/start-tmux.sh")
-        self.assertIn(store, start.argv)
-        r = self.runner()
-        status, _, err = self.box.run(r, "ws", "start")
-        self.assertEqual(status, 0, err)
-        [start] = r.find(lambda a: a[:2] == ["docker", "exec"] and a[-1] == "/home/start-tmux.sh")
-        self.assertNotIn(store, start.argv)
+        [up] = ups(r, 0)
+        self.assertIn("docker-compose.worktrees.yml", " ".join(up))
+        call = r.find(lambda a: a is up)[0]
+        self.assertEqual(call.env["PDV_WORKTREES"], str(self.workdir / "penpot-worktrees"))
+        self.assertEqual(call.env["PDV_WORKTREES_TARGET"], "/home/penpot/penpot-worktrees")
+        self.assertNotIn("PDV_CHECKOUT_ALIAS_TARGET", call.env, "a checkout named penpot is ~/penpot already")
 
     def test_another_checkout_is_refused(self):
         r = self.runner()

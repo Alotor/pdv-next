@@ -207,9 +207,6 @@ def run(ctx, args):
     if n == 0 and args.sync:
         raise PdvError("--sync copies the live repository into wsN; ws0 is the live repository", 2)
     workdir = workspace.check_workdir(ctx.run, ctx.checkout, args.workdir) if args.workdir else None
-    if workdir:
-        # Every checkout in the workdir installs from one pnpm store, on the same mount, so pnpm hard-links.
-        session.append(worktrees.store_env())
     copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir())
     if copy_needed:
         workspace.check_sync(ctx.checkout, inst)
@@ -220,6 +217,9 @@ def run(ctx, args):
             raise PdvError(f"--opencode-config {args.opencode_config} is not a directory", 2)
 
     state = docker.state(inst.container)
+    if args.sync and worktrees.has_worktrees(inst.source_path):
+        raise PdvError(f"[{inst.name}] its copy has worktrees (pdv wt list); --sync replaces the .git that "
+                       "records them, so remove them first (pdv wt rm)")
     if state == "running" and args.sync:
         raise PdvError(f"[{inst.name}] is running; `pdv ws stop{flag}` first, so --sync does not change files "
                        "under its running services")
@@ -281,7 +281,10 @@ def run(ctx, args):
           + "...")
     if needs_infra:
         infra.ensure_test_database(ctx, docker, inst)
-    up = ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode, workdir=workdir, gpu=args.gpu)
+    # The tree the container mounts as its checkout, and its worktrees' folder when there is one.
+    mounted = ctx.checkout if n == 0 else inst.source_path
+    up = ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode, workdir=workdir, gpu=args.gpu,
+                              worktrees=worktrees.mount(mounted))
     if not docker.compose(up).ok:
         raise PdvError(f"[{inst.name}] the container did not start; see the compose output above")
     if not wait_until_ready(docker, inst.container):

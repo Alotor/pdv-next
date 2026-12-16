@@ -1,11 +1,11 @@
-"""`pdv wt new`: a worktree beside ws0's checkout, ready to build in seconds."""
+"""`pdv wt new`: a worktree of the workspace's checkout, ready to build in seconds."""
 
 from .. import worktrees
 from ..command import Command, PdvError
 
 
 def arguments(parser):
-    parser.add_argument("name", metavar="NAME", help="the worktree's folder under <workdir>/worktrees/")
+    parser.add_argument("name", metavar="NAME", help="the worktree's folder in <checkout>-worktrees/")
     parser.add_argument("ref", nargs="?", metavar="REF",
                         help="what to check out; default: a new branch NAME from the checkout's HEAD")
     parser.add_argument("-b", "--branch", metavar="BRANCH", help="create BRANCH, from REF or HEAD, for it")
@@ -34,20 +34,19 @@ def run(ctx, args):
     for note in worktrees.prepare(ctx, lay, path):
         print(f"  {note}")
     print(f"[wt] {args.name} at {path}\n"
-          f"  in ws0: {worktrees.container_path(lay, path)}\n"
-          f"  note: in ws0, ~/penpot is a second mount of the checkout, where git takes these worktrees "
-          f"for stale; run `git worktree prune` only from {worktrees.CONTAINER_WORKDIR}/{worktrees.CHECKOUT_NAME}.")
+          f"  in ws{lay.n}'s container: {lay.container_path(path)}")
     return 0
 
 
 COMMAND = Command(
     path=("wt", "new"),
-    summary="make a worktree beside the checkout, for a review, a fix or an agent's task",
-    description="Make a git worktree at <workdir>/worktrees/NAME, beside ws0's checkout in workdir\n"
-                "mode (DIR/penpot), with relative paths, so git reads it from the host and from\n"
-                "ws0's container. Needs git 2.48 or later on both sides. The checkout's frontend\n"
-                "compile cache, config.js and, when render-wasm/ is the same, the renderer's\n"
-                "output are copied in. It shares ws0's backend and database: a branch that\n"
+    summary="make a worktree of the checkout, for a review, a fix or an agent's task",
+    description="Make a git worktree of the workspace's checkout at <checkout>-worktrees/NAME, with\n"
+                "relative paths, so git reads it from the host and from the container, which\n"
+                "mounts that folder beside the checkout. Needs git 2.48 or later on both sides.\n"
+                "It installs from one pnpm store shared by the folder, and gets the checkout's\n"
+                "frontend compile cache, config.js and, when render-wasm/ is the same, the\n"
+                "renderer's output. It shares the workspace's backend and database: a branch that\n"
                 "changes those needs a workspace of its own.",
     run=run,
     arguments=arguments,
