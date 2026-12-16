@@ -28,6 +28,7 @@ class SvcFixPermissionsTest(unittest.TestCase):
         self.assertEqual(len(fixes), 1)
         self.assertIn("frontend/.shadow-cljs", fixes[0])
         self.assertIn("/tmp/penpot", fixes[0])
+        self.assertIn("/opt/cargo", fixes[0])
         self.assertIn("/home/penpot/penpot", fixes[0])
 
     def test_already_writable(self):

@@ -26,6 +26,7 @@ BUILD_PATHS = (
 # unwritable for penpot (`ref/pdv`'s testjvm repair).
 EXTRA_PATHS = (
     "/tmp/penpot",
+    "/opt/cargo",  # problem 40: CARGO_HOME for docker exec (no bashrc → ~/.cargo)
 )
 
 # As root: walk the listed trees, and for each path penpot cannot write,

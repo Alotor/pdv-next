@@ -3572,11 +3572,12 @@ re-opened from zero.
 | `pdv svc ensure backend` / `frontend`: `/readyz` and shadow `:main`/`:worker` (pane capture); idle shell or pane dead → `failed`; Ctrl-C on ensure stops the window; exit 0/2/3/4/5/130 | pdv-next #14 | — |
 | `pdv svc logs` + pipe-pane into `.devenv/logs/`; per-service `flock` on start/ensure; `.devenv/.gitignore` | pdv-next #15 | start from inside the container |
 | `pdv svc ensure` for all known services; exit 4/5 include log tail; status probes for storybook/exporter/mcp/serena | pdv-next #16 | — |
-| `pdv ws list [--json]`: every container; running → svc status; exited 0/143 stopped, other exit → failed + docker log tail | pdv-next #17 | branch/memory/RSS; status window and tmux menu (3.5) |
-| `pdv svc fix-permissions`: chown/chmod build+cache paths penpot cannot write (writability test, not ownership) | pdv-next #18 | `/opt/cargo` tune; wire cache-clear failure message to name this command |
+| `pdv ws list [--json]`: every container; running → svc status; exited 0/143 stopped, other exit → failed + docker log tail | pdv-next #17 | status window and tmux menu (3.5); per-service RSS |
+| `pdv svc fix-permissions`: chown/chmod build+cache paths penpot cannot write (writability test, not ownership) | pdv-next #18 | wire cache-clear failure message to name this command |
 | Registry: `media-processor`, `wasm`, `plugins`, `frontend-tests` (start/stop/status/ensure + start-workspace.sh) | pdv-next #19 | frontend-tests `:test` build inside shadow |
 | Ensure needs (storybook / frontend-tests → frontend); exporter both panes piped + failed if either idle | pdv-next #20 | — |
 | Log line timestamps + `--since` filter; plugins ready_log (`built in` / `watching for file changes`) | pdv-next #21 | — |
+| `pdv svc restart [--clean]`; `/opt/cargo` in fix-permissions; `ws list` branch + cgroup `memory_mb` | this branch | warm frontend restart needs Penpot C1 (watch:app still clears); start from inside the container |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without

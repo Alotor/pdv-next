@@ -198,5 +198,86 @@ class RequireKnownTest(unittest.TestCase):
         self.assertEqual(services.require_known(["backend", "backend"]), ["backend"])
 
 
+class SvcRestartTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def test_stop_then_start(self):
+        have = {"backend": True}
+
+        def on_list(argv):
+            if have["backend"]:
+                return Result(0, windows_text((0, "backend", 1)))
+            return Result(0, windows_text((0, "shell", 1)))
+
+        def on_kill(argv):
+            have["backend"] = False
+            return Result(0)
+
+        def on_new(argv):
+            have["backend"] = True
+            return Result(0)
+
+        r = (FakeRunner()
+             .on(STATE, Result(0, "running\n"))
+             .on(HAS, returncode=0)
+             .on(LIST, on_list)
+             .on(KILL, on_kill)
+             .on(NEW, on_new)
+             .on(SEND, Result(0))
+             .on(LOG_PREP, Result(0))
+             .on(PIPE, Result(0))
+             .on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, Result(0)))
+        status, out, err = self.box.run(r, "svc", "restart", "--ws", "1", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("stopped backend", out)
+        self.assertIn("started backend", out)
+        self.assertTrue([a for a in r.argvs() if KILL(a)])
+        self.assertTrue([a for a in r.argvs() if NEW(a)])
+
+    def test_clean_clears_frontend_caches(self):
+        have = {"frontend": True}
+
+        def on_list(argv):
+            if have["frontend"]:
+                return Result(0, windows_text((0, "frontend watch", 1)))
+            return Result(0, windows_text((0, "shell", 1)))
+
+        def on_kill(argv):
+            have["frontend"] = False
+            return Result(0)
+
+        def on_new(argv):
+            have["frontend"] = True
+            return Result(0)
+
+        CLEAR = lambda a: (a[:2] == ["docker", "exec"] and "bash" in a
+                           and (".shadow-cljs" in " ".join(a) or "./clean" in " ".join(a)))
+
+        r = (FakeRunner()
+             .on(STATE, Result(0, "running\n"))
+             .on(HAS, returncode=0)
+             .on(LIST, on_list)
+             .on(KILL, on_kill)
+             .on(NEW, on_new)
+             .on(SEND, Result(0))
+             .on(CLEAR, Result(0))
+             .on(LOG_PREP, Result(0))
+             .on(PIPE, Result(0))
+             .on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, Result(0)))
+        status, out, err = self.box.run(
+            r, "svc", "restart", "--ws", "1", "--clean", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("cleared", out)
+        self.assertIn("frontend/.shadow-cljs", out)
+        clears = [a for a in r.argvs() if CLEAR(a)]
+        self.assertGreaterEqual(len(clears), 2)  # shadow + wasm
+
+
 if __name__ == "__main__":
     unittest.main()
