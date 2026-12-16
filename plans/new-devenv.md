@@ -4204,6 +4204,37 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   with gensym numbers, hashes and generated UUIDs replaced, had the same
   tokens in every file but one, which writes a number as `(20)` instead
   of `20`. No stale output.
+- **0.32: a watcher is needed for frontend work; a build is enough for
+  review** (2026-12-16; `measurements/2026-12-16/worktree-spike/`). Two
+  worktrees in workdir mode, the renderer's output copied in:
+
+  | In a worktree | Time | Peak RSS |
+  |---|---|---|
+  | first build, empty cache | 9 s assets + 57 s compile | 3.4 GiB |
+  | first build, a sibling's `.shadow-cljs` copied in | 33 s | 3.3 GiB |
+  | (a) a `.cljs` and a `.scss` change, built from the checkout | 4 s + 28 s | 3.3 GiB |
+  | (a) the same compile with nothing changed | 27 s | 3.3 GiB |
+  | (b) watcher started on demand, to ready | 32 s | 3.6 GiB |
+  | (b) then each `.cljs` or `.scss` change | about 1 s | 3.6 GiB |
+
+  (a) costs about 30 s whatever changes: the JVM start and loading
+  `:main`'s cache dominate. A worktree selected for review gets one build;
+  frontend work in it needs a watcher, at the same memory as ws0's.
+  A worktree's first build starts warm from a sibling's cache. Penpot's
+  `pnpm-workspace.yaml` gives every checkout its own 1 GB store; one store
+  under the workdir hard-links into every worktree (689 MB for two, against
+  about 2 GB), which answers 0.22 for worktrees. Serving was not checked:
+  this image has no `select-worktree`.
+- **0.34: yes, with git 2.48 on both sides and one mount**
+  (2026-12-16; same folder). A worktree made with `--relative-paths` on
+  the host works in a container with git 2.52, commits included, and one
+  made in the container works on the host. The image's git 2.47.3 refuses
+  the whole repository once one relative worktree exists
+  (`unknown repository extension found: relativeworktrees`). From
+  `~/penpot`, workdir mode's second mount of the checkout, relative
+  worktrees show as `prunable` and `git worktree prune` would remove
+  them; with `~/penpot` a symbolic link to `~/workdir/penpot`, none is.
+  Absolute worktrees made in the container stay broken on the host.
 
 **Before phase 3**
 
@@ -4214,6 +4245,7 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
 | 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream. Then the same forward from an included file replaced the way `select-worktree` replaces its own, with the `Host` header and TLS server name set inside it (section 8, Open). **Answered:** yes — `pdv ws start --services frontend,backend:remote --backend-uri URL` (pdv-next #10); live against hourly 2026-12-15. Included-file rewrite and cookie isolation still open. | the mode is dropped |
 | 0.16 | Does a runtime rebuilt by the plugins watcher reach the running application? | start the watcher, change the runtime, look for the change in the browser | the `plugins` service also triggers the frontend's library build |
 | 0.32 | How quickly can a served checkout's frontend follow a change with no watcher running? | in workdir mode, two worktrees with kept caches: change one ClojureScript file and one SCSS file, then time until `pdv serve`'s checkout shows it, (a) with `shadow-cljs compile main worker` and the assets build from that checkout, (b) with a watcher started on demand and stopped after a minute idle; note peak memory and the time of a first build from an empty cache | serving another checkout stays for review only, with one build when it is selected; frontend work in another checkout keeps a watcher, or a workspace |
+| 0.34 | Can a worktree be used by git on the host and in the container? | in workdir mode: worktrees made with `git worktree add --relative-paths` on each side, then `git status`, a commit and `git worktree list` from the other side, and from `~/penpot`, the checkout's second mount; with the image's git and with git 2.48 or later | worktrees stay on one side: made in the container, git on the host does not see them |
 
 **Before phase 4B**
 
