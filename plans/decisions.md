@@ -1088,3 +1088,28 @@ the spike did not try, a dependency change.
   start would pay the cold compile for a risk the spike did not find.
 - `never`, `ref/pdv`'s default: a dependency change would need a
   `--clean` the developer has to remember.
+
+## D48. One image release, at the end of the plan
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 7 and 8;
+`new-devenv-release-1.md`, the prerequisites and the image note.
+
+The image changes of every phase accumulate on the Penpot branch, and one
+image is built and released when the plan's last phase that changes the
+image is done. Phase 2's image items (1.6, 1.19, 1.9, 1.33, with spike
+0.9 for 1.9) wait for that release, with the image items of phases 3
+and 4.
+
+**Why.** Phases 3 and 4 change the image again (`init.sh`, the nginx
+template, 4E.1). An image released after phase 2 would be built,
+checked and published twice, and its users would migrate twice.
+
+**What waits.** Until the release, `pdv ws start --services` refuses the
+published image, and a plain `pdv ws start` runs the image's own start
+script, as `manage.sh` does. The checks that need the new image (the
+lean start, the shared cache, the release builds) run on a locally
+built image, and again on the released one.
+
+**Left out.**
+- An image after phase 2, as section 7 had it: a second build and
+  migration for the changes of phases 3 and 4.

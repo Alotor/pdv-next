@@ -3307,7 +3307,7 @@ execution plan, written when the phase is picked up. Phase 2's is
 
 ```
 phase 0  independent fixes ─────────────── any time, one pull request each
-image release ──────────────────────────── one image for every image change of phases 0–2
+image release ──────────────────────────── one image for every image change, at the end (D48)
 phase 1  baseline
         │
         ▼
@@ -3432,7 +3432,9 @@ host-only compose wiring that only `pdv` adds stays phase 2 (item
 
 ### Image release
 
-One pull request, one image, before phase 2 needs it. Spike 0.8 first.
+One pull request and one image, built and released at the end of the
+plan, once every phase's image changes are on the branch (D48). Spike
+0.8 is answered (D45); spike 0.9 comes before item 1.9.
 
 | # | Change | Where |
 |---|---|---|
@@ -3724,7 +3726,7 @@ needs phase 3 and spikes 0.24 to 0.26.
 | 4E.3 | `pdv svc browser screenshot` |
 | 4E.4 | `test e2e` with the HTML report served by nginx |
 
-4E.1's image part goes in the next image release after phase 2.
+4E.1's image part goes in the image release (D48).
 
 **Done when**
 
@@ -3861,6 +3863,7 @@ devenv image, and stays on the reference and rootless machines.
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Penpot's scripts keep clearing by default; `clean_cache` adds `auto` and `never`, and pdv sets `auto` (D47). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. |
 | Changes to Penpot's scripts | Each sits behind a variable whose default is today's behaviour; pdv sets the variables (D43). |
+| Image release | One image with every phase's image changes, built and released at the end of the plan (D48). |
 | Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |

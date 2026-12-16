@@ -43,7 +43,7 @@ phases.
 |---|---|---|
 | Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes live on `develop`, rootful (rootless in phase 3, D40); its offline mode comes with the features it checks (D35) |
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
-| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
+| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a) (at the end of the plan, D48; the checks run on a locally built image until then) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C), 0.11 (track P) | the values, the go/no-go, and Python on every setup the team uses | written answers in section 9 |
 | Spike 0.31 answered: keyword loss not reproduced; item 1.30 dropped | a backend heap limit makes heap pressure routine; problem 53 no longer gates the collector (D34) | section 9 of `new-devenv.md` has the 0.31 answer; `backend/scripts/_env` still names Shenandoah |
 | Python 3.11 or newer on the host of whoever runs pdv | pdv is Python, standard library only (D20) | `python3 -c 'import sys, tomllib; print(sys.version)'` prints 3.11 or newer |
@@ -539,9 +539,9 @@ phase 3 (D40).
   once, with Python 3.11 on the host. pdv and `manage.sh` use the same containers, volumes, ports and
   infra, so a workspace started by one is stopped, attached or dropped by
   the other.
-- **Image.** `--services` needs the image release; an older image
-  refuses it with the `pdv image pull` message, and `pdv ws start` without it
-  keeps working.
+- **Image.** `--services` needs the image release, which comes at the
+  end of the plan (D48); an older image refuses it with the `pdv image
+  pull` message, and `pdv ws start` without it keeps working.
 - **Volumes.** None created or changed in this phase.
 - **Heap limits (B).** A developer who hits an `OutOfMemoryError` raises
   the limit for themselves with `PENPOT_DEVENV_<SERVICE>_HEAP`, or with
