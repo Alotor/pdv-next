@@ -100,6 +100,10 @@ class SvcStartTest(unittest.TestCase):
         sends = [a for a in r.argvs() if SEND(a)]
         self.assertTrue(any("~/penpot/frontend" in part for a in sends for part in a))
         self.assertTrue(any("./scripts/watch app" in part for a in sends for part in a))
+        prep = [a for a in r.argvs() if LOG_PREP(a)][0]
+        self.assertIn("penpot", prep)
+        pipe = [a for a in r.argvs() if PIPE(a)][0]
+        self.assertTrue(any("stdbuf" in part for part in pipe))
 
     def test_skips_already_running(self):
         wins = windows_text((0, "frontend watch", 1))

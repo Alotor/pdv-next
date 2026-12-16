@@ -38,7 +38,11 @@ def parse_since(raw: str) -> tuple[timedelta, int]:
 
 
 def rotate_and_pipe(docker: Docker, container: str, name: str, window: str) -> None:
-    """Start a fresh log file in the container and attach pipe-pane to it."""
+    """Start a fresh log file in the container and attach pipe-pane to it.
+
+    Create the file as `penpot`: a root-owned empty log makes pipe-pane's
+    `cat >>` fail and tmux drops the pipe (empty file, `pane_pipe=0`).
+    """
     log = devenv_dir.container_log(name)
     prev = f"{log}.1"
     script = (
@@ -46,7 +50,8 @@ def rotate_and_pipe(docker: Docker, container: str, name: str, window: str) -> N
         f'if [ -f "{log}" ]; then mv -f "{log}" "{prev}"; fi && '
         f': > "{log}"'
     )
-    r = docker.exec(container, "bash", "-c", script, capture=True)
+    # Same user as tmux / pipe-pane, so the append is allowed.
+    r = docker.exec(container, "sudo", "-EH", "-u", "penpot", "bash", "-c", script, capture=True)
     if not r.ok:
         raise PdvError(f"could not prepare the log for {name}: {r.stderr or r.stdout}")
     if not tmux.pipe_pane(docker, container, window, log):
