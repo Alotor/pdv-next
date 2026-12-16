@@ -35,6 +35,7 @@ this repository, not in Penpot (D39).
 | `pdv/remote_backend.py` | `--backend-uri`: the container's nginx rewritten to send the API to a deployed backend. |
 | `pdv/workspaces.py` | The rows of `pdv ws list`, one per workspace container. |
 | `pdv/worktrees.py` | A checkout's worktrees, in its `.worktrees/` (D53, D55): the layout, the git version checks on both sides, the ignore rule, what a new worktree links and copies from the checkout, the rows of `pdv wt list`. |
+| `pdv/last_start.py` | The options a workspace's container was started with, which a start that finds the container still there reuses. |
 | `pdv/settings.py` | The settings pdv gives Penpot's scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D43, D44, D47). |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |

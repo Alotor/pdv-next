@@ -68,6 +68,53 @@ class RecreateTest(unittest.TestCase):
         self.assertEqual(downs_then_up(r), ["up"])
 
 
+class KeptOptionsTest(unittest.TestCase):
+    """A container still there keeps the options it was started with."""
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def start(self, *argv, state=None):
+        r = first(fresh_runner(state=state), (NETWORK, Result(0, "net1\n")), (ATTACHED, Result(0, "net1\n")))
+        status, out, err = self.box.run(r, "ws", "start", "--ws", "1", *argv)
+        self.assertEqual(status, 0, err)
+        return r, out
+
+    def starting(self, out):
+        return next(line for line in out.splitlines() if line.startswith("Starting ws1"))
+
+    def test_recreate_keeps_the_services_and_the_flags(self):
+        self.start("--services", "frontend,backend", "--agentic", "-e", "FOO=1")
+        r, out = self.start("--recreate", state="running")
+        self.assertIn("keeping the options it was started with: --services 'frontend,backend' --agentic -e FOO=1",
+                      out)
+        self.assertIn("frontend, backend", self.starting(out))
+        self.assertIn("serena", self.starting(out))
+
+    def test_no_services_is_kept(self):
+        self.start("--no-services")
+        _, out = self.start("--recreate", state="exited")
+        self.assertEqual(self.starting(out), "Starting ws1 (no service)...")
+
+    def test_an_exited_container_started_again_keeps_them(self):
+        self.start("--services", "frontend")
+        _, out = self.start(state="exited")
+        self.assertEqual(self.starting(out), "Starting ws1 (frontend)...")
+
+    def test_options_given_again_win(self):
+        self.start("--services", "frontend")
+        _, out = self.start("--recreate", "--services", "backend", state="running")
+        self.assertEqual(self.starting(out), "Starting ws1 (backend)...")
+        self.assertNotIn("keeping", out)
+
+    def test_a_start_after_stop_begins_from_its_own_options(self):
+        self.start("--services", "frontend")
+        _, out = self.start()
+        self.assertEqual(self.starting(out), "Starting ws1...")
+        self.assertNotIn("keeping", out)
+
+
 class ImageNoticeTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()

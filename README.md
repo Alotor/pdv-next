@@ -238,7 +238,7 @@ builds stay in `manage.sh`:
 | `--gpu` | gives the container the host's NVIDIA GPU |
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
-| `--recreate` | removes the container first, running or not; volumes are kept |
+| `--recreate` | removes the container first, running or not; volumes are kept, and so are the options it was started with (`--services`, `--no-services`, `--agentic`, `--backend-uri`, `--workdir`, `--opencode-config`, `--gpu`, `--serena-context`, `-e`) unless given again |
 | `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, at this start; without either, pdv keeps them unless a dependency file changed |
 
 The services are:
@@ -289,6 +289,12 @@ linked to a worktree is never synced.
 When the checkout has `docker/devenv/docker-compose.nrepl.yml`, the
 backend's nREPL is published on `127.0.0.1`, port 6064 for ws0 and
 6064 + 10000·N for wsN.
+
+A workspace whose container is still there, stopped or recreated with
+`--recreate`, starts with the options it was started with, each one
+unless given again; pdv keeps them in
+`~/.local/state/pdv/<container>.json`. After `pdv ws stop`, which
+removes the container, a start takes only its own options.
 
 `ws start` also repairs what would stop a start:
 
