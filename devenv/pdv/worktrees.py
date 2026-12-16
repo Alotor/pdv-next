@@ -1,12 +1,10 @@
-"""Worktrees of a workspace's checkout, in a folder beside it (D53, D54).
+"""Worktrees of a workspace's checkout, in its `.worktrees/` folder (D53, D55).
 
-The worktrees of a checkout C are `<C>-worktrees/NAME`, and pdv mounts that
-folder beside the checkout in the workspace's container, at
-`/home/penpot/<C's name>-worktrees`. They are made with relative paths, so
-git reads them from the host and from the container; that takes git 2.48 or
-later on both sides. A worktree's path back to its checkout names the
-checkout's folder, so the container also sees the checkout at
-`/home/penpot/<C's name>` when that name is not `penpot`.
+The worktrees of a checkout are `<checkout>/.worktrees/NAME`, which Penpot's
+.gitignore and its repository-wide scripts leave out. They are made with
+relative paths, `../../.git/worktrees/NAME`, which name no folder, so git
+reads them wherever the checkout is mounted: on the host and in the
+container. That takes git 2.48 or later on both sides.
 """
 
 import re
@@ -20,15 +18,12 @@ from .context import copy_number
 
 # The oldest git that reads worktrees made with --relative-paths.
 MIN_GIT = (2, 48)
-# The container's home, where the checkout and its worktrees' folder are mounted.
-CONTAINER_HOME = "/home/penpot"
+# The worktrees' folder inside the checkout.
+FOLDER = ".worktrees"
 # The checkout as the container sees it.
-CONTAINER_CHECKOUT = f"{CONTAINER_HOME}/penpot"
+CONTAINER_CHECKOUT = "/home/penpot/penpot"
 # The nginx snippet select-worktree writes with the served checkout.
 SERVED_CONFIG = "/etc/nginx/penpot-checkout.conf"
-# pdv's compose files: the worktrees' folder, and the checkout under its own name.
-COMPOSE_FILE = Path(__file__).parent / "files" / "docker-compose.worktrees.yml"
-ALIAS_FILE = Path(__file__).parent / "files" / "docker-compose.worktrees-alias.yml"
 # The pnpm store every module's pnpm-workspace.yaml names, at the checkout's root.
 STORE = ".pnpm-store"
 # The frontend's compile cache and the stamp that says which inputs built it.
@@ -40,32 +35,6 @@ RENDERER_OUTPUT = ["frontend/resources/public/js/render-wasm.*", "frontend/src/a
 NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 
-def folder_of(checkout: Path) -> Path:
-    """The folder of a checkout's worktrees: beside it, named after it."""
-    checkout = checkout.resolve()
-    return checkout.parent / f"{checkout.name}-worktrees"
-
-
-@dataclass(frozen=True)
-class Mount:
-    """What a container needs for a checkout's worktrees: their folder, and the checkout under its own name."""
-
-    folder: Path
-    target: str
-    checkout: Path
-    alias: str | None
-
-
-def mount(checkout: Path) -> Mount | None:
-    """The mounts for `checkout`'s worktrees, when their folder exists."""
-    checkout = checkout.resolve()
-    folder = folder_of(checkout)
-    if not folder.is_dir():
-        return None
-    lay = Layout(checkout, 0)
-    return Mount(folder, lay.target, checkout, lay.alias)
-
-
 @dataclass(frozen=True)
 class Layout:
     checkout: Path
@@ -73,17 +42,7 @@ class Layout:
 
     @property
     def folder(self) -> Path:
-        return folder_of(self.checkout)
-
-    @property
-    def target(self) -> str:
-        return f"{CONTAINER_HOME}/{self.folder.name}"
-
-    @property
-    def alias(self) -> str | None:
-        """Where the container also mounts the checkout, under its own name; None when that is ~/penpot."""
-        path = f"{CONTAINER_HOME}/{self.checkout.name}"
-        return None if path == CONTAINER_CHECKOUT else path
+        return self.checkout / FOLDER
 
     @property
     def flag(self) -> str:
@@ -93,7 +52,7 @@ class Layout:
         return self.folder / name
 
     def container_path(self, path: Path) -> str:
-        return f"{self.target}/{path.name}"
+        return f"{CONTAINER_CHECKOUT}/{FOLDER}/{path.name}"
 
 
 @dataclass(frozen=True)
@@ -137,9 +96,6 @@ def check_git(ctx, lay: Layout) -> None:
     """Refuses unless the host and the workspace's container, or its image, have git 2.48 or later.
 
     One relative worktree makes an older git refuse the whole repository.
-    A running container must also mount the worktrees' folder: without it,
-    git there takes the worktrees for stale, and `git worktree prune`
-    removes them. The folder is made then, so a recreate mounts it.
     """
     need = f"worktrees with relative paths need git {MIN_GIT[0]}.{MIN_GIT[1]} or later"
     host = git_version(ctx.run(["git", "--version"], capture=True).stdout)
@@ -148,14 +104,6 @@ def check_git(ctx, lay: Layout) -> None:
     docker = ctx.docker
     container = ctx.instance(lay.n).container
     if docker.state(container) == "running":
-        mounted = docker.mount_source(container, lay.target)
-        alias = None if lay.alias is None else docker.mount_source(container, lay.alias)
-        if (mounted is None or Path(mounted).resolve() != lay.folder
-                or (lay.alias is not None and (alias is None or Path(alias).resolve() != lay.checkout))):
-            lay.folder.mkdir(parents=True, exist_ok=True)
-            raise PdvError(f"ws{lay.n}'s container does not mount {lay.folder} and the checkout beside it, so "
-                           f"git there could not read the worktree; recreate it to mount them: "
-                           f"pdv ws start{lay.flag} --recreate")
         where = f"ws{lay.n}'s container"
         found = git_version(docker.exec(container, "git", "--version", capture=True).stdout)
     else:
@@ -171,7 +119,7 @@ def check_git(ctx, lay: Layout) -> None:
 
 def check_name(lay: Layout, name: str) -> Path:
     """The new worktree's path, once `name` is one a worktree can take."""
-    if not NAME.fullmatch(name) or name in (".", "..") or name == STORE:
+    if not NAME.fullmatch(name) or name in (".", ".."):
         raise PdvError(f"'{name}' is not a worktree name: letters, digits, '.', '_' and '-' only", 2)
     path = lay.path(name)
     if path.exists():
@@ -204,16 +152,39 @@ def renderer_matches(ctx, lay: Layout, path: Path) -> bool:
     return ours.ok and theirs.ok and ours.stdout == theirs.stdout and changed.ok and not changed.stdout.strip()
 
 
-def prepare(ctx, lay: Layout, path: Path) -> list[str]:
-    """Gives the worktree the folder's pnpm store and what the checkout has built; one note per step.
+def ensure_ignored(ctx, lay: Layout) -> bool:
+    """Makes git ignore the worktrees' folder; True when it had to, for a branch without Penpot's rule.
 
-    The store is linked, not set: every pnpm install in the worktree, an
-    agent's own included, then hard-links from the one store, which shares
-    the worktrees' mount.
+    The rule goes in .git/info/exclude, which `git ls-files --exclude-standard`
+    reads too, so a workspace copy leaves the worktrees out.
     """
-    (lay.folder / STORE).mkdir(exist_ok=True)
-    (path / STORE).symlink_to(Path("..") / STORE)
-    notes = [f"pnpm installs from the worktrees' shared store, {lay.folder / STORE}"]
+    if git(ctx, "check-ignore", "-q", f"{FOLDER}/x", cwd=lay.checkout).ok:
+        return False
+    exclude = lay.checkout / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    text = exclude.read_text() if exclude.is_file() else ""
+    exclude.write_text(text + ("" if not text or text.endswith("\n") else "\n") + f"/{FOLDER}/\n")
+    return True
+
+
+def link_store(path: Path) -> bool:
+    """Links a worktree's pnpm store to the checkout's, unless it has one; True when it made the link.
+
+    Every pnpm install in the worktree, an agent's own included, then
+    hard-links from the checkout's store, on the same mount.
+    """
+    link = path / STORE
+    if link.exists() or link.is_symlink():
+        return False
+    link.symlink_to(Path("..") / ".." / STORE)
+    return True
+
+
+def prepare(ctx, lay: Layout, path: Path) -> list[str]:
+    """Gives the worktree the checkout's pnpm store and what the checkout has built; one note per step."""
+    (lay.checkout / STORE).mkdir(exist_ok=True)
+    link_store(path)
+    notes = [f"pnpm installs from the checkout's store, {lay.checkout / STORE}"]
     flags = lay.checkout / config_js.PATH
     if flags.is_file():
         copy_path(ctx, flags, path / config_js.PATH)
@@ -259,12 +230,12 @@ def served(ctx, lay: Layout) -> str | None:
 
 
 def sizes(ctx, lay: Layout, paths: list[Path]) -> dict[Path, int]:
-    """KiB each path adds on disk, packages shared through the folder's pnpm store left out.
+    """KiB each path adds on disk, packages shared through the checkout's pnpm store left out.
 
     One `du` counts a file with several links once, in the first argument
     that reaches it, so the store goes first.
     """
-    store = lay.folder / STORE
+    store = lay.checkout / STORE
     args = ([str(store)] if store.is_dir() else []) + [str(p) for p in paths]
     r = ctx.run(["du", "-sk", *args], capture=True) if paths else None
     found = {}
@@ -275,27 +246,10 @@ def sizes(ctx, lay: Layout, paths: list[Path]) -> dict[Path, int]:
     return found
 
 
-def repair(ctx, lay: Layout) -> list[str]:
-    """Fixes the worktrees in the folder that were made with plain git; one line per fix.
-
-    A worktree made in the container from ~/penpot records its way back to
-    the checkout through `penpot`, which the host calls by its own name;
-    `git worktree repair` on the host rewrites it with that name, which the
-    container mounts too. A worktree without the link to the folder's pnpm
-    store gets it, unless it has a store of its own already.
-    """
+def link_stores(lay: Layout) -> list[Path]:
+    """Links the pnpm store of the worktrees made with plain git, an agent's in the container among them."""
     paths = sorted(d for d in lay.folder.iterdir() if (d / ".git").is_file()) if lay.folder.is_dir() else []
-    fixed = []
-    if paths:
-        r = git(ctx, "worktree", "repair", *map(str, paths), cwd=lay.checkout)
-        fixed += [line.removeprefix("repair: ") for line in (r.stdout + r.stderr).splitlines()
-                  if line.startswith("repair: ")]
-    for path in paths:
-        link = path / STORE
-        if not link.exists() and not link.is_symlink():
-            link.symlink_to(Path("..") / STORE)
-            fixed.append(f"linked to the shared pnpm store: {path}")
-    return fixed
+    return [path for path in paths if link_store(path)]
 
 
 def entries(ctx, lay: Layout) -> list[dict]:
@@ -323,7 +277,8 @@ def rows(ctx, lay: Layout, with_sizes: bool = True) -> list[WorktreeRow]:
         found.append(WorktreeRow(
             name=path.name if inside else str(path), path=str(path), branch=branch,
             head=entry.get("HEAD", "")[:10], changes=changes, stale=stale,
-            served=inside and serving == lay.container_path(path), size_kib=disk.get(path)))
+            served=inside and serving is not None and serving.endswith(f"/{FOLDER}/{path.name}"),
+            size_kib=disk.get(path)))
     return found
 
 

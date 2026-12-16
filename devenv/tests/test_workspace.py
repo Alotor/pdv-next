@@ -15,7 +15,7 @@ def real(argv):
 
 
 # The copy's git and rsync calls run for real; every other call is faked.
-COPYING = (lambda a: a[0] == "rsync" or (a[0] == "git" and any(w in a for w in ("ls-files", "rev-parse", "switch"))),
+COPYING = (lambda a: a[0] == "rsync" or (a[0] == "git" and any(w in a for w in ("ls-files", "rev-parse", "switch", "--unset"))),
            real)
 
 
@@ -47,17 +47,20 @@ class CopyTest(unittest.TestCase):
         r = runner or first(fresh_runner(), COPYING)
         return r, *self.box.run(r, "ws", "start", *argv)
 
-    def test_a_copys_worktrees_folder_is_mounted(self):
-        self.start("--ws", "2")
-        (self.box.workspaces / "ws2-worktrees").mkdir()
+    def test_a_copy_leaves_the_checkouts_worktrees_behind(self):
+        repo = self.box.checkout
+        (repo / ".gitignore").write_text("node_modules/\n/.worktrees/\n")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "ignore worktrees")
+        git(repo, "worktree", "add", "-q", "--relative-paths", str(repo / ".worktrees" / "t1"), "-b", "t1")
         r, status, _, err = self.start("--ws", "2")
         self.assertEqual(status, 0, err)
-        [up] = ups(r, 2)
-        call = r.find(lambda a: a is up)[0]
-        self.assertEqual(call.env["PDV_WORKTREES"], str(self.box.workspaces / "ws2-worktrees"))
-        self.assertEqual(call.env["PDV_WORKTREES_TARGET"], "/home/penpot/ws2-worktrees")
-        self.assertEqual(call.env["PDV_CHECKOUT_ALIAS_SOURCE"], str((self.box.workspaces / "ws2").resolve()))
-        self.assertEqual(call.env["PDV_CHECKOUT_ALIAS_TARGET"], "/home/penpot/ws2")
+        copy = self.box.workspaces / "ws2"
+        self.assertFalse((copy / ".worktrees").exists())
+        self.assertFalse((copy / ".git" / "worktrees").exists())
+        listed = subprocess.run(["git", "-C", str(copy), "worktree", "list"], capture_output=True, text=True)
+        self.assertEqual(len(listed.stdout.splitlines()), 1, listed.stdout)
+        ext = subprocess.run(["git", "-C", str(copy), "config", "extensions.relativeWorktrees"], capture_output=True)
+        self.assertNotEqual(ext.returncode, 0, "the copy stays readable by git older than 2.48")
 
     def test_sync_is_refused_while_the_copy_has_worktrees(self):
         self.start("--ws", "2")
@@ -153,22 +156,6 @@ class WorkdirTest(unittest.TestCase):
         call = r.find(lambda a: a is up)[0]
         self.assertEqual(call.env["PENPOT_WORKDIR"], str(self.workdir))
         self.assertEqual(call.env["PENPOT_SOURCE_PATH"], str(self.checkout))
-
-    def test_the_checkouts_worktrees_folder_is_mounted_beside_it(self):
-        r = self.runner()
-        self.box.run(r, "ws", "start", "--workdir", str(self.workdir), env=self.env)
-        [up] = ups(r, 0)
-        self.assertNotIn("PDV_WORKTREES", r.find(lambda a: a is up)[0].env)
-        (self.workdir / "penpot-worktrees").mkdir()
-        r = self.runner()
-        status, _, err = self.box.run(r, "ws", "start", "--workdir", str(self.workdir), env=self.env)
-        self.assertEqual(status, 0, err)
-        [up] = ups(r, 0)
-        self.assertIn("docker-compose.worktrees.yml", " ".join(up))
-        call = r.find(lambda a: a is up)[0]
-        self.assertEqual(call.env["PDV_WORKTREES"], str(self.workdir / "penpot-worktrees"))
-        self.assertEqual(call.env["PDV_WORKTREES_TARGET"], "/home/penpot/penpot-worktrees")
-        self.assertNotIn("PDV_CHECKOUT_ALIAS_TARGET", call.env, "a checkout named penpot is ~/penpot already")
 
     def test_another_checkout_is_refused(self):
         r = self.runner()

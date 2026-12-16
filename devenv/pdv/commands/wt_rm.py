@@ -14,7 +14,6 @@ def arguments(parser):
 def run(ctx, args):
     lay = worktrees.layout(ctx)
     path = lay.path(args.name)
-    worktrees.repair(ctx, lay)
     row = next((r for r in worktrees.rows(ctx, lay, with_sizes=False) if Path(r.path) == path), None)
     if row is None:
         raise PdvError(f"no worktree {args.name} in {lay.folder}; see pdv wt list")

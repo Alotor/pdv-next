@@ -281,10 +281,7 @@ def run(ctx, args):
           + "...")
     if needs_infra:
         infra.ensure_test_database(ctx, docker, inst)
-    # The tree the container mounts as its checkout, and its worktrees' folder when there is one.
-    mounted = ctx.checkout if n == 0 else inst.source_path
-    up = ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode, workdir=workdir, gpu=args.gpu,
-                              worktrees=worktrees.mount(mounted))
+    up = ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode, workdir=workdir, gpu=args.gpu)
     if not docker.compose(up).ok:
         raise PdvError(f"[{inst.name}] the container did not start; see the compose output above")
     if not wait_until_ready(docker, inst.container):

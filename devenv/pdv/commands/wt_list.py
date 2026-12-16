@@ -27,19 +27,19 @@ def format_text(lay: worktrees.Layout, rows: list[worktrees.WorktreeRow]) -> str
     lines = [f"[ws{lay.n} worktrees] {lay.folder}"]
     for row in table:
         lines.append("  " + "  ".join(cell.ljust(w) for cell, w in zip(row, widths)) + ("  " + row[3] if row[3] else ""))
-    lines.append("  sizes leave out the packages shared through the folder's pnpm store")
+    lines.append("  sizes leave out the packages shared through the checkout's pnpm store")
     return "\n".join(line.rstrip() for line in lines) + "\n"
 
 
 def run(ctx, args):
     lay = worktrees.layout(ctx)
-    fixed = worktrees.repair(ctx, lay)
+    linked = worktrees.link_stores(lay)
     rows = worktrees.rows(ctx, lay)
     if args.json:
         print(json.dumps([r.as_dict() for r in rows], indent=2))
     else:
-        for line in fixed:
-            print(f"[wt] repaired: {line}")
+        for path in linked:
+            print(f"[wt] {path.name}: linked to the checkout's pnpm store")
         print(format_text(lay, rows), end="")
     return 0
 

@@ -1360,3 +1360,58 @@ or `rm` repairs it. Serving a worktree outside the workdir needs
 - Excluding `.git/worktrees` from `--sync`'s rsync: its `--delete`
   would still remove the worktrees' branches, which the main checkout
   lacks. Refusing is plainer.
+
+Replaced by D55: the folder moves inside the checkout, and the mounts go.
+
+## D55. A checkout's worktrees in its `.worktrees/` folder
+
+Date: 2026-12-17. Where: `new-devenv.md`, sections 5.11, 6.14, 7
+(phase 4G) and 8; `README.md`; `devenv/pdv/worktrees.py`,
+`devenv/pdv/workspace.py`; Penpot's `.gitignore`,
+`scripts/clean-node-modules` and `scripts/sync-pnpm-version`, on
+`alotor-pdv-changes`.
+
+The worktrees of a checkout live in `<checkout>/.worktrees/NAME`, for
+every checkout a workspace runs. Made with relative paths from there,
+a worktree's record of its repository is `../../.git/worktrees/NAME`,
+which names no folder: it holds wherever the checkout is mounted, on
+the host as `ws1` and in the container as `~/penpot`, and in workdir
+mode from `~/penpot` and `~/workdir/penpot` alike.
+
+- No mount, compose file or recreate: the container sees the
+  worktrees through the checkout's own mount.
+- A worktree made in the container with plain git is readable on the
+  host as is; `pdv wt list` only links its pnpm store.
+- Each worktree's `.pnpm-store` links to the checkout's own store, so
+  its installs hard-link from what the checkout already fetched.
+- Penpot leaves the folder out: `/.worktrees/` in `.gitignore`, which
+  also keeps it out of Serena and of a workspace copy's files, and a
+  skip in `clean-node-modules` and `sync-pnpm-version`, which walk the
+  tree with `find`. A branch without the rule gets it in
+  `.git/info/exclude` from `pdv wt new`.
+- A new copy's `.git` leaves `worktrees/` out and drops
+  `extensions.relativeWorktrees`, so the copy has none of the
+  checkout's worktrees and runs on any git. `--sync` stays refused
+  while a copy has worktrees of its own.
+
+**Why.** D54's folder beside the checkout recorded the checkout's
+folder name, `ws1` on the host and `penpot` in the container, so it
+needed a second mount of the checkout under the host's name and a
+repair of worktrees made in the container. Inside the checkout the
+name drops out of the path, and with it the mounts, the recreate and
+the repair (checked on ws2: commits from both sides, a plain `git
+worktree add` in the container read on the host, two frontend installs
+sharing the checkout's store, 10 s each).
+
+**Cost.** Three Penpot files must know the folder, and a tool that
+walks the tree without reading `.gitignore` (`grep -r`, `find`) goes
+into the worktrees. `git clean -ffdx` in the checkout removes them
+(one `-f` does not). The checkout's disk use includes its worktrees.
+
+**Left out.**
+- D54's folder beside the checkout: a mount per workspace, and the
+  checkout mounted again under its host name.
+- Copies renamed `ws1/penpot`, so the name matches: it changes
+  manage.sh's layout of copies.
+- Only `.git/info/exclude`, without Penpot's `.gitignore` rule: Serena
+  may not read it, and every checkout would need pdv to write it.

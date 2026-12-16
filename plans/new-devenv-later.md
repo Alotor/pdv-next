@@ -164,7 +164,7 @@ pdv scratch flush [--older-than 2d]
   agents work on both. An export has no such link. The cost: no commits
   from inside a scratch. Work that should be kept belongs in a workspace,
   or in a `pdv wt` worktree, whose relative paths hold on both sides
-  (D53, D54). A scratch stays the lighter choice for a test run in
+  (D53, D55). A scratch stays the lighter choice for a test run in
   any workspace: 15 MB for backend and common, against a full checkout.
 - **Minimum code:** `--modules` exports only the listed modules plus what
   they depend on (backend → common; frontend → common, render-wasm,

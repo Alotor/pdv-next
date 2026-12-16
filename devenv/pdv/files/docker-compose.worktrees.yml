@@ -1,6 +1,0 @@
-# pdv's own: the folder of the checkout's worktrees, mounted beside the
-# checkout so their relative paths hold in the container (D54).
-services:
-  main:
-    volumes:
-      - "${PDV_WORKTREES}:${PDV_WORKTREES_TARGET}:z"
