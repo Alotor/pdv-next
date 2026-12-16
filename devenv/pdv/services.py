@@ -4,10 +4,9 @@ Until the image stub and the branch's start-workspace.sh land in Penpot
 (items 1.26a / A1), a selection runs pdv's own start script inside the
 container. A plain start still uses the image's `/home/start-tmux.sh`.
 
-Status: a missing window is `stopped`. Backend and frontend use readiness
-probes (`starting` / `ready` / `failed`); other services still report
-`running` when their window is present. Ensure waits on readiness for
-backend and frontend.
+Status: a missing window is `stopped`. A live window is `starting` /
+`ready` / `failed` (pane dead or idle shell) via readiness probes.
+Ensure waits on readiness for every known service.
 """
 
 import time
@@ -18,16 +17,18 @@ from pathlib import Path
 from . import devenv_dir, locks, logs, readiness, tmux
 from .command import PdvError
 from .docker import Docker
+from .instance import Ports
 
 # Names `--services` accepts in phase 2. Modes (`frontend:static`) come in phase 3.
 KNOWN = ("frontend", "storybook", "exporter", "backend", "mcp", "serena")
 
-# ensure waits for readiness only for these.
-ENSURE_READY = frozenset({"backend", "frontend"})
+ENSURE_READY = frozenset(KNOWN)
 
 BACKEND_URL = "http://127.0.0.1:6060"
+EXPORTER_URL = readiness.EXPORTER_HTTP
 DEFAULT_ENSURE_TIMEOUT = 300.0
 ENSURE_POLL = 1.0
+LOG_TAIL_LINES = 40
 
 # tmux window name → service (as start-tmux.sh / start-workspace.sh name them).
 WINDOW_TO_SERVICE = {
@@ -93,6 +94,7 @@ class EnsureResult:
     url: str | None = None
     waiting_for: str | None = None
     build: dict | None = None
+    log_tail: str | None = None
 
     def as_dict(self) -> dict:
         row: dict = {"name": self.name, "state": self.state}
@@ -104,6 +106,8 @@ class EnsureResult:
             row["build"] = {"status": "ok"}
         if self.waiting_for is not None:
             row["waiting_for"] = self.waiting_for
+        if self.log_tail is not None:
+            row["log_tail"] = self.log_tail
         return row
 
 
@@ -169,7 +173,7 @@ def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
 
 
 def _classify(docker: Docker, container: str, name: str, window: tmux.Window | None,
-              source: Path | None = None) -> StatusRow:
+              source: Path | None = None, ports: Ports | None = None) -> StatusRow:
     if window is None:
         return StatusRow(name, "stopped")
     if tmux.pane_dead(docker, container, window.name) is True:
@@ -177,20 +181,14 @@ def _classify(docker: Docker, container: str, name: str, window: tmux.Window | N
     # Typed start leaves a shell in the window; Ctrl-C / crash leaves it idle.
     if tmux.pane_busy(docker, container, window.name) is False:
         return StatusRow(name, "failed", window.name, window.panes)
-    if name == "backend":
-        if readiness.backend_ready(docker, container):
-            return StatusRow(name, "ready", window.name, window.panes)
-        return StatusRow(name, "starting", window.name, window.panes,
-                         waiting_for=f"{BACKEND_URL}/readyz")
-    if name == "frontend":
-        state, build, waiting = readiness.frontend_probe(
-            docker, container, window.name, source=source)
-        return StatusRow(name, state, window.name, window.panes, build=build, waiting_for=waiting)
-    return StatusRow(name, "running", window.name, window.panes)
+    probe = readiness.probe(name, docker, container, window.name, source=source, ports=ports)
+    return StatusRow(name, probe.state, window.name, window.panes,
+                     build=probe.build, waiting_for=probe.waiting_for)
 
 
 def status_rows(docker: Docker, container: str,
-                source: Path | None = None) -> list[StatusRow] | None:
+                source: Path | None = None,
+                ports: Ports | None = None) -> list[StatusRow] | None:
     """One row per known service from the tmux session, or None if there is none."""
     windows = tmux.list_windows(docker, container)
     if windows is None:
@@ -200,7 +198,8 @@ def status_rows(docker: Docker, container: str,
         name = WINDOW_TO_SERVICE.get(window.name)
         if name and name not in by_service:
             by_service[name] = window
-    return [_classify(docker, container, name, by_service.get(name), source) for name in KNOWN]
+    return [_classify(docker, container, name, by_service.get(name), source, ports)
+            for name in KNOWN]
 
 
 def require_known(names: list[str]) -> list[str]:
@@ -312,9 +311,18 @@ def start(docker: Docker, container: str, names: list[str],
 
 
 def _service_row(docker: Docker, container: str, name: str,
-                 source: Path | None = None) -> StatusRow:
+                 source: Path | None = None,
+                 ports: Ports | None = None) -> StatusRow:
     by_service = _windows_by_service(docker, container) or {}
-    return _classify(docker, container, name, by_service.get(name), source)
+    return _classify(docker, container, name, by_service.get(name), source, ports)
+
+
+def _log_tail(source: Path | None, name: str) -> str | None:
+    if source is None:
+        return None
+    path = devenv_dir.log_file(source, name)
+    text = logs.read_plain(path, tail=LOG_TAIL_LINES).strip()
+    return text or None
 
 
 def _ensure_exit_for_ready(row: StatusRow, url: str | None) -> EnsureResult:
@@ -324,12 +332,17 @@ def _ensure_exit_for_ready(row: StatusRow, url: str | None) -> EnsureResult:
     return EnsureResult(row.name, "ready", 0, url=url, build=build or {"status": "ok"})
 
 
+def _ensure_failed(name: str, source: Path | None) -> EnsureResult:
+    return EnsureResult(name, "failed", 4, log_tail=_log_tail(source, name))
+
+
 def _ensure_one(docker: Docker, container: str, name: str,
                 environ: dict[str, str] | None, timeout: float,
-                url: str | None, source: Path | None) -> EnsureResult:
+                url: str | None, source: Path | None,
+                ports: Ports | None) -> EnsureResult:
     hold = locks.service_lock(source, name) if source is not None else nullcontext()
     with hold:
-        row = _service_row(docker, container, name, source)
+        row = _service_row(docker, container, name, source, ports)
         if row.state == "ready":
             return _ensure_exit_for_ready(row, url)
         if row.state == "failed":
@@ -341,15 +354,16 @@ def _ensure_one(docker: Docker, container: str, name: str,
         deadline = time.monotonic() + timeout
         try:
             while True:
-                row = _service_row(docker, container, name, source)
+                row = _service_row(docker, container, name, source, ports)
                 if row.state == "ready":
                     return _ensure_exit_for_ready(row, url)
                 if row.state in ("failed", "stopped"):
-                    return EnsureResult(name, "failed", 4)
+                    return _ensure_failed(name, source)
                 if time.monotonic() >= deadline:
                     return EnsureResult(
                         name, "starting", 5,
                         waiting_for=row.waiting_for or "readiness",
+                        log_tail=_log_tail(source, name),
                     )
                 time.sleep(ENSURE_POLL)
         except KeyboardInterrupt:
@@ -366,22 +380,15 @@ def ensure(docker: Docker, container: str, names: list[str],
            environ: dict[str, str] | None = None,
            timeout: float = DEFAULT_ENSURE_TIMEOUT,
            urls: dict[str, str] | None = None,
-           source: Path | None = None) -> list[EnsureResult]:
-    """Start each service if needed and wait until ready (backend, frontend)."""
+           source: Path | None = None,
+           ports: Ports | None = None) -> list[EnsureResult]:
+    """Start each service if needed and wait until ready."""
     names = require_known(names)
-    unsupported = [n for n in names if n not in ENSURE_READY]
-    if unsupported:
-        known = ", ".join(sorted(ENSURE_READY))
-        raise PdvError(
-            f"ensure readiness is only implemented for {known} so far "
-            f"(not yet: {', '.join(unsupported)})",
-            2,
-        )
     if source is not None:
         devenv_dir.ensure_layout(source)
     urls = urls or {}
     results = []
     for name in names:
-        url = urls.get(name, BACKEND_URL if name == "backend" else None)
-        results.append(_ensure_one(docker, container, name, environ, timeout, url, source))
+        url = urls.get(name)
+        results.append(_ensure_one(docker, container, name, environ, timeout, url, source, ports))
     return results

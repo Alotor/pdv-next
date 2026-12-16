@@ -6,11 +6,15 @@ from pathlib import Path
 
 from . import devenv_dir, logs, tmux
 from .docker import Docker
+from .instance import Ports
 
-# Inside the container (defaults.env / nginx / shadow-cljs.edn).
+# Inside the container (defaults.env / nginx / shadow-cljs.edn / start scripts).
 BACKEND_READYZ = "http://127.0.0.1:6060/readyz"
 SHADOW_HTTP = "http://127.0.0.1:3448"
+EXPORTER_HTTP = "http://127.0.0.1:6061"
+SERENA_HTTP = "http://127.0.0.1:14281"
 FRONTEND_BUILDS = ("main", "worker")
+STORYBOOK_BUILDS = ("storybook",)
 
 _BUILD_LINE = re.compile(r"^\[:(\w+)\] Build (completed|failure)\.(.*)$")
 
@@ -21,24 +25,28 @@ class BuildInfo:
     error: str | None = None
 
 
+@dataclass(frozen=True)
+class Probe:
+    state: str  # starting | ready
+    build: dict | None = None
+    waiting_for: str | None = None
+
+
+def http_up(docker: Docker, container: str, url: str, *, fail: bool = False) -> bool:
+    """True when curl reaches `url` (optionally requiring a 2xx with --fail)."""
+    argv = ["curl", "--silent", "--max-time", "2", "--output", "/dev/null"]
+    if fail:
+        argv.insert(1, "--fail")
+    argv.append(url)
+    return docker.exec(container, *argv, capture=True).ok
+
+
 def backend_ready(docker: Docker, container: str) -> bool:
-    """True when the local backend answers /readyz with success."""
-    return docker.exec(
-        container,
-        "curl", "--fail", "--silent", "--max-time", "2", "--output", "/dev/null",
-        BACKEND_READYZ,
-        capture=True,
-    ).ok
+    return http_up(docker, container, BACKEND_READYZ, fail=True)
 
 
 def shadow_http_up(docker: Docker, container: str) -> bool:
-    """True when the shadow-cljs HTTP server on 3448 accepts a connection."""
-    return docker.exec(
-        container,
-        "curl", "--silent", "--max-time", "2", "--output", "/dev/null",
-        SHADOW_HTTP,
-        capture=True,
-    ).ok
+    return http_up(docker, container, SHADOW_HTTP)
 
 
 def last_shadow_builds(text: str) -> dict[str, BuildInfo]:
@@ -68,11 +76,10 @@ def last_shadow_builds(text: str) -> dict[str, BuildInfo]:
     return out
 
 
-def frontend_builds(docker: Docker, container: str, window: str,
-                    source: Path | None = None) -> dict[str, BuildInfo]:
-    """Shadow build outcomes from the log file, or the pane as a fallback."""
+def _shadow_log_builds(docker: Docker, container: str, window: str,
+                       source: Path | None, service: str) -> dict[str, BuildInfo]:
     if source is not None:
-        path = devenv_dir.log_file(source, "frontend")
+        path = devenv_dir.log_file(source, service)
         if path.is_file():
             text = logs.strip_ansi(path.read_text(encoding="utf-8", errors="replace"))
             builds = last_shadow_builds(text)
@@ -82,19 +89,69 @@ def frontend_builds(docker: Docker, container: str, window: str,
     return last_shadow_builds(text)
 
 
-def frontend_probe(docker: Docker, container: str, window: str,
-                   source: Path | None = None
-                   ) -> tuple[str, dict | None, str | None]:
-    """Classify a live frontend window: starting | ready, plus build JSON and waiting_for."""
-    if not shadow_http_up(docker, container):
-        return "starting", None, SHADOW_HTTP
-    builds = frontend_builds(docker, container, window, source=source)
-    missing = [name for name in FRONTEND_BUILDS if name not in builds]
+def _shadow_probe(docker: Docker, container: str, window: str, source: Path | None,
+                  service: str, builds_needed: tuple[str, ...], http_url: str) -> Probe:
+    if not http_up(docker, container, http_url):
+        return Probe("starting", waiting_for=http_url)
+    builds = _shadow_log_builds(docker, container, window, source, service)
+    missing = [name for name in builds_needed if name not in builds]
     if missing:
-        return "starting", None, "shadow builds " + ", ".join(f":{n}" for n in missing)
-    failed = [name for name in FRONTEND_BUILDS if builds[name].status == "failed"]
+        return Probe("starting", waiting_for="shadow builds " + ", ".join(f":{n}" for n in missing))
+    failed = [name for name in builds_needed if builds[name].status == "failed"]
     if failed:
         first = builds[failed[0]]
         error = first.error or f":{failed[0]} build failed"
-        return "ready", {"status": "failed", "error": error}, None
-    return "ready", {"status": "ok"}, None
+        return Probe("ready", build={"status": "failed", "error": error})
+    return Probe("ready", build={"status": "ok"})
+
+
+def frontend_probe(docker: Docker, container: str, window: str,
+                   source: Path | None = None) -> Probe:
+    return _shadow_probe(docker, container, window, source, "frontend",
+                         FRONTEND_BUILDS, SHADOW_HTTP)
+
+
+def storybook_probe(docker: Docker, container: str, window: str,
+                    source: Path | None, storybook_port: int) -> Probe:
+    # Storybook UI on 3451 (+ offset); cljs may still log [:storybook] Build….
+    url = f"http://127.0.0.1:{storybook_port}"
+    if not http_up(docker, container, url):
+        return Probe("starting", waiting_for=url)
+    builds = _shadow_log_builds(docker, container, window, source, "storybook")
+    # UI up is enough when the cljs build lines are not in this log yet.
+    if not any(name in builds for name in STORYBOOK_BUILDS):
+        return Probe("ready", build={"status": "ok"})
+    failed = [name for name in STORYBOOK_BUILDS if name in builds and builds[name].status == "failed"]
+    if failed:
+        first = builds[failed[0]]
+        error = first.error or f":{failed[0]} build failed"
+        return Probe("ready", build={"status": "failed", "error": error})
+    return Probe("ready", build={"status": "ok"})
+
+
+def port_probe(docker: Docker, container: str, url: str) -> Probe:
+    if http_up(docker, container, url):
+        return Probe("ready")
+    return Probe("starting", waiting_for=url)
+
+
+def probe(name: str, docker: Docker, container: str, window: str,
+          source: Path | None = None, ports: Ports | None = None) -> Probe:
+    """Classify a live (busy) service window."""
+    if name == "backend":
+        if backend_ready(docker, container):
+            return Probe("ready")
+        return Probe("starting", waiting_for=f"{BACKEND_READYZ}")
+    if name == "frontend":
+        return frontend_probe(docker, container, window, source=source)
+    if name == "storybook":
+        port = ports.storybook if ports is not None else 3451
+        return storybook_probe(docker, container, window, source, port)
+    if name == "exporter":
+        return port_probe(docker, container, EXPORTER_HTTP)
+    if name == "mcp":
+        port = ports.mcp if ports is not None else 4401
+        return port_probe(docker, container, f"http://127.0.0.1:{port}/mcp")
+    if name == "serena":
+        return port_probe(docker, container, SERENA_HTTP)
+    return Probe("ready")

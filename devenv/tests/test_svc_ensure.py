@@ -250,12 +250,46 @@ class SvcEnsureTest(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn("nope", err)
 
-    def test_storybook_not_yet(self):
-        status, _, err = self.box.run(
-            FakeRunner().on(STATE, Result(0, "running\n")),
-            "svc", "ensure", "--ws", "1", "storybook")
-        self.assertEqual(status, 2)
-        self.assertIn("storybook", err)
+    def test_exporter_already_ready(self):
+        wins = windows_text((0, "exporter", 2))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(lambda a: a[:2] == ["docker", "exec"] and "6061" in " ".join(a),
+                           Result(0)))
+        status, out, err = self.box.run(r, "svc", "ensure", "--ws", "1", "exporter")
+        self.assertEqual(status, 0, err)
+        self.assertIn("exporter ready", out)
+
+    def test_failed_includes_log_tail(self):
+        wins = windows_text((0, "backend", 1))
+        from pdv import devenv_dir
+        log = devenv_dir.log_file(self.box.workspaces / "ws1", "backend")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("boom line one\nboom line two\n")
+        probes = {"n": 0}
+
+        def on_busy(argv):
+            probes["n"] += 1
+            return Result(0 if probes["n"] <= 1 else 1)
+
+        r = (FakeRunner()
+             .on(STATE, Result(0, "running\n"))
+             .on(HAS, returncode=0)
+             .on(LIST, stdout=wins)
+             .on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, on_busy)
+             .on(LOG_PREP, Result(0))
+             .on(PIPE, Result(0))
+             .on(READYZ, Result(1)))
+        status, out, err = self.box.run(
+            r, "svc", "ensure", "--ws", "1", "--timeout", "5", "--json", "backend")
+        self.assertEqual(status, 4, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["state"], "failed")
+        self.assertIn("boom line one", payload.get("log_tail", ""))
 
     def test_frontend_already_ready(self):
         wins = windows_text((0, "frontend watch", 1))
