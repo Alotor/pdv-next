@@ -1,0 +1,57 @@
+cd penpot/frontend
+^L./scripts/watch storybook
+penpot@779945d2f1d2:~$ cd penpot/frontend
+penpot@779945d2f1d2:~/penpot/frontend$ 
+penpot@779945d2f1d2:~/penpot/frontend$ ./scripts/watch storybook
++ pnpm install
+Scope: all 5 workspace projects
+Already up to date
+Done in 4ms using pnpm v12.21.0
++ pnpm run watch:storybook
+$ pnpm run build:storybook:assets && concurrently --kill-others-on-fail "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+$ node ./scripts/build-storybook-assets.js
+[13:13:15] init: compile storybook styles
+[13:13:16] done: compile storybook styles (788ms)
+[13:13:16] init: copy assets
+[13:13:16] done: copy assets (120ms)
+[13:13:16] init: compile svgsprite
+[13:13:17] done: compile svgsprite (1s)
+[13:13:19] init: compile templates
+[13:13:19] done: compile templates (172ms)
+[13:13:19] init: compile polyfills
+[13:13:19] done: compile polyfills (994μs)
+[1] [13:13:19] init: compile storybook styles
+[0] 
+[0] ┌  storybook v10.6.7
+[1] [13:13:21] done: compile storybook styles (2s)
+[1] [13:13:21] init: copy assets
+[1] [13:13:21] done: copy assets (130ms)
+[1] [13:13:21] init: compile svgsprite
+[0] │
+[0] ●  Starting...
+[1] [13:13:23] done: compile svgsprite (2s)
+[1] [13:13:23] init: compile templates
+[1] [13:13:24] done: compile templates (532ms)
+[1] [13:13:24] init: compile polyfills
+[1] [13:13:24] done: compile polyfills (2ms)
+[1] [13:13:24] watch: scss src (~)
+[1] [13:13:24] watch: scss: resources (~)
+[1] [13:13:24] watch: templates (~)
+[1] [13:13:24] watch: translations (~)
+[1] [13:13:24] watch: assets (~)
+[0] │ ╭──────────────────────────────────────────────────────╮
+[0] │ │   Storybook ready!                                   │
+[0] │ │                                                      │
+[0] │ │   - Local:                http://127.0.0.1:3451/     │
+[0] │ │   - On your network:      http://172.18.0.7:3451/    │
+[0] │ │   - Other allowed hosts:  all                        │
+[0] │ ╰──────────────────────────────────────────────────────╯
+[0] │
+[0] ●  210 ms for manager and 1.31 s for preview
+[0] │  Vite page reload resources/public/index.html
+[0] │  Vite page reload resources/public/challenge.html
+[0] │  Vite page reload .storybook/preview-body.html
+[0] │  Vite page reload .storybook/preview-head.html
+[0] │  Vite page reload resources/public/render.html
+[0] │  Vite page reload resources/public/rasterizer.html
+

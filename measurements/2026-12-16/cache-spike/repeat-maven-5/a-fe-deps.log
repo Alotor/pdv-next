@@ -1,0 +1,41 @@
+Cloning: https://github.com/funcool/tubax.git
+Downloading: com/bhauman/rebel-readline/maven-metadata.xml from clojars
+Downloading: org/clojure/tools.namespace/maven-metadata.xml from central
+Cloning: https://github.com/funcool/potok.git
+Checking out: https://github.com/funcool/tubax.git at 2d9a986b7f3df27882e2306851df7cd2932ac310
+Checking out: https://github.com/funcool/beicon.git at df7058a2c9531b605a673085967874169f018602
+Checking out: https://github.com/funcool/potok.git at bdebbdb0cace08eea995069d9ab83791465f98b6
+Checking out: https://github.com/funcool/rumext.git at d726717721c09d62a9da60f864cab596549bd848
+Cloning: https://github.com/noprompt/garden
+Downloading: com/bhauman/rebel-readline/0.1.12/rebel-readline-0.1.12.pom from clojars
+Downloading: instaparse/instaparse/1.5.0/instaparse-1.5.0.pom from clojars
+Downloading: funcool/okulary/2022.04.11-16/okulary-2022.04.11-16.pom from clojars
+Checking out: https://github.com/noprompt/garden at 05590ecb5f6fa670856f3d1ab400aa4961047480
+Downloading: org/jline/jline-terminal-ffm/3.30.15/jline-terminal-ffm-3.30.15.pom from central
+Downloading: org/jline/jline-terminal-jni/3.30.15/jline-terminal-jni-3.30.15.pom from central
+Downloading: dev/weavejester/cljfmt/0.16.6/cljfmt-0.16.6.pom from clojars
+Downloading: org/jline/jline-reader/3.30.15/jline-reader-3.30.15.pom from central
+Downloading: com/cognitect/transit-clj/1.0.333/transit-clj-1.0.333.pom from central
+Downloading: compliment/compliment/0.8.2/compliment-0.8.2.pom from clojars
+Downloading: org/jline/jline-terminal/3.30.15/jline-terminal-3.30.15.pom from central
+Downloading: org/clojure/tools.cli/1.1.230/tools.cli-1.1.230.pom from central
+Downloading: com/yahoo/platform/yui/yuicompressor/2.4.8/yuicompressor-2.4.8.pom from central
+Downloading: org/jline/jline-native/3.30.15/jline-native-3.30.15.pom from central
+Downloading: cljs-bean/cljs-bean/1.9.0/cljs-bean-1.9.0.pom from clojars
+Downloading: io/github/borkdude/text-diff/0.1.0/text-diff-0.1.0.pom from clojars
+Downloading: rewrite-clj/rewrite-clj/1.2.50/rewrite-clj-1.2.50.pom from clojars
+Downloading: io/github/borkdude/text-diff/0.1.0/text-diff-0.1.0.jar from clojars
+Downloading: com/yahoo/platform/yui/yuicompressor/2.4.8/yuicompressor-2.4.8.jar from central
+Downloading: org/jline/jline-terminal-ffm/3.30.15/jline-terminal-ffm-3.30.15.jar from central
+Downloading: org/jline/jline-terminal-jni/3.30.15/jline-terminal-jni-3.30.15.jar from central
+Downloading: com/google/javascript/closure-compiler/v20261021/closure-compiler-v20261021.jar from central
+Downloading: cljs-bean/cljs-bean/1.9.0/cljs-bean-1.9.0.jar from clojars
+Downloading: rewrite-clj/rewrite-clj/1.2.50/rewrite-clj-1.2.50.jar from clojars
+Downloading: instaparse/instaparse/1.5.0/instaparse-1.5.0.jar from clojars
+Downloading: dev/weavejester/cljfmt/0.16.6/cljfmt-0.16.6.jar from clojars
+Downloading: com/bhauman/rebel-readline/0.1.12/rebel-readline-0.1.12.jar from clojars
+Downloading: org/jline/jline-terminal/3.30.15/jline-terminal-3.30.15.jar from central
+Downloading: org/jline/jline-reader/3.30.15/jline-reader-3.30.15.jar from central
+Downloading: compliment/compliment/0.8.2/compliment-0.8.2.jar from clojars
+Downloading: org/jline/jline-native/3.30.15/jline-native-3.30.15.jar from central
+Downloading: funcool/okulary/2022.04.11-16/okulary-2022.04.11-16.jar from clojars

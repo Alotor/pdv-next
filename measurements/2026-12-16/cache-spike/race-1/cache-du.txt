@@ -1,0 +1,10 @@
+4.0K	cargo-git
+201M	cargo-registry
+393M	emscripten
+10M	gitlibs
+171M	m2
+8.3M	npm
+958M	playwright
+250M	pnpm-cache
+81M	pnpm-home
+722M	rustup

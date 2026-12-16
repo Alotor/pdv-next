@@ -1007,3 +1007,61 @@ nothing, without delaying the editor.
 - Shenandoah or ZGC for the frontend too: 0.16 GiB at most, for 21–25%
   on every cold compile.
 - G1's periodic collection: it does not uncommit here.
+
+## D45. The shared cache volume holds every download cache but rustup; cargo's home goes in whole
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.11, 7 (item 1.6) and
+9. Measured in `measurements/2026-12-16/cache-spike/`.
+
+Spike 0.8 ran two devenv containers on one cache volume, installing and
+building from empty at the same moment, then checked the cache offline.
+Playwright, the pnpm and npm caches and emscripten passed every race;
+emscripten's own lock makes one container wait while the other builds its
+libraries. Maven and gitlibs never damaged the cache, but 3 of 48
+resolutions failed on a library's first download, in 2 of 8 races: two
+gitlibs clones and one transfer cut short. Cargo failed every race with
+only `registry/` and `git/` shared, because its lock is at the root of
+the cargo home; with the whole cargo home shared it passed every race.
+Two installs of one rust toolchain at once failed every time: rustup has
+no lock.
+
+So `penpotdev_cache` holds Maven, gitlibs, Playwright, the pnpm and npm
+caches, the emscripten cache, and the whole cargo home, which item 1.19
+makes one per container. rustup stays in the image. The start resolves
+the Clojure dependencies again when a resolution fails.
+
+**Why.** Every cache shared is one download fewer per workspace (3.0 GB
+in all), and none of the failures left a damaged cache. The cargo home
+and rustup are the two that need a change or stay out.
+
+**Left out.**
+- Sharing only cargo's `registry/` and `git/`: two fetches collide.
+- Sharing rustup behind a lock around `render-wasm/_build_env`'s rustup
+  calls: the toolchain comes with the image and changes only with it.
+
+## D46. A kept cache gives no stale output; `clean_cache` goes ahead, opt-in
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.10, 8 and 9;
+`new-devenv-release-1.md`, track C. Measured in
+`measurements/2026-12-16/warm-spike/`.
+
+Spike 0.5 started ws2 ten times with the caches cleared or kept. Kept,
+a restart with nothing changed compiles 5 of the frontend's 1293 files
+and opens the editor in 74 s against 157–168 s; a switch between
+branches with the same dependencies compiles about 740 and opens it in
+121–134 s against 178–180 s. A pull across a shadow-cljs update
+recompiled everything, since shadow-cljs drops its cache when its
+version changes. No warm start left stale output: compared with a cold
+build of the same commit, its output had the same tokens in every file
+but one, where a number is written `(20)` instead of `20`.
+
+C1 goes ahead as designed: `PENPOT_DEVENV_CLEAN_CACHE` with `auto` and
+`never`, Penpot's default today's clear (D43).
+
+**Why.** The spike's condition for C1 was a safe kept cache, and it was
+safe in every case tried, the largest pull included.
+
+**Left out.**
+- Building the renderer only when its file is missing, as `ref/pdv`
+  does: a switch that changes Rust keeps the old renderer. Cargo runs
+  at every start and costs little when nothing changed.

@@ -1850,8 +1850,10 @@ leave headroom, and make the error message name the config key to raise.
 
    `ref/pdv` has run for months with the caches kept: its default is this
    key's `never`, with `--clean` to clear, and its author proposes that
-   as Penpot's default. That use is the first evidence for spike 0.5,
-   which may reopen the decision. `ref/pdv` builds the wasm only when the
+   as Penpot's default. That use was the first evidence for spike 0.5,
+   which found the kept cache safe (D46): no stale output after a
+   restart, a large pull or a branch switch, and the editor open in
+   74 s instead of about 165 s after a restart with nothing changed. `ref/pdv` builds the wasm only when the
    output file is missing, so a branch switch that changes Rust leaves
    an old renderer in place until `--clean`. Here cargo runs at every
    start and sees the changed sources, so `auto` covers that case.
@@ -1894,8 +1896,10 @@ The clone is 3% of a workspace (section 3.3). The space is in build
 output and in caches that every workspace downloads again.
 
 1. **One shared cache volume** (`penpotdev_cache`) mounted in every
-   workspace: Maven (`~/.m2`, `~/.gitlibs`), cargo registry, Playwright
-   browsers, pnpm cache, node cache, emscripten cache, rustup state. About
+   workspace: Maven (`~/.m2`, `~/.gitlibs`), the cargo home whole (item
+   1.19), Playwright browsers, pnpm cache, node cache, emscripten cache.
+   rustup stays in the image: two installs of one toolchain at once
+   collide, and cargo's lock is at the root of its home (spike 0.8, D45). About
    5.5 GB less per extra workspace, and a new workspace starts warm. It is
    a compose change. The first start after the change downloads once into
    the new volume; the old copies stay in each home volume until cleaned.
@@ -3433,7 +3437,7 @@ One pull request, one image, before phase 2 needs it. Spike 0.8 first.
 | # | Change | Where |
 |---|---|---|
 | 1.2a | `entrypoint.sh` and `bashrc` add to `JAVA_OPTS` and no longer replace it (`entrypoint.sh:40` exports it for every process the container starts; `bashrc:5` for every shell) | `docker/devenv/files/entrypoint.sh`, `docker/devenv/files/bashrc` |
-| 1.6 | Shared cache volume (`penpotdev_cache`), including the emscripten cache and the rustup state | `docker-compose.main.yml`, `render-wasm/_build_env`, `entrypoint.sh` |
+| 1.6 | Shared cache volume (`penpotdev_cache`), including the emscripten cache and the whole cargo home; rustup stays in the image; the start resolves the Clojure dependencies again when a resolution fails (spike 0.8, D45) | `docker-compose.main.yml`, `render-wasm/_build_env`, `entrypoint.sh` |
 | 1.19 | One cargo home, writable by the container user, for every way into the container; designed with the cargo part of 1.6 | `docker/devenv/Dockerfile`, `entrypoint.sh`, `bashrc` |
 | 1.24 | The image's `tmux.conf` loads `~/.tmux.conf.local` last | `docker/devenv/files/tmux.conf` |
 | 1.26a | The image's `start-tmux.sh` becomes the stub that runs the branch's `docker/devenv/files/start-workspace.sh` when it has one, and the legacy start otherwise; the image gains the label `penpot.devenv.start-version` (section 5.4, "Who owns startup") | `docker/devenv/files/start-tmux.sh`, `docker/devenv/Dockerfile` |
@@ -3855,7 +3859,7 @@ devenv image, and stays on the reference and rootless machines.
 | `manage.sh` | Frozen. Its release builds stay; its devenv commands point to `pdv` for one release once `pdv` covers them, then go (item 3.9, D22). |
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
-| Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
+| Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46); which value pdv sets is open. The `auto` stamp is the dependencies only; the branch is not in it. |
 | Changes to Penpot's scripts | Each sits behind a variable whose default is today's behaviour; pdv sets the variables (D43). |
 | Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
@@ -4171,6 +4175,31 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   and slow the frontend's compile past D37's 15%. The exporter's JVM,
   idle after its compile, goes on Shenandoah; the frontend's, whose
   heap stays live, stays on G1.
+
+- **0.8, the shared cache: answered** (2026-12-16, D45;
+  `measurements/2026-12-16/cache-spike/`). Two containers on one cache
+  volume, installing and building from empty at once, then checked
+  offline. Passed: Playwright, the pnpm and npm caches, emscripten (its
+  lock makes one wait), and the whole cargo home. Maven and gitlibs never
+  damaged the cache, but 3 of 48 resolutions failed on a first download,
+  so the start resolves again. Cargo with only `registry/` and `git/`
+  shared, and rustup, collide every time: the cargo home goes in whole,
+  rustup stays in the image.
+- **0.5, the warm start: answered** (2026-12-16, D46;
+  `measurements/2026-12-16/warm-spike/`). Ten starts of ws2, caches
+  cleared or kept.
+
+  | Start | Frontend files compiled | Editor open |
+  |---|---|---|
+  | cold | 1273 of 1293 | 157–180 s |
+  | kept, nothing changed | 5 | 74 s |
+  | kept, switch between branches with the same dependencies | about 740 | 121–134 s |
+  | kept, pull across a shadow-cljs update | 1273 (shadow-cljs clears itself) | 158 s |
+
+  Each kept start's output, compared with a cold build of its commit
+  with gensym numbers, hashes and generated UUIDs replaced, had the same
+  tokens in every file but one, which writes a number as `(20)` instead
+  of `20`. No stale output.
 
 **Before phase 3**
 

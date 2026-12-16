@@ -453,8 +453,8 @@ the exporter's shadow-cljs JVM, set by pdv through
 
 Owns: the `clear:*` and `watch:app` scripts of `frontend/package.json`
 and `exporter/package.json`, and the cache lines of the two watch
-scripts. Ships only if spike 0.5 says the kept cache is safe; the
-default stays `always`.
+scripts. Spike 0.5 found the kept cache safe (D46); Penpot's default
+stays `always` (D43).
 
 #### C1 — `clean_cache` (M, *live*)
 

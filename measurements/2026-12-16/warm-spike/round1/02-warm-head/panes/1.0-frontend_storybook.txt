@@ -1,0 +1,62 @@
+cd penpot/frontend
+^L./scripts/watch storybook
+penpot@684bbbe8e64c:~$ cd penpot/frontend
+penpot@684bbbe8e64c:~/penpot/frontend$ 
+penpot@684bbbe8e64c:~/penpot/frontend$ ./scripts/watch storybook
++ pnpm install
+Scope: all 4 workspace projects
+Already up to date
+Done in 3ms using pnpm v12.23.0
++ pnpm run watch:storybook
+$ pnpm run build:storybook:assets && concurrently --kill-others-on-fail "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+$ node ./scripts/build-storybook-assets.js
+[11:43:30] init: compile storybook styles
+[11:43:30] done: compile storybook styles (689ms)
+[11:43:30] init: copy assets
+[11:43:31] done: copy assets (114ms)
+[11:43:31] init: compile svgsprite
+[11:43:33] done: compile svgsprite (2s)
+[11:43:35] init: compile templates
+[11:43:35] error: compile templates (1ms)
+Error: ENOENT: no such file or directory, open 'resources/public/images/sprites/symbol/icons.svg'
+    at async open (node:internal/fs/promises:1345:25)
+    at async Object.readFile (node:internal/fs/promises:2003:14)
+    at async generateTemplates (file:///home/penpot/penpot/frontend/scripts/_helpers.js:440:23)
+    at async Module.compileTemplates (file:///home/penpot/penpot/frontend/scripts/_helpers.js:610:5)
+    at async file:///home/penpot/penpot/frontend/scripts/build-storybook-assets.js:10:1 {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: 'resources/public/images/sprites/symbol/icons.svg'
+}
+[11:43:35] init: compile polyfills
+[11:43:35] done: compile polyfills (8ms)
+[1] [11:43:36] init: compile storybook styles
+[0] 
+[0] ┌  storybook v10.6.7
+[1] [11:43:38] done: compile storybook styles (2s)
+[1] [11:43:38] init: copy assets
+[1] [11:43:38] done: copy assets (169ms)
+[1] [11:43:38] init: compile svgsprite
+[1] [11:43:41] done: compile svgsprite (3s)
+[1] [11:43:41] init: compile templates
+[0] │
+[0] ●  Starting...
+[1] [11:43:41] done: compile templates (319ms)
+[1] [11:43:41] init: compile polyfills
+[1] [11:43:41] done: compile polyfills (2ms)
+[1] [11:43:41] watch: scss src (~)
+[1] [11:43:41] watch: scss: resources (~)
+[1] [11:43:41] watch: templates (~)
+[1] [11:43:41] watch: translations (~)
+[1] [11:43:41] watch: assets (~)
+[0] │ ╭──────────────────────────────────────────────────────╮
+[0] │ │   Storybook ready!                                   │
+[0] │ │                                                      │
+[0] │ │   - Local:                http://127.0.0.1:3451/     │
+[0] │ │   - On your network:      http://172.18.0.7:3451/    │
+[0] │ │   - Other allowed hosts:  all                        │
+[0] │ ╰──────────────────────────────────────────────────────╯
+[0] │
+[0] ●  1.17 s for manager and 611 ms for preview
+

@@ -1,0 +1,21 @@
+[12:36:18] 01-cold-head: f2c7d96b93, cold, rest 30 s
+[12:42:50] 01-cold-head: measured (exit 0)
+[12:42:55] 02-warm-head: f2c7d96b93, warm, rest 30 s
+[12:49:26] 02-warm-head: measured (exit 0)
+[12:49:30] 03-warm-head: f2c7d96b93, warm, rest 30 s
+[12:56:02] 03-warm-head: measured (exit 0)
+[12:56:06] 04-cold-head: f2c7d96b93, cold, rest 30 s
+[13:02:38] 04-cold-head: measured (exit 0)
+[13:02:43] 05-cold-b: 805b648265, cold, rest 30 s
+[13:03:14] 05-cold-b: measured (exit 0)
+[13:03:15] 06-warm-pull-head: f2c7d96b93, warm, rest 30 s
+[13:09:47] 06-warm-pull-head: measured (exit 0)
+[13:09:52] 07-cold-a: 3c4ae62db5, cold, rest 30 s
+[13:10:23] 07-cold-a: measured (exit 0)
+[13:10:24] 08-warm-switch-b: 805b648265, warm, rest 30 s
+[13:10:55] 08-warm-switch-b: measured (exit 0)
+[13:10:56] 09-warm-switch-a: 3c4ae62db5, warm, rest 30 s
+[13:11:27] 09-warm-switch-a: measured (exit 0)
+[13:11:28] 10-warm-switch-b: 805b648265, warm, rest 30 s
+[13:11:59] 10-warm-switch-b: measured (exit 0)
+[13:12:00] ws2 back on ws2/alotor-pdv-changes

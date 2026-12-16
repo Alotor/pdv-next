@@ -1,0 +1,7 @@
+Cloning: https://github.com/penpot/tokenscript-interpreter.git
+Downloading: org/clojure/clojure/1.12.6/clojure-1.12.6.pom from central
+Downloading: metosin/reitit-core/0.11.0/reitit-core-0.11.0.pom from clojars
+Downloading: binaryage/devtools/1.0.7/devtools-1.0.7.pom from clojars
+Downloading: thheller/shadow-cljs/3.5.15/shadow-cljs-3.5.15.pom from clojars
+Error building classpath. Unable to clone https://github.com/penpot/tokenscript-interpreter.git to /home/penpot/.gitlibs/_repos/https/github.com/penpot/tokenscript-interpreter:
+fatal: destination path '/home/penpot/.gitlibs/_repos/https/github.com/penpot/tokenscript-interpreter' already exists and is not an empty directory.

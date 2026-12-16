@@ -1,0 +1,5 @@
+OK   emscripten: system libraries readable, 0 damaged
+  lock files: 2
+ran
+  libraries generated: 0
+OK   emscripten: a program links and runs

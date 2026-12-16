@@ -1,0 +1,204 @@
+cd penpot/frontend
+^L./scripts/watch storybook
+penpot@06bce4cfce85:~$ cd penpot/frontend
+penpot@06bce4cfce85:~/penpot/frontend$ 
+penpot@06bce4cfce85:~/penpot/frontend$ ./scripts/watch storybook
++ pnpm install
+Scope: all 4 workspace projects
+Already up to date
+Done in 4ms using pnpm v12.23.0
++ pnpm run watch:storybook
+$ pnpm run build:storybook:assets && concurrently --kill-others-on-fail "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+$ node ./scripts/build-storybook-assets.js
+[12:20:28] init: compile storybook styles
+[12:20:29] done: compile storybook styles (635ms)
+[12:20:29] init: copy assets
+[12:20:29] done: copy assets (113ms)
+[12:20:29] init: compile svgsprite
+[12:20:31] done: compile svgsprite (2s)
+[12:20:34] init: compile templates
+[12:20:34] done: compile templates (331ms)
+[12:20:34] init: compile polyfills
+[12:20:34] done: compile polyfills (6ms)
+[1] [12:20:35] init: compile storybook styles
+[0] 
+[0] ┌  storybook v10.6.7
+[1] [12:20:37] done: compile storybook styles (2s)
+[1] [12:20:37] init: copy assets
+[1] [12:20:37] done: copy assets (159ms)
+[1] [12:20:37] init: compile svgsprite
+[0] │
+[0] ●  Starting...
+[1] [12:20:40] done: compile svgsprite (3s)
+[1] [12:20:40] init: compile templates
+[0] │
+[0] ▲  🚨 Unable to index files:
+[0] │  - ./src/app/main/ui/ds/foundations/assets/icon.mdx: Invariant failed:
+[0] │  Could not find or load CSF file at path "./icon.stories" referenced by
+[0] │  `of={}` in docs file "src/app/main/ui/ds/foundations/assets/icon.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/assets/raw_svg.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./raw_svg.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/assets/raw_svg.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/typography/heading.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./heading.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/typography/heading.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/typography/text.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./text.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/typography/text.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/utilities/token/token_status.mdx:
+[0] │  Invariant failed: Could not find or load CSF file at path
+[0] │  "./token_status.stories" referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/utilities/token/token_status.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[1] [12:20:41] done: compile templates (372ms)
+[1] [12:20:41] init: compile polyfills
+[1] [12:20:41] done: compile polyfills (3ms)
+[1] [12:20:41] watch: scss src (~)
+[1] [12:20:41] watch: scss: resources (~)
+[1] [12:20:41] watch: templates (~)
+[1] [12:20:41] watch: translations (~)
+[1] [12:20:41] watch: assets (~)
+[0] │
+[0] ▲  🚨 Unable to index files:
+[0] │  - ./src/app/main/ui/ds/foundations/assets/icon.mdx: Invariant failed:
+[0] │  Could not find or load CSF file at path "./icon.stories" referenced by
+[0] │  `of={}` in docs file "src/app/main/ui/ds/foundations/assets/icon.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/assets/raw_svg.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./raw_svg.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/assets/raw_svg.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/typography/heading.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./heading.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/typography/heading.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/typography/text.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./text.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/typography/text.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/utilities/token/token_status.mdx:
+[0] │  Invariant failed: Could not find or load CSF file at path
+[0] │  "./token_status.stories" referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/utilities/token/token_status.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │
+[0] ▲  🚨 Unable to index files:
+[0] │  - ./src/app/main/ui/ds/foundations/assets/icon.mdx: Invariant failed:
+[0] │  Could not find or load CSF file at path "./icon.stories" referenced by
+[0] │  `of={}` in docs file "src/app/main/ui/ds/foundations/assets/icon.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/assets/raw_svg.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./raw_svg.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/assets/raw_svg.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/typography/heading.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./heading.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/typography/heading.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/typography/text.mdx: Invariant
+[0] │  failed: Could not find or load CSF file at path "./text.stories"
+[0] │  referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/typography/text.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │  - ./src/app/main/ui/ds/foundations/utilities/token/token_status.mdx:
+[0] │  Invariant failed: Could not find or load CSF file at path
+[0] │  "./token_status.stories" referenced by `of={}` in docs file
+[0] │  "src/app/main/ui/ds/foundations/utilities/token/token_status.mdx".
+[0] 
+[0] │  - Does that file exist?
+[0] │  - If so, is it a CSF file (`.stories.*`)?
+[0] │  - If so, is it matched by the `stories` glob in `main.js`?
+[0] │  - If so, has the file successfully loaded in Storybook and are its
+[0] │  stories visible?
+[0] │ ╭──────────────────────────────────────────────────────╮
+[0] │ │   Storybook ready!                                   │
+[0] │ │                                                      │
+[0] │ │   - Local:                http://127.0.0.1:3451/     │
+[0] │ │   - On your network:      http://172.18.0.7:3451/    │
+[0] │ │   - Other allowed hosts:  all                        │
+[0] │ ╰──────────────────────────────────────────────────────╯
+[0] │
+[0] ●  1.9 s for manager and 844 ms for preview
+

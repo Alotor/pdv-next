@@ -1,0 +1,4 @@
+info: syncing channel updates for '1.98.0-x86_64-unknown-linux-gnu'
+info: latest update on 2026-08-20, rust version 1.98.0 (88d9e12ae 2026-08-18)
+info: downloading component 'cargo'
+error: component download failed for cargo-x86_64-unknown-linux-gnu: could not rename downloaded file from '/opt/rustup/downloads/2f512d170d3dd23e16ababcda32ee2e6d5172d861a7af1f504e0b1e270cafab9.partial' to '/opt/rustup/downloads/2f512d170d3dd23e16ababcda32ee2e6d5172d861a7af1f504e0b1e270cafab9': No such file or directory (os error 2)

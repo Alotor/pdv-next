@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "/home/alotor/projects/pdv-next/devenv/main.py", line 11, in <module>
+    sys.exit(main(sys.argv[1:], os.environ))
+             ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alotor/projects/pdv-next/devenv/pdv/cli.py", line 170, in main
+    return cmd.run(ctx, args) or 0
+           ~~~~~~~^^^^^^^^^^^
+  File "/home/alotor/projects/pdv-next/devenv/pdv/commands/ws_start.py", line 154, in run
+    n = ctx.ws(args.ws)
+  File "/home/alotor/projects/pdv-next/devenv/pdv/context.py", line 93, in ws
+    return self.default_ws if raw is None else parse_ws(raw, self.bases)
+                                                             ^^^^^^^^^^
+  File "/usr/lib/python3.14/functools.py", line 1126, in __get__
+    val = self.func(instance)
+  File "/home/alotor/projects/pdv-next/devenv/pdv/context.py", line 61, in bases
+    return bases_from_defaults(self.defaults)
+  File "/home/alotor/projects/pdv-next/devenv/pdv/instance.py", line 61, in bases_from_defaults
+    raise KeyError(f"defaults.env has no {', '.join(missing)}")
+KeyError: 'defaults.env has no OPENCODE_SERVICE_EXTERNAL_PORT'

@@ -1,0 +1,19 @@
+info: syncing channel updates for '1.98.0-x86_64-unknown-linux-gnu'
+info: latest update on 2026-08-20, rust version 1.98.0 (88d9e12ae 2026-08-18)
+info: downloading component 'cargo'
+info: downloading component 'clippy'
+info: downloading component 'rust-std' for 'wasm32-unknown-emscripten'
+info: downloading component 'rust-std'
+info: downloading component 'rustc'
+info: downloading component 'rustfmt'
+info: installing component 'cargo'
+info: installing component 'clippy'
+info: installing component 'rust-std' for 'wasm32-unknown-emscripten'
+info: installing component 'rust-std'
+info: installing component 'rustc'
+info: installing component 'rustfmt'
+
+  1.98.0-x86_64-unknown-linux-gnu installed - rustc 1.98.0 (88d9e12ae 2026-08-18)
+
+info: checking for self-update
+info: downloading self-update

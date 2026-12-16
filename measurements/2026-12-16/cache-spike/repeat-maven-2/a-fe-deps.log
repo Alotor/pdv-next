@@ -1,0 +1,13 @@
+Downloading: com/bhauman/rebel-readline/maven-metadata.xml from clojars
+Cloning: https://github.com/funcool/beicon.git
+Downloading: binaryage/devtools/maven-metadata.xml from clojars
+Cloning: https://github.com/funcool/rumext.git
+Downloading: compliment/compliment/0.8.2/compliment-0.8.2.pom from clojars
+Downloading: org/jline/jline-reader/3.30.15/jline-reader-3.30.15.pom from central
+Downloading: org/jline/jline-terminal-ffm/3.30.15/jline-terminal-ffm-3.30.15.pom from central
+Downloading: org/clojure/tools.cli/1.1.230/tools.cli-1.1.230.pom from central
+Downloading: org/jline/jline-terminal-jni/3.30.15/jline-terminal-jni-3.30.15.pom from central
+Downloading: org/jline/jline-terminal/3.30.15/jline-terminal-3.30.15.pom from central
+Downloading: dev/weavejester/cljfmt/0.16.6/cljfmt-0.16.6.pom from clojars
+Downloading: com/cognitect/transit-clj/1.0.333/transit-clj-1.0.333.pom from central
+Error building classpath. Manifest file not found for garden/garden in coordinate #:git{:url "https://github.com/noprompt/garden", :sha "05590ecb5f6fa670856f3d1ab400aa4961047480"}

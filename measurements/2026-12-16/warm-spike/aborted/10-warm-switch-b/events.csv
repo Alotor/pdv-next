@@ -1,0 +1,3 @@
+elapsed_s,event,detail
+0.0,start_command,/home/alotor/projects/pdv-next/pdv ws start --ws 2
+1.0,start_command_done,exit=1

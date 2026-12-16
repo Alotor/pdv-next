@@ -1,0 +1,11 @@
+Cloning: https://github.com/funcool/tubax.git
+Downloading: com/bhauman/rebel-readline/maven-metadata.xml from clojars
+Downloading: binaryage/devtools/maven-metadata.xml from clojars
+Cloning: https://github.com/funcool/rumext.git
+Downloading: dev/weavejester/cljfmt/0.16.6/cljfmt-0.16.6.pom from clojars
+Downloading: org/jline/jline-terminal/3.30.15/jline-terminal-3.30.15.pom from central
+Downloading: org/jline/jline-reader/3.30.15/jline-reader-3.30.15.pom from central
+Downloading: org/clojure/tools.cli/1.1.230/tools.cli-1.1.230.pom from central
+Downloading: com/cognitect/transit-clj/1.0.333/transit-clj-1.0.333.pom from central
+Downloading: compliment/compliment/0.8.2/compliment-0.8.2.pom from clojars
+Downloading: com/google/javascript/closure-compiler/v20261021/closure-compiler-v20261021.jar from central

@@ -1,0 +1,5 @@
+  incomplete: /home/penpot/.cache/ms-playwright/*/
+FAIL playwright: browser directories, 1 incomplete
+  frontend: FAIL browserType.launch: Executable doesn't exist at /home/penpot/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell
+  exporter: FAIL browserType.launch: Executable doesn't exist at /home/penpot/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell
+FAIL playwright: browsers launch, 2 modules failed

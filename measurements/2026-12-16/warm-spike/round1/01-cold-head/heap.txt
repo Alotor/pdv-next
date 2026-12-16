@@ -1,0 +1,33 @@
+=== pid 6301: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Djava.net.preferIPv4Stack=true --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -Dpenpot.wasm.profile-marks=true -XX:+UnlockExperimentalVMOptions -XX:CompileCommand=blackhole,criterium.bla
+MaxHeapSize=8338276352
+GC=-XX:+UseG1GC
+6301:
+garbage-first heap   total reserved 8142848K, committed 2949120K, used 1419372K [0x000000060f000000, 0x0000000800000000)
+ region size 4M, 175 eden (700M), 20 survivor (80M), 141 old (564M), 13 humongous (52M), 371 free (1484M)
+
+=== pid 817: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Djava.util.logging.manager=org.apache.logging.log4j.jul.LogManager -Djdk.attach.allowAttachSelf -Dlog4j2.configurationFile=log4j2-devenv.xml -Djdk.tracePinnedThreads=full -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:+UseCompactObjectHead
+MaxHeapSize=8336179200
+GC=-XX:+UseShenandoahGC
+817:
+Generational Shenandoah Heap
+ Young:
+  7664M max, 191M used
+ Old:
+  286M max, 196M used
+ Entire heap:
+  7950M soft max, 2242M committed
+  3975 x 2048K regions
+Status: not cancelled
+Reserved region:
+ - [0x000000060f200000, 0x0000000800000000) 
+Collection set:
+ - map (vanilla): 0x0000000000013079
+ - map (biased):  0x0000000000010000
+
+
+=== pid 1236: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Djava.net.preferIPv4Stack=true --sun-misc-unsafe-memory-access=allow -Dclojure.basis=.cpcache/2351284174.basis -classpath src:vendor:resources:test:/home/penpot/.m2/repository/binaryage/devtools/1.0.7/devtools-1.0.7.jar:/home/penpot/.m2/repository/me
+MaxHeapSize=8338276352
+GC=-XX:+UseG1GC
+1236:
+garbage-first heap   total reserved 8142848K, committed 4059136K, used 666777K [0x000000060f000000, 0x0000000800000000)
+ region size 4M, 87 eden (348M), 20 survivor (80M), 40 old (160M), 17 humongous (68M), 827 free (3308M)
