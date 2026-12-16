@@ -169,5 +169,6 @@ def pipe_pane(docker: Docker, container: str, window: str, log_path: str,
               pane: int | None = None) -> bool:
     """Append a pane's output to `log_path` inside the container (timestamped)."""
     # -o keeps the pipe when the pane command exits (idle shell after crash).
-    cmd = f"{_PIPE_STAMP} >> {shlex.quote(log_path)}"
+    # tmux passes the command through strftime, so each % is doubled to reach the shell.
+    cmd = f"{_PIPE_STAMP} >> {shlex.quote(log_path)}".replace("%", "%%")
     return _tmux(docker, container, "pipe-pane", "-o", "-t", pane_target(window, pane), cmd).ok
