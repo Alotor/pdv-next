@@ -72,7 +72,7 @@ today's behaviour.
 | `PENPOT_DEVENV_WATCH_INSTALL` | `frontend/scripts/watch` | `false` | the watch installs; pdv sets `false` (A4, D43) |
 | `PENPOT_DEVENV_FRONTEND_JVM_OPTS` | `frontend/scripts/watch` | more JVM options | none; pdv sets none (D44) |
 | `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | `exporter/scripts/watch` | more JVM options | none; pdv sets Shenandoah (D44) |
-| `PENPOT_DEVENV_CLEAN_CACHE` | the frontend and exporter watch scripts | `always`, `auto`, `never` | `always` |
+| `PENPOT_DEVENV_CLEAN_CACHE` | the frontend and exporter watch scripts | `always`, `auto`, `never` | `always`; pdv sets `auto` (D47) |
 
 ## Tasks
 
@@ -449,12 +449,12 @@ the exporter's shadow-cljs JVM, set by pdv through
     'for p in $(pgrep -f shadow.cljs.devtools.cli); do /opt/jdk/bin/jcmd $p GC.heap_info | head -3; done'
   ```
 
-### Track C — Warm start, opt-in
+### Track C — Warm start
 
 Owns: the `clear:*` and `watch:app` scripts of `frontend/package.json`
 and `exporter/package.json`, and the cache lines of the two watch
 scripts. Spike 0.5 found the kept cache safe (D46); Penpot's default
-stays `always` (D43).
+stays `always` (D43), and pdv sets `auto` (D47).
 
 #### C1 — `clean_cache` (M, *live*)
 
@@ -538,8 +538,9 @@ phase 3 (D40).
   the limit for themselves with `PENPOT_DEVENV_<SERVICE>_HEAP`, or with
   an `-Xmx` in `JAVA_OPTS`, which wins over the default. Reverting B1
   restores the unlimited heaps.
-- **Warm start (C).** Opt-in; `--clean` or `PENPOT_DEVENV_CLEAN_CACHE=always`
-  returns to today's behaviour for one start.
+- **Warm start (C).** On for pdv's starts (`auto`, D47), off for
+  `manage.sh`; `--clean` or `PENPOT_DEVENV_CLEAN_CACHE=always` returns to
+  today's behaviour for one start.
 - **Going back.** Each task is one pull request, and reverting it
   restores the previous behaviour; the harness recording of phase 1 is
   the reference either way. Removing the launcher (`rm ~/.local/bin/pdv`)

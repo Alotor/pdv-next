@@ -869,7 +869,7 @@ starts. Consequences:
 | `[backend]` | `remote_uri` | address of a deployed backend; set in the developer's file | none |
 | `[frontend]` | `mode` | `watch`, `static` | `watch` |
 | `[frontend]` | `shadow_heap` | size | to be measured (2–3g) |
-| `[frontend]` | `clean_cache` | `always`, `auto`, `never` | `always` |
+| `[frontend]` | `clean_cache` | `always`, `auto`, `never` | `auto` (D47) |
 | `[exporter]` | `mode` | `watch`, `run` | `watch` |
 | `[exporter]` | `shadow_heap` | size | to be measured (1.5–2g) |
 | `[serena]` | `languages` | list | `clojure, typescript, rust` |
@@ -1045,7 +1045,7 @@ the configuration file in phase 4B.
 | Serena analyses only the real source paths; clojure-lsp has a memory limit | on |
 | Service logs written to `.devenv/logs/` | on, from phase 3 |
 | `pdv svc status` warns when a service's dependencies changed since it started | on, from phase 3 |
-| Cache clear on every start | **unchanged** (`clean_cache = "always"`) |
+| Cache clear on every start | **off**: the caches are kept unless the dependencies changed (`clean_cache = "auto"`, D47); `manage.sh` still clears |
 | Ports bound to all interfaces | **unchanged** |
 | One database shared by all workspaces | **unchanged** (`database = "shared"`) |
 | How an agent is launched | **unchanged**: `pdv agent <client> --ws N` does what `start-coding-agent` does; `--ws new` is added |
@@ -1823,8 +1823,8 @@ leave headroom, and make the error message name the config key to raise.
 
    | Value | Behaviour |
    |---|---|
-   | `always` (default) | Clear on every start, as today. |
-   | `auto` | Clear only when the dependencies changed since the last start. |
+   | `always` | Clear on every start, as today; what Penpot's scripts do when the variable is unset. |
+   | `auto` (pdv's default, D47) | Clear only when the dependencies changed since the last start. |
    | `never` | Keep the cache; clear with `--clean`. |
 
    `auto` compares a stamp file with the current state: a hash of
@@ -1845,8 +1845,8 @@ leave headroom, and make the error message name the config key to raise.
    emscripten flags or the Skia binaries URL, which are environment
    variables.
 
-   The default stays `always` by decision. If `auto` proves reliable, the
-   team can switch the default with one word.
+   pdv sets `auto` (D47), after spike 0.5 found the kept cache safe;
+   Penpot's scripts clear unless the variable is set (D43).
 
    `ref/pdv` has run for months with the caches kept: its default is this
    key's `never`, with `--clean` to clear, and its author proposes that
@@ -3497,7 +3497,7 @@ The execution plan is `new-devenv-release-1.md`. In outline:
 | 1.17 | Rootless Docker: write access granted before the container starts, and after the copy for a copied workspace, by `pdv` | P |
 | 1.2b | Heap limits for backend, shadow-cljs and test JVMs, from measured peaks; `_env` adds to `JAVA_OPTS`, and a limit the caller gives wins over the default | B |
 | 1.3 | shadow-cljs JVMs return memory after the compile peak | B |
-| 1.7 | `clean_cache` (default `always`) with the `auto` stamp, for frontend, wasm and exporter; `--clean` / `--no-clean`. An opt-in experiment, gated by spike 0.5 | C |
+| 1.7 | `clean_cache` with the `auto` stamp, for frontend, wasm and exporter; `--clean` / `--no-clean`. Penpot's scripts clear by default; pdv sets `auto` (spike 0.5, D46, D47) | C |
 
 Track P owns `pdv`'s repository: its code, tests and documents (D39).
 Tracks A, B and C are pull requests to Penpot. Track A owns the
@@ -3859,7 +3859,7 @@ devenv image, and stays on the reference and rootless machines.
 | `manage.sh` | Frozen. Its release builds stay; its devenv commands point to `pdv` for one release once `pdv` covers them, then go (item 3.9, D22). |
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
-| Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46); which value pdv sets is open. The `auto` stamp is the dependencies only; the branch is not in it. |
+| Cache clears on start | Penpot's scripts keep clearing by default; `clean_cache` adds `auto` and `never`, and pdv sets `auto` (D47). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. |
 | Changes to Penpot's scripts | Each sits behind a variable whose default is today's behaviour; pdv sets the variables (D43). |
 | Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |

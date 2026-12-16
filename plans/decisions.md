@@ -1065,3 +1065,26 @@ safe in every case tried, the largest pull included.
 - Building the renderer only when its file is missing, as `ref/pdv`
   does: a switch that changes Rust keeps the old renderer. Cargo runs
   at every start and costs little when nothing changed.
+
+## D47. pdv keeps the compile caches unless the dependencies changed
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.2, 5.3, 5.10, 7
+(item 1.7) and 8; `new-devenv-release-1.md`, the variables and track C.
+
+pdv sets `PENPOT_DEVENV_CLEAN_CACHE=auto` on its starts, unless the
+caller set it: a start keeps the shadow-cljs caches and the renderer's
+build, and clears them when the stamp of C1 says a dependency changed.
+Penpot's scripts still clear when the variable is unset, so
+`./manage.sh run-devenv` clears on every start (D43). `--clean`, or the
+variable set to `always`, clears for one start.
+
+**Why.** Spike 0.5 found no stale output after a restart, a large pull or
+a branch switch, and a restart with nothing changed opens the editor in
+74 s instead of about 165 s (D46). `auto` keeps the clear for the case
+the spike did not try, a dependency change.
+
+**Left out.**
+- `always` for pdv too, with `auto` as each developer's opt-in: every pdv
+  start would pay the cold compile for a risk the spike did not find.
+- `never`, `ref/pdv`'s default: a dependency change would need a
+  `--clean` the developer has to remember.
