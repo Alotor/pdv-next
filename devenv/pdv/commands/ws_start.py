@@ -9,6 +9,8 @@ from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
 NVIDIA_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
+# The script that lets the watches keep their caches, on a branch that has it.
+CACHE_SCRIPT = "scripts/watch-cache"
 
 # Caller variables that reach the start script, for the heap and cache settings.
 FORWARDED_PREFIXES = ("PENPOT_DEVENV_",)
@@ -238,6 +240,10 @@ def run(ctx, args):
     # The tree the container will mount: the checkout when a copy is about to be made from it.
     tree = ctx.checkout if copy_needed or workdir else inst.source_path
     use_branch = selected is not None and services.branch_start(docker, image_name, tree, selected)
+    if args.clean == "never" and not (tree / CACHE_SCRIPT).is_file():
+        print(f"[{inst.name}] note: this branch has no {CACHE_SCRIPT}, so its watches clear their "
+              "compile caches at every start and --no-clean has no effect; the branch needs "
+              "Penpot's devenv scripts (penpot/penpot#13835).")
     network_before = docker.network_id()
     docker.ensure_network()
     reason = recreate_reason(args, docker, inst.container, state, network_before)

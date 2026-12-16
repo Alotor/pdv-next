@@ -198,6 +198,16 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn("cannot be used together", err)
 
+    def test_no_clean_on_a_branch_without_the_cache_script_says_it_has_no_effect(self):
+        r = self.runner()
+        status, out, err = self.start(r, "--no-clean")
+        self.assertEqual(status, 0, err)
+        self.assertIn("--no-clean has no effect", out)
+        (self.ws1 / "scripts").mkdir(exist_ok=True)
+        (self.ws1 / "scripts" / "watch-cache").write_text("")
+        status, out, err = self.start(self.runner(), "--no-clean")
+        self.assertNotIn("--no-clean has no effect", out)
+
     def test_a_running_workspace_says_the_selection_waits_for_the_next_start(self):
         r = fresh_runner(state="running")
         status, out, _ = self.start(r, "--services", "frontend")
