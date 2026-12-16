@@ -151,7 +151,7 @@ builds stay in `manage.sh`:
 |---|---|
 | `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
-| `--services LIST` | starts only these services: a comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`, or `''` for none. `storybook` brings `frontend`, whose watch compiles the storybook build. Needs an image with the `penpot.devenv.start-version` label and a branch with `docker/devenv/files/start-workspace.sh`; without them pdv stops before creating anything and says which to update. `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
+| `--services LIST` | starts only these services: a comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`, or `''` for none. `storybook` brings `frontend`, whose watch compiles the storybook build. When the image's `penpot.devenv.start-version` label and the branch's `docker/devenv/files/start-workspace.sh` support the same version, the branch's script runs; otherwise pdv runs its own copy of it (D49). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |

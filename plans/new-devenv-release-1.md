@@ -542,9 +542,10 @@ phase 3 (D40).
   once, with Python 3.11 on the host. pdv and `manage.sh` use the same containers, volumes, ports and
   infra, so a workspace started by one is stopped, attached or dropped by
   the other.
-- **Image.** `--services` needs the image release, which comes at the
-  end of the plan (D48); an older image refuses it with the `pdv image
-  pull` message, and `pdv ws start` without it keeps working.
+- **Image.** The image release comes at the end of the plan (D48).
+  Until then `--services` runs pdv's own copy of the start script, and
+  after it the branch's script (D49); `pdv ws start` without it runs the
+  image's start, as `manage.sh` does.
 - **Volumes.** None created or changed in this phase.
 - **Heap limits (B).** A developer who hits an `OutOfMemoryError` raises
   the limit for themselves with `PENPOT_DEVENV_<SERVICE>_HEAP`, or with

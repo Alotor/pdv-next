@@ -1104,8 +1104,8 @@ and 4.
 template, 4E.1). An image released after phase 2 would be built,
 checked and published twice, and its users would migrate twice.
 
-**What waits.** Until the release, `pdv ws start --services` refuses the
-published image, and a plain `pdv ws start` runs the image's own start
+**What waits.** Until the release, `pdv ws start --services` runs pdv's
+own start script (D49), and a plain `pdv ws start` runs the image's own start
 script, as `manage.sh` does. The checks that need the new image (the
 lean start, the shared cache, the release builds) run on a locally
 built image, and again on the released one.
@@ -1113,3 +1113,33 @@ built image, and again on the released one.
 **Left out.**
 - An image after phase 2, as section 7 had it: a second build and
   migration for the changes of phases 3 and 4.
+
+## D49. A selection runs the branch's start script when it can, pdv's own otherwise
+
+Date: 2026-12-16. Where: `new-devenv.md`, items 1.26b and the phase 3
+first cuts, the done-when table, section 8; `new-devenv-release-1.md`,
+the image note; the README.
+
+`pdv ws start --services LIST` (or `PENPOT_DEVENV_SERVICES`) runs the
+branch's `docker/devenv/files/start-workspace.sh` through the image's
+stub when the image's `penpot.devenv.start-version` label and the
+branch's version line name the same supported version and the branch's
+script knows every selected service. Otherwise pdv copies its own
+`start-workspace.sh` into the container and runs it, as pdv-next #8 does.
+Both read `PENPOT_DEVENV_SERVICES`. Storybook and frontend-tests bring
+the frontend on either path, from pdv's `NEEDS`.
+
+**Why.** Two designs met when phase 2 was rebased onto main: phase 2's
+refused a selection until the image release (D48), while pdv-next #8 to
+#21 built `pdv svc` on pdv's own script, which works with today's image.
+Refusing would break `svc` until the end of the plan; copying alone
+would leave the branch's script, which follows the checked-out code,
+unused after the release.
+
+**Left out.**
+- Refusing a selection until the image release: `--services` and the
+  `svc` commands would wait for the end of the plan.
+- pdv's script alone: the start would not follow the branch once the
+  image runs it.
+- A message when pdv falls back to its own script: the two scripts open
+  the same windows, so the choice is not the user's to act on.
