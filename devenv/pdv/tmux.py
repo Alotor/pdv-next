@@ -155,11 +155,19 @@ def pane_target(window: str, pane: int | None = None) -> str:
     return base if pane is None else f"{base}.{pane}"
 
 
+# Prefix each line with a host timestamp so `pdv svc logs --since` can filter.
+# stdbuf -oL: without line buffering the log stays empty until the buffer fills.
+_PIPE_STAMP = (
+    "stdbuf -oL -eL bash -c "
+    "'while IFS= read -r line; do "
+    "printf \"[%s] %s\\n\" \"$(date +%Y-%m-%dT%H:%M:%S%z)\" \"$line\"; "
+    "done'"
+)
+
+
 def pipe_pane(docker: Docker, container: str, window: str, log_path: str,
               pane: int | None = None) -> bool:
-    """Append a pane's output to `log_path` inside the container."""
+    """Append a pane's output to `log_path` inside the container (timestamped)."""
     # -o keeps the pipe when the pane command exits (idle shell after crash).
-    # stdbuf -oL: cat fully-buffers when stdout is a file; without it the log
-    # stays empty until the buffer fills or the process exits.
-    cmd = f"stdbuf -oL -eL cat >> {shlex.quote(log_path)}"
+    cmd = f"{_PIPE_STAMP} >> {shlex.quote(log_path)}"
     return _tmux(docker, container, "pipe-pane", "-o", "-t", pane_target(window, pane), cmd).ok

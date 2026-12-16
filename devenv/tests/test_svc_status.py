@@ -166,6 +166,20 @@ class SvcStatusTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         self.assertRegex(out, r"wasm\s+starting\s+wasm")
 
+    def test_plugins_ready_on_vite_build_line(self):
+        windows = "0\tplugins\t1\n"
+        r = runner(windows=windows, capture="built in 42ms.\nwatching for file changes...\n")
+        status, out, err = self.box.run(r, "svc", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertRegex(out, r"plugins\s+ready\s+plugins")
+
+    def test_plugins_starting_before_first_build(self):
+        windows = "0\tplugins\t1\n"
+        r = runner(windows=windows, capture="vite v5.0.0 building...\n")
+        status, out, err = self.box.run(r, "svc", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertRegex(out, r"plugins\s+starting\s+plugins")
+
 
 if __name__ == "__main__":
     unittest.main()
