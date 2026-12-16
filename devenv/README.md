@@ -34,6 +34,7 @@ this repository, not in Penpot (D39).
 | `pdv/permissions.py` | The build and cache paths `penpot` must be able to write, and their repair. |
 | `pdv/remote_backend.py` | `--backend-uri`: the container's nginx rewritten to send the API to a deployed backend. |
 | `pdv/workspaces.py` | The rows of `pdv ws list`, one per workspace container. |
+| `pdv/worktrees.py` | Worktrees beside ws0's checkout in workdir mode (D53): the layout, the git version checks on both sides, what a new worktree copies from the checkout, the rows of `pdv wt list`, the shared pnpm store. |
 | `pdv/settings.py` | The settings pdv gives Penpot's scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D43, D44, D47). |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
@@ -57,6 +58,7 @@ this repository, not in Penpot (D39).
 | `pdv/commands/svc_stop.py` | `pdv svc stop` |
 | `pdv/commands/svc_logs.py` | `pdv svc logs` |
 | `pdv/commands/svc_fix_permissions.py` | `pdv svc fix-permissions` |
+| `pdv/commands/wt_new.py`, `wt_list.py`, `wt_rm.py` | `pdv wt new`, `pdv wt list`, `pdv wt rm` |
 | `pdv/commands/agent.py` | `pdv agent` |
 | `pdv/commands/image_pull.py` | `pdv image pull` |
 | `pdv/commands/image_build.py` | `pdv image build` |

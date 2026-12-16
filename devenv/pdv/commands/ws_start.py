@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from .. import agents, config_js, image, infra, remote_backend, rootless, services, settings, tmux, workspace
+from .. import agents, config_js, image, infra, remote_backend, rootless, services, settings, tmux, workspace, worktrees
 from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
@@ -207,6 +207,9 @@ def run(ctx, args):
     if n == 0 and args.sync:
         raise PdvError("--sync copies the live repository into wsN; ws0 is the live repository", 2)
     workdir = workspace.check_workdir(ctx.run, ctx.checkout, args.workdir) if args.workdir else None
+    if workdir:
+        # Every checkout in the workdir installs from one pnpm store, on the same mount, so pnpm hard-links.
+        session.append(worktrees.store_env())
     copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir())
     if copy_needed:
         workspace.check_sync(ctx.checkout, inst)

@@ -3824,6 +3824,15 @@ everyone with the image release (D48).
 | 4G.3 | git 2.48 or later in the image, from trixie-backports (2.53); on the Penpot branch, released with the image (D48) |
 | 4G.4 | The agents' skill (4A.4): in workdir mode, a task goes in a `pdv wt` worktree; a task that changes the backend, the schema or the API asks for a workspace |
 
+**Where it stands.** 4G.1 runs on the host: `pdv wt new/list/rm`, and the
+shared store in workdir mode's session. From the container it waits for
+pdv there (section 8, Open); until then an agent in the container makes
+its worktrees with plain git, which `worktree.useRelativePaths`, set by
+the first `pdv wt new`, makes relative. 4G.3 is on the Penpot branch.
+Building and serving a worktree's frontend is item 3.10's: the frontend
+watch builds the renderer at every start, which a worktree with the
+renderer's output copied in must skip.
+
 **Done when**
 
 | What | How to check |

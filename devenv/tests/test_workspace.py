@@ -134,6 +134,19 @@ class WorkdirTest(unittest.TestCase):
         self.assertEqual(call.env["PENPOT_WORKDIR"], str(self.workdir))
         self.assertEqual(call.env["PENPOT_SOURCE_PATH"], str(self.checkout))
 
+    def test_every_checkout_in_the_workdir_installs_from_one_pnpm_store(self):
+        store = "pnpm_config_store_dir=/home/penpot/workdir/.pnpm-store"
+        r = self.runner()
+        status, _, err = self.box.run(r, "ws", "start", "--workdir", str(self.workdir), env=self.env)
+        self.assertEqual(status, 0, err)
+        [start] = r.find(lambda a: a[:2] == ["docker", "exec"] and a[-1] == "/home/start-tmux.sh")
+        self.assertIn(store, start.argv)
+        r = self.runner()
+        status, _, err = self.box.run(r, "ws", "start")
+        self.assertEqual(status, 0, err)
+        [start] = r.find(lambda a: a[:2] == ["docker", "exec"] and a[-1] == "/home/start-tmux.sh")
+        self.assertNotIn(store, start.argv)
+
     def test_another_checkout_is_refused(self):
         r = self.runner()
         status, _, err = self.box.run(r, "ws", "start", "--workdir", str(self.workdir))
