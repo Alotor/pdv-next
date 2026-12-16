@@ -1415,3 +1415,57 @@ into the worktrees. `git clean -ffdx` in the checkout removes them
   manage.sh's layout of copies.
 - Only `.git/info/exclude`, without Penpot's `.gitignore` rule: Serena
   may not read it, and every checkout would need pdv to write it.
+
+## D56. `pdv serve`: a worktree built once or watched, through the checkout's `select-worktree`
+
+Date: 2026-12-17. Where: `new-devenv.md`, sections 5.11 and 7 (item
+3.10, phase 4G); `README.md`; `devenv/pdv/serving.py`,
+`devenv/pdv/commands/serve.py`; Penpot's `select-worktree`,
+`frontend/scripts/clear-caches` and `frontend/scripts/build-wasm-for-watch`,
+on `alotor-pdv-changes`.
+
+`pdv serve NAME` makes the workspace's nginx serve a worktree's
+frontend against the running backend; `pdv serve penpot` serves the
+checkout again.
+
+- Without `--watch`, pdv builds the worktree's frontend once in the
+  container, as the watch builds it (install, assets, `shadow-cljs
+  compile main worker`, libs), with the watch's heap, then selects it.
+  A failed build selects nothing.
+- With `--watch`, the one frontend watch moves: pdv stops the
+  checkout's, opens the window in the worktree with the start lines of
+  the frontend service, waits until it is ready, then selects it. `pdv
+  serve penpot` moves it back.
+- pdv runs the checkout's `docker/devenv/files/select-worktree` when
+  the branch has it, the image's otherwise, so a branch's version
+  applies without an image release, as D49's start does. Penpot's
+  script now also finds `~/penpot/.worktrees/NAME`.
+- `select-worktree` returns once nginx has the reload signal; pdv waits
+  until the workers that read the old configuration are replaced.
+- A worktree whose renderer output `pdv wt new` copied, with the same
+  `render-wasm/` tree since, starts its watch with
+  `PENPOT_DEVENV_WASM_BUILD=false`: Penpot's `clear-caches` keeps the
+  output and `build-wasm-for-watch` skips the cargo build. Unset, the
+  watch clears and builds as before (D43). The one-off build skips it
+  the same way.
+
+**Why.** Spike 0.32 measured both ways of following a worktree: a
+build costs about 30 s for any change, a watch 32 s to start and 1 s
+per change. Review wants the first, editing the second, and the memory
+of one watch. The renderer skip matters most: without it a worktree's
+first watch compiled the renderer from scratch (909 MB of cargo output
+seen on ws2).
+
+**Cost.** Each `pdv serve NAME` without `--watch` builds again, about
+30 s even with nothing changed. A worktree whose `render-wasm/` differs
+builds its own renderer, the first time from scratch. While the watch
+runs in a worktree, the checkout is served from its last build.
+
+**Left out.**
+- pdv writing nginx's snippet itself: Penpot's script already checks
+  the candidate and restores the old one on a failed reload.
+- A second frontend watch for the worktree: the memory D53 saves.
+- Sharing the checkout's cargo target with the worktree: the
+  checkout's next build would recompile the renderer crate, whose
+  path differs.
+

@@ -18,8 +18,9 @@ def run(ctx, args):
     if row is None:
         raise PdvError(f"no worktree {args.name} in {lay.folder}; see pdv wt list")
     if row.served:
-        raise PdvError(f"ws{lay.n}'s nginx serves {args.name}; serve another checkout first "
-                       f"(select-worktree penpot, inside ws{lay.n})")
+        raise PdvError(f"ws{lay.n}'s nginx serves {args.name}; serve the checkout first: pdv serve penpot")
+    if row.watched:
+        raise PdvError(f"the frontend watch runs in {args.name}; move it back first: pdv serve penpot")
     if row.changes and not args.force:
         raise PdvError(f"{args.name} has uncommitted changes; commit them, or remove it anyway with --force")
     argv = ["git", "-C", str(lay.checkout), "worktree", "remove"] + (["--force"] if args.force else [])

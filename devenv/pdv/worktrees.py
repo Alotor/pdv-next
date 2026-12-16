@@ -31,6 +31,10 @@ CACHE = ["frontend/.shadow-cljs", ".devenv/run/frontend-shadow.stamp"]
 # The renderer's build output, usable when render-wasm/ is the same.
 RENDERER_OUTPUT = ["frontend/resources/public/js/render-wasm.*", "frontend/src/app/render_wasm/api/shared.js",
                    "exporter/src/app/wasm/shared.js"]
+# The frontend watch's stamp for the renderer output, which keeps it uncleared.
+RENDERER_STAMP = ".devenv/run/frontend-wasm.stamp"
+# The render-wasm/ tree a worktree's copied renderer output was built from.
+RENDERER_TREE = ".devenv/run/renderer-tree"
 # A worktree's name: one folder, as select-worktree accepts it.
 NAME = re.compile(r"[A-Za-z0-9._-]+")
 
@@ -65,6 +69,7 @@ class WorktreeRow:
     stale: bool
     served: bool
     size_kib: int | None
+    watched: bool = False
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -197,7 +202,12 @@ def prepare(ctx, lay: Layout, path: Path) -> list[str]:
     if outputs and renderer_matches(ctx, lay, path):
         for f in outputs:
             copy_path(ctx, f, path / f.relative_to(lay.checkout))
-        notes.append("renderer output copied from the checkout")
+        if (lay.checkout / RENDERER_STAMP).is_file():
+            copy_path(ctx, lay.checkout / RENDERER_STAMP, path / RENDERER_STAMP)
+        tree = git(ctx, "rev-parse", "HEAD:render-wasm", cwd=path).stdout.strip()
+        (path / RENDERER_TREE).parent.mkdir(parents=True, exist_ok=True)
+        (path / RENDERER_TREE).write_text(tree + "\n")
+        notes.append("renderer output copied from the checkout; the worktree's frontend watch keeps it")
     else:
         notes.append("renderer not copied (render-wasm/ differs or is not built); "
                      "the first frontend build builds it")
@@ -264,7 +274,10 @@ def rows(ctx, lay: Layout, with_sizes: bool = True) -> list[WorktreeRow]:
     found_entries = entries(ctx, lay)
     paths = [Path(e["worktree"]) for e in found_entries]
     disk = sizes(ctx, lay, [p for p in paths if p.is_dir()]) if with_sizes else {}
+    from .serving import watched  # serving imports this module
     serving = served(ctx, lay)
+    container = ctx.instance(lay.n).container
+    watch = watched(ctx.docker, container) if serving is not None else None
     found = []
     for entry, path in zip(found_entries, paths):
         inside = path.parent == lay.folder
@@ -278,7 +291,7 @@ def rows(ctx, lay: Layout, with_sizes: bool = True) -> list[WorktreeRow]:
             name=path.name if inside else str(path), path=str(path), branch=branch,
             head=entry.get("HEAD", "")[:10], changes=changes, stale=stale,
             served=inside and serving is not None and serving.endswith(f"/{FOLDER}/{path.name}"),
-            size_kib=disk.get(path)))
+            size_kib=disk.get(path), watched=inside and watch == path.name))
     return found
 
 

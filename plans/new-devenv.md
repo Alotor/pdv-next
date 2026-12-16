@@ -1981,8 +1981,9 @@ output and in caches that every workspace downloads again.
      candidate, reloads, and restores the old file if the reload fails.
      `pdv serve NAME` runs it from the host or the container; `pdv
      serve` alone prints the checkout being served, and `pdv svc status`
-     names it too (section 5.5). Item 3.10. A worktree in the checkout's
-     `.worktrees/` needs the command to look there too.
+     names it too (section 5.5). Item 3.10. The command also finds a
+     worktree in the checkout's `.worktrees/`, and pdv runs the
+     checkout's copy of it when the branch has one (D56).
    - **Worktrees in a workspace's checkout** (D53, D55, journey 6.14).
      Any workspace holds a worktree per light task in its checkout's
      `.worktrees/NAME`: `DIR/penpot/.worktrees` for ws0 in workdir mode,
@@ -3636,6 +3637,7 @@ re-opened from zero.
 | Registry: `media-processor`, `wasm`, `plugins`, `frontend-tests` (start/stop/status/ensure + start-workspace.sh) | pdv-next #19 | frontend-tests `:test` build inside shadow |
 | Ensure needs (storybook / frontend-tests → frontend); exporter both panes piped + failed if either idle | pdv-next #20 | — |
 | Log line timestamps + `--since` filter; plugins ready_log (`built in` / `watching for file changes`) | pdv-next #21 | — |
+| `pdv serve [NAME] [--watch]` (3.10): a worktree's frontend built once and served, or the frontend watch moved to it and back; the checkout's `select-worktree` run when it has one, and the wait for nginx's new workers; `svc status` and `wt list` name the served and watched checkout; `wt rm` refuses either (D56) | pdv-next, branch `worktree-model` | from inside the container; a build skipped when nothing changed since the last one |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without
@@ -3844,10 +3846,10 @@ host, two installs sharing the checkout's store. From the container `pdv wt` wai
 pdv there (section 8, Open); until then an agent in the container makes
 its worktrees with plain git, which `worktree.useRelativePaths`, set by
 the first `pdv wt new`, makes relative. 4G.3 is on `alotor-devenv-git`.
-Building and serving a worktree's frontend is item 3.10's: the frontend
-watch builds the renderer at every start, which a worktree with the
-renderer's output copied in must skip, and `select-worktree` looks only
-in the workdir.
+Serving a worktree, item 3.10, runs on the host (D56), checked on ws2: a
+build of a worktree with one change in 54 s, its install included; the
+watch moved to the worktree and back in about 35 s each way, a `.cljs`
+edit served within 1 s, the copied renderer kept with no cargo build.
 
 **Done when**
 

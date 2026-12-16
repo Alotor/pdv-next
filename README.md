@@ -152,6 +152,10 @@ pdv wt new pr-1234 --pr 1234   # pull request 1234 as branch pr/1234
 pdv wt new fix-tooltip -b fix/tooltip
 pdv wt list                    # branch, size, served, uncommitted changes
 pdv wt rm pr-1234              # the branch stays
+pdv serve pr-1234              # build it once and serve it at the workspace's address
+pdv serve fix-tooltip --watch  # move the frontend watch to it, for editing
+pdv serve penpot               # serve the checkout again, its watch back
+pdv serve                      # what is served, and where the watch runs
 ```
 
 Run them from the workspace's checkout, or a worktree of it. The
@@ -171,6 +175,16 @@ hard links. Git ignores `.worktrees/` (Penpot's `.gitignore`, or
 `.git/info/exclude` on an older branch), so a new workspace copy leaves
 the worktrees behind; `pdv ws start --sync` is refused while a copy has
 worktrees.
+
+`pdv serve NAME` serves a worktree's frontend against the workspace's
+backend and data: a one-off build (about 30 s with the copied compile
+cache), or with `--watch` the one frontend watch, moved from the
+checkout (about 35 s, then about 1 s per change). The worktree keeps
+the copied renderer output while its `render-wasm/` is the checkout's,
+so neither runs cargo. The branch needs Penpot's `select-worktree` that
+knows `.worktrees/` and `PENPOT_DEVENV_WASM_BUILD`, both on
+`alotor-pdv-changes`. `pdv wt rm` refuses a worktree that is served or
+watched.
 
 A branch that changes the backend, the schema or the API needs a
 workspace: a worktree runs its workspace's backend.
@@ -199,6 +213,7 @@ workspace: a worktree runs its workspace's backend.
 | `pdv wt new NAME [REF] [-b BRANCH] [--pr N]` | Makes a worktree at `<checkout>/.worktrees/NAME` with relative paths, after checking git 2.48 on the host and in the workspace's container or image; links the checkout's pnpm store and copies the checkout's compile cache, `config.js` and renderer output in. |
 | `pdv wt list [--json]` | The worktrees: branch, the disk each adds beyond the shared pnpm store, whether the workspace's nginx serves it, uncommitted changes; links the pnpm store of those made with plain git. |
 | `pdv wt rm NAME [--force]` | Removes a worktree, git-ignored files included; refused with uncommitted changes unless `--force`, and while it is served. The branch stays. |
+| `pdv serve [NAME] [--watch]` | Serves a worktree's frontend (`.worktrees/NAME`) or the checkout's (`penpot`) through the workspace's nginx: built once, or with `--watch` the frontend watch moved to it; without NAME, what is served and where the watch runs. |
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |

@@ -103,6 +103,8 @@ class WtNewTest(WtBase):
                     "frontend/src/app/render_wasm/api/shared.js"):
             self.assertTrue((wt / rel).is_file(), rel)
         self.assertIn("renderer output copied", out)
+        self.assertEqual((wt / ".devenv/run/renderer-tree").read_text().strip(),
+                         git(wt, "rev-parse", "HEAD:render-wasm").strip())
 
     def test_the_renderer_is_not_copied_when_render_wasm_differs(self):
         co = self.box.checkout

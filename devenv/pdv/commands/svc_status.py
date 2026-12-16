@@ -2,7 +2,7 @@
 
 import json
 
-from .. import services
+from .. import serving, services, worktrees
 from ..command import Command, PdvError, add_ws
 
 
@@ -41,6 +41,11 @@ def run(ctx, args):
         print(json.dumps([r.as_dict() for r in rows], indent=2))
     else:
         print(format_text(inst.name, rows), end="")
+        served = serving.name_of(worktrees.served(ctx, worktrees.Layout(inst.source_path, n)))
+        watch = serving.watched(ctx.docker, inst.container)
+        # Named only when a worktree is served or watched; the checkout is the usual case.
+        if served != serving.CHECKOUT or watch not in (None, serving.CHECKOUT):
+            print(f"  serving {served}" + (f"; the frontend watch runs in {watch}" if watch else ""))
     return 1 if any(r.state == "failed" for r in rows) else 0
 
 
