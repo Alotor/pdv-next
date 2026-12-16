@@ -1,6 +1,7 @@
 """The tmux session inside a workspace's container."""
 
 import re
+import shlex
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -146,3 +147,12 @@ def capture_pane(docker: Docker, container: str, window: str, start: int = -400)
     """Recent pane text, or None when the window is missing."""
     r = _tmux(docker, container, "capture-pane", "-p", "-t", target(window), "-S", str(start))
     return r.stdout if r.ok else None
+
+
+def pipe_pane(docker: Docker, container: str, window: str, log_path: str) -> bool:
+    """Append the window's pane output to `log_path` inside the container."""
+    # -o keeps the pipe when the pane command exits (idle shell after crash).
+    # stdbuf -oL: cat fully-buffers when stdout is a file; without it the log
+    # stays empty until the buffer fills or the process exits.
+    cmd = f"stdbuf -oL -eL cat >> {shlex.quote(log_path)}"
+    return _tmux(docker, container, "pipe-pane", "-o", "-t", target(window), cmd).ok

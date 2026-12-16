@@ -11,10 +11,11 @@ backend and frontend.
 """
 
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import readiness, tmux
+from . import devenv_dir, locks, logs, readiness, tmux
 from .command import PdvError
 from .docker import Docker
 
@@ -167,7 +168,8 @@ def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
                 env=env, detach=True)
 
 
-def _classify(docker: Docker, container: str, name: str, window: tmux.Window | None) -> StatusRow:
+def _classify(docker: Docker, container: str, name: str, window: tmux.Window | None,
+              source: Path | None = None) -> StatusRow:
     if window is None:
         return StatusRow(name, "stopped")
     if tmux.pane_dead(docker, container, window.name) is True:
@@ -181,12 +183,14 @@ def _classify(docker: Docker, container: str, name: str, window: tmux.Window | N
         return StatusRow(name, "starting", window.name, window.panes,
                          waiting_for=f"{BACKEND_URL}/readyz")
     if name == "frontend":
-        state, build, waiting = readiness.frontend_probe(docker, container, window.name)
+        state, build, waiting = readiness.frontend_probe(
+            docker, container, window.name, source=source)
         return StatusRow(name, state, window.name, window.panes, build=build, waiting_for=waiting)
     return StatusRow(name, "running", window.name, window.panes)
 
 
-def status_rows(docker: Docker, container: str) -> list[StatusRow] | None:
+def status_rows(docker: Docker, container: str,
+                source: Path | None = None) -> list[StatusRow] | None:
     """One row per known service from the tmux session, or None if there is none."""
     windows = tmux.list_windows(docker, container)
     if windows is None:
@@ -196,7 +200,7 @@ def status_rows(docker: Docker, container: str) -> list[StatusRow] | None:
         name = WINDOW_TO_SERVICE.get(window.name)
         if name and name not in by_service:
             by_service[name] = window
-    return [_classify(docker, container, name, by_service.get(name)) for name in KNOWN]
+    return [_classify(docker, container, name, by_service.get(name), source) for name in KNOWN]
 
 
 def require_known(names: list[str]) -> list[str]:
@@ -263,10 +267,14 @@ def stop(docker: Docker, container: str, names: list[str]) -> list[str]:
 
 
 def start(docker: Docker, container: str, names: list[str],
-          environ: dict[str, str] | None = None) -> list[str]:
+          environ: dict[str, str] | None = None,
+          source: Path | None = None,
+          locked: bool = False) -> list[str]:
     """Open tmux windows for stopped services and send their start lines. Returns started names."""
     names = require_known(names)
     environ = environ or {}
+    if source is not None:
+        devenv_dir.ensure_layout(source)
     tmux.ensure_session(docker, container)
     by_service = _windows_by_service(docker, container) or {}
 
@@ -274,35 +282,39 @@ def start(docker: Docker, container: str, names: list[str],
     for name in names:
         if name in by_service:
             continue
-        window = SERVICE_TO_WINDOW[name]
-        if not tmux.new_window(docker, container, window):
-            raise PdvError(f"could not create the tmux window for {name}")
-        lines = list(START_LINES[name])
-        if name == "serena":
-            ctx = environ.get("SERENA_CONTEXT", "desktop-app")
-            lines = [
-                f"serena start-mcp-server --transport streamable-http --port 14281 "
-                f"--project penpot --context {ctx} --host 0.0.0.0",
-            ]
-        for line in lines:
-            if not tmux.send_line(docker, container, window, line):
-                raise PdvError(f"could not send start commands to {name}")
-        if name == "exporter":
-            if not tmux.split_window(docker, container, window):
-                raise PdvError("could not split the exporter window")
-            for line in EXPORTER_SECOND_PANE:
+        hold = nullcontext() if locked or source is None else locks.service_lock(source, name)
+        with hold:
+            window = SERVICE_TO_WINDOW[name]
+            if not tmux.new_window(docker, container, window):
+                raise PdvError(f"could not create the tmux window for {name}")
+            logs.rotate_and_pipe(docker, container, name, window)
+            lines = list(START_LINES[name])
+            if name == "serena":
+                ctx = environ.get("SERENA_CONTEXT", "desktop-app")
+                lines = [
+                    f"serena start-mcp-server --transport streamable-http --port 14281 "
+                    f"--project penpot --context {ctx} --host 0.0.0.0",
+                ]
+            for line in lines:
                 if not tmux.send_line(docker, container, window, line):
-                    raise PdvError("could not start the exporter's second pane")
-        # Avoid a false "failed" (idle shell) while bashrc settles and the
-        # command has not forked yet; ensure's wait loop classifies next.
-        tmux.wait_pane_busy(docker, container, window, timeout=30)
-        started.append(name)
+                    raise PdvError(f"could not send start commands to {name}")
+            if name == "exporter":
+                if not tmux.split_window(docker, container, window):
+                    raise PdvError("could not split the exporter window")
+                for line in EXPORTER_SECOND_PANE:
+                    if not tmux.send_line(docker, container, window, line):
+                        raise PdvError("could not start the exporter's second pane")
+            # Avoid a false "failed" (idle shell) while bashrc settles and the
+            # command has not forked yet; ensure's wait loop classifies next.
+            tmux.wait_pane_busy(docker, container, window, timeout=30)
+            started.append(name)
     return started
 
 
-def _service_row(docker: Docker, container: str, name: str) -> StatusRow:
+def _service_row(docker: Docker, container: str, name: str,
+                 source: Path | None = None) -> StatusRow:
     by_service = _windows_by_service(docker, container) or {}
-    return _classify(docker, container, name, by_service.get(name))
+    return _classify(docker, container, name, by_service.get(name), source)
 
 
 def _ensure_exit_for_ready(row: StatusRow, url: str | None) -> EnsureResult:
@@ -314,44 +326,47 @@ def _ensure_exit_for_ready(row: StatusRow, url: str | None) -> EnsureResult:
 
 def _ensure_one(docker: Docker, container: str, name: str,
                 environ: dict[str, str] | None, timeout: float,
-                url: str | None) -> EnsureResult:
-    row = _service_row(docker, container, name)
-    if row.state == "ready":
-        return _ensure_exit_for_ready(row, url)
-    if row.state == "failed":
-        stop(docker, container, [name])
-        start(docker, container, [name], environ)
-    elif row.state == "stopped":
-        start(docker, container, [name], environ)
-
-    deadline = time.monotonic() + timeout
-    try:
-        while True:
-            row = _service_row(docker, container, name)
-            if row.state == "ready":
-                return _ensure_exit_for_ready(row, url)
-            if row.state in ("failed", "stopped"):
-                return EnsureResult(name, "failed", 4)
-            if time.monotonic() >= deadline:
-                return EnsureResult(
-                    name, "starting", 5,
-                    waiting_for=row.waiting_for or "readiness",
-                )
-            time.sleep(ENSURE_POLL)
-    except KeyboardInterrupt:
-        # Ctrl-C on the host only killed the waiter before; the pane kept
-        # starting. Stop the window so a later ensure starts clean.
-        try:
+                url: str | None, source: Path | None) -> EnsureResult:
+    hold = locks.service_lock(source, name) if source is not None else nullcontext()
+    with hold:
+        row = _service_row(docker, container, name, source)
+        if row.state == "ready":
+            return _ensure_exit_for_ready(row, url)
+        if row.state == "failed":
             stop(docker, container, [name])
-        except PdvError:
-            pass
-        raise
+            start(docker, container, [name], environ, source=source, locked=True)
+        elif row.state == "stopped":
+            start(docker, container, [name], environ, source=source, locked=True)
+
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                row = _service_row(docker, container, name, source)
+                if row.state == "ready":
+                    return _ensure_exit_for_ready(row, url)
+                if row.state in ("failed", "stopped"):
+                    return EnsureResult(name, "failed", 4)
+                if time.monotonic() >= deadline:
+                    return EnsureResult(
+                        name, "starting", 5,
+                        waiting_for=row.waiting_for or "readiness",
+                    )
+                time.sleep(ENSURE_POLL)
+        except KeyboardInterrupt:
+            # Ctrl-C on the host only killed the waiter before; the pane kept
+            # starting. Stop the window so a later ensure starts clean.
+            try:
+                stop(docker, container, [name])
+            except PdvError:
+                pass
+            raise
 
 
 def ensure(docker: Docker, container: str, names: list[str],
            environ: dict[str, str] | None = None,
            timeout: float = DEFAULT_ENSURE_TIMEOUT,
-           urls: dict[str, str] | None = None) -> list[EnsureResult]:
+           urls: dict[str, str] | None = None,
+           source: Path | None = None) -> list[EnsureResult]:
     """Start each service if needed and wait until ready (backend, frontend)."""
     names = require_known(names)
     unsupported = [n for n in names if n not in ENSURE_READY]
@@ -362,9 +377,11 @@ def ensure(docker: Docker, container: str, names: list[str],
             f"(not yet: {', '.join(unsupported)})",
             2,
         )
+    if source is not None:
+        devenv_dir.ensure_layout(source)
     urls = urls or {}
     results = []
     for name in names:
         url = urls.get(name, BACKEND_URL if name == "backend" else None)
-        results.append(_ensure_one(docker, container, name, environ, timeout, url))
+        results.append(_ensure_one(docker, container, name, environ, timeout, url, source))
     return results

@@ -32,7 +32,7 @@ def run(ctx, args):
         raise PdvError(f"[{inst.name}] is not running"
                        + ("." if state is None else f" (state: {state})."), 1)
 
-    rows = services.status_rows(ctx.docker, inst.container)
+    rows = services.status_rows(ctx.docker, inst.container, source=inst.source_path)
     if rows is None:
         raise PdvError(f"[{inst.name}] has no tmux session yet.", 1)
 

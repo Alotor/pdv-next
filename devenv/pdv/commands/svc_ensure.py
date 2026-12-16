@@ -48,7 +48,8 @@ def run(ctx, args):
     }
     try:
         results = services.ensure(ctx.docker, inst.container, wanted, ctx.environ,
-                                  timeout=args.timeout, urls=urls)
+                                  timeout=args.timeout, urls=urls,
+                                  source=inst.source_path)
     except KeyboardInterrupt:
         print(f"[{inst.name}] interrupted; stopped {', '.join(wanted)}.", flush=True)
         return 130
