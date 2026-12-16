@@ -4,7 +4,8 @@
 # Start-up variables (read when set; unset means today's behaviour):
 #
 #   PENPOT_DEVENV_SERVICES   comma list of frontend, storybook, exporter,
-#                            backend, mcp, serena; empty for no service at all
+#                            backend, mcp, serena, media-processor, wasm,
+#                            plugins, frontend-tests; empty for no service at all
 #   PENPOT_DEVENV_BACKEND_HEAP    a JVM size for the backend
 #   PENPOT_DEVENV_FRONTEND_HEAP   a JVM size for shadow-cljs
 #   PENPOT_DEVENV_EXPORTER_HEAP   a JVM size for the exporter
@@ -182,6 +183,58 @@ if service_selected serena; then
         tmux select-window -t "$PENPOT_TMUX_SESSION:serena"
     fi
     tmux send-keys -t "$PENPOT_TMUX_SESSION" "serena start-mcp-server --transport streamable-http --port 14281 --project penpot --context ${SERENA_CONTEXT} --host 0.0.0.0" enter
+fi
+
+if service_selected media-processor; then
+    if [ "$first_window" = 1 ]; then
+        tmux rename-window -t "$PENPOT_TMUX_SESSION:0" 'media-processor'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:0"
+        first_window=0
+    else
+        tmux new-window -t "$PENPOT_TMUX_SESSION" -n 'media-processor'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:media-processor"
+    fi
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" 'cd penpot/media-processor' enter C-l
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" 'pnpm run start:dev' enter
+fi
+
+if service_selected wasm; then
+    if [ "$first_window" = 1 ]; then
+        tmux rename-window -t "$PENPOT_TMUX_SESSION:0" 'wasm'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:0"
+        first_window=0
+    else
+        tmux new-window -t "$PENPOT_TMUX_SESSION" -n 'wasm'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:wasm"
+    fi
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" 'cd penpot/render-wasm' enter C-l
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" './watch frontend' enter
+fi
+
+if service_selected plugins; then
+    if [ "$first_window" = 1 ]; then
+        tmux rename-window -t "$PENPOT_TMUX_SESSION:0" 'plugins'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:0"
+        first_window=0
+    else
+        tmux new-window -t "$PENPOT_TMUX_SESSION" -n 'plugins'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:plugins"
+    fi
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" 'cd penpot/plugins' enter C-l
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" 'pnpm --filter @penpot/plugins-runtime run build:watch' enter
+fi
+
+if service_selected frontend-tests; then
+    if [ "$first_window" = 1 ]; then
+        tmux rename-window -t "$PENPOT_TMUX_SESSION:0" 'frontend-tests'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:0"
+        first_window=0
+    else
+        tmux new-window -t "$PENPOT_TMUX_SESSION" -n 'frontend-tests'
+        tmux select-window -t "$PENPOT_TMUX_SESSION:frontend-tests"
+    fi
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" 'cd penpot/frontend' enter C-l
+    tmux send-keys -t "$PENPOT_TMUX_SESSION" "nodemon -C -d 2 -w target/tests --exec 'node target/tests/test.js'" enter
 fi
 
 # A selected list that named nothing usable left window 0 as a blank shell.

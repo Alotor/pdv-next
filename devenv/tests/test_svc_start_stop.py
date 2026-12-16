@@ -63,6 +63,15 @@ class SvcStopTest(unittest.TestCase):
         kills = [a for a in r.argvs() if KILL(a)]
         self.assertEqual(len(kills), 2)
 
+    def test_stopping_frontend_also_stops_frontend_tests(self):
+        wins = windows_text((0, "frontend watch", 1), (1, "frontend-tests", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "stop", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("frontend-tests", out)
+        kills = [a for a in r.argvs() if KILL(a)]
+        self.assertEqual(len(kills), 2)
+
     def test_already_stopped(self):
         wins = windows_text((0, "backend", 1))
         r = base_runner(windows=wins)
@@ -120,6 +129,16 @@ class SvcStartTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         self.assertTrue([a for a in r.argvs() if SPLIT(a)])
         self.assertTrue(any("wait-and-start.sh" in part for a in r.argvs() if SEND(a) for part in a))
+
+    def test_starts_media_processor(self):
+        wins = windows_text((0, "shell", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "media-processor")
+        self.assertEqual(status, 0, err)
+        self.assertIn("started media-processor", out)
+        self.assertTrue([a for a in r.argvs() if NEW(a) and "media-processor" in a])
+        self.assertTrue(any("pnpm run start:dev" in part
+                            for a in r.argvs() if SEND(a) for part in a))
 
     def test_creates_session_when_missing(self):
         r = base_runner(windows=None)

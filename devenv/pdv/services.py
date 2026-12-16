@@ -19,13 +19,17 @@ from .command import PdvError
 from .docker import Docker
 from .instance import Ports
 
-# Names `--services` accepts in phase 2. Modes (`frontend:static`) come in phase 3.
-KNOWN = ("frontend", "storybook", "exporter", "backend", "mcp", "serena")
+# Names `--services` accepts. Modes (`frontend:static`) come later in phase 3.
+KNOWN = (
+    "frontend", "storybook", "exporter", "backend", "mcp", "serena",
+    "media-processor", "wasm", "plugins", "frontend-tests",
+)
 
 ENSURE_READY = frozenset(KNOWN)
 
 BACKEND_URL = "http://127.0.0.1:6060"
 EXPORTER_URL = readiness.EXPORTER_HTTP
+MEDIA_PROCESSOR_URL = readiness.MEDIA_PROCESSOR_HTTP
 DEFAULT_ENSURE_TIMEOUT = 300.0
 ENSURE_POLL = 1.0
 LOG_TAIL_LINES = 40
@@ -38,12 +42,16 @@ WINDOW_TO_SERVICE = {
     "backend": "backend",
     "mcp": "mcp",
     "serena": "serena",
+    "media-processor": "media-processor",
+    "wasm": "wasm",
+    "plugins": "plugins",
+    "frontend-tests": "frontend-tests",
 }
 SERVICE_TO_WINDOW = {service: window for window, service in WINDOW_TO_SERVICE.items()}
 
 # Stopping a service also stops these (section 5.4).
 DEPENDENTS = {
-    "frontend": ("storybook",),
+    "frontend": ("storybook", "frontend-tests"),
 }
 
 # Shell lines sent into a new window. Use ~/… : tmux new-window from docker exec
@@ -55,6 +63,14 @@ START_LINES = {
     "backend": ("cd ~/penpot/backend", "./scripts/start-dev"),
     "mcp": ("cd ~/penpot/mcp", "./scripts/start-mcp-devenv"),
     "serena": (),  # filled in start() with SERENA_CONTEXT
+    "media-processor": ("cd ~/penpot/media-processor", "pnpm run start:dev"),
+    "wasm": ("cd ~/penpot/render-wasm", "./watch frontend"),
+    "plugins": ("cd ~/penpot/plugins",
+                "pnpm --filter @penpot/plugins-runtime run build:watch"),
+    "frontend-tests": (
+        "cd ~/penpot/frontend",
+        "nodemon -C -d 2 -w target/tests --exec 'node target/tests/test.js'",
+    ),
 }
 EXPORTER_SECOND_PANE = ("cd ~/penpot/exporter", "./scripts/wait-and-start.sh")
 

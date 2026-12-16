@@ -3544,9 +3544,10 @@ re-opened from zero.
 | `pdv svc start` / `stop`: open or kill tmux windows; `~/penpot/…` paths; stop frontend also stops storybook | pdv-next #11 | start from inside the container |
 | `pdv svc ensure backend` / `frontend`: `/readyz` and shadow `:main`/`:worker` (pane capture); idle shell or pane dead → `failed`; Ctrl-C on ensure stops the window; exit 0/2/3/4/5/130 | pdv-next #14 | — |
 | `pdv svc logs` + pipe-pane into `.devenv/logs/`; per-service `flock` on start/ensure; `.devenv/.gitignore` | pdv-next #15 | `--since` with real timestamps; exporter both panes; start from inside the container |
-| `pdv svc ensure` for all known services; exit 4/5 include log tail; status probes for storybook/exporter/mcp/serena | pdv-next #16 | media-processor/wasm/… registry; ensure needs (storybook→frontend) |
+| `pdv svc ensure` for all known services; exit 4/5 include log tail; status probes for storybook/exporter/mcp/serena | pdv-next #16 | ensure needs (storybook→frontend); exporter both panes |
 | `pdv ws list [--json]`: every container; running → svc status; exited 0/143 stopped, other exit → failed + docker log tail | pdv-next #17 | branch/memory/RSS; status window and tmux menu (3.5) |
-| `pdv svc fix-permissions`: chown/chmod build+cache paths penpot cannot write (writability test, not ownership) | this branch | `/opt/cargo` tune; wire cache-clear failure message to name this command |
+| `pdv svc fix-permissions`: chown/chmod build+cache paths penpot cannot write (writability test, not ownership) | pdv-next #18 | `/opt/cargo` tune; wire cache-clear failure message to name this command |
+| Registry: `media-processor`, `wasm`, `plugins`, `frontend-tests` (start/stop/status/ensure + start-workspace.sh) | this branch | frontend-tests `:test` build inside shadow; ensure needs; plugins ready_log |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without

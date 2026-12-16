@@ -42,6 +42,7 @@ def ensure_urls(inst) -> dict[str, str]:
         "exporter": services.EXPORTER_URL,
         "mcp": f"http://localhost:{p.mcp}/mcp",
         "serena": f"http://localhost:{p.serena}",
+        "media-processor": services.MEDIA_PROCESSOR_URL,
     }
 
 

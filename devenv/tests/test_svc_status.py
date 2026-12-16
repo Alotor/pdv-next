@@ -130,6 +130,35 @@ class SvcStatusTest(unittest.TestCase):
         fmt = [a for a in r.argvs() if "list-windows" in a][0]
         self.assertIn("#{window_index}\t#{window_name}\t#{window_panes}", fmt)
 
+    def test_extra_services_listed_stopped(self):
+        status, out, err = self.box.run(runner(), "svc", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        for name in ("media-processor", "wasm", "plugins", "frontend-tests"):
+            self.assertRegex(out, rf"{name}\s+stopped")
+
+    def test_media_processor_ready_on_port(self):
+        windows = "0\tmedia-processor\t1\n"
+        r = runner(windows=windows)
+        # Default runner answers any curl with Result(0) via SHADOW/READYZ patterns;
+        # 6065 is matched by neither — FakeRunner defaults to Result(0).
+        status, out, err = self.box.run(r, "svc", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertRegex(out, r"media-processor\s+ready\s+media-processor")
+
+    def test_wasm_ready_when_log_shows_cargo_watch(self):
+        windows = "0\twasm\t1\n"
+        r = runner(windows=windows, capture="+ cargo watch --why --postpone\n")
+        status, out, err = self.box.run(r, "svc", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertRegex(out, r"wasm\s+ready\s+wasm")
+
+    def test_wasm_starting_before_watcher(self):
+        windows = "0\twasm\t1\n"
+        r = runner(windows=windows, capture="compiling render_wasm…\n")
+        status, out, err = self.box.run(r, "svc", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertRegex(out, r"wasm\s+starting\s+wasm")
+
 
 if __name__ == "__main__":
     unittest.main()
