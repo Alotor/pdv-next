@@ -1116,6 +1116,9 @@ built image, and again on the released one.
 
 ## D49. A selection runs the branch's start script when it can, pdv's own otherwise
 
+Partly superseded by D52: pdv's own path opens the windows from the host
+instead of running a copy of the script.
+
 Date: 2026-12-16. Where: `new-devenv.md`, items 1.26b and the phase 3
 first cuts, the done-when table, section 8; `new-devenv-release-1.md`,
 the image note; the README.
@@ -1143,3 +1146,88 @@ unused after the release.
   image runs it.
 - A message when pdv falls back to its own script: the two scripts open
   the same windows, so the choice is not the user's to act on.
+
+## D50. `pdv ws status`, `--no-services` and the aliases `front` and `back`
+
+Date: 2026-12-16. Where: the README; `devenv/pdv/services.py`,
+`devenv/pdv/commands/ws_start.py`, `devenv/pdv/commands/ws_status.py`.
+
+From a read of the walkthrough. `pdv ws status` shows one workspace as
+`pdv ws list` shows each: the container's state and, when it runs, the
+service rows of `pdv svc status`; `pdv svc status` stays, for the
+services alone. `pdv ws start --no-services` starts none, as
+`--services ''` does. `front` and `back` stand for `frontend` and
+`backend` wherever a service is named.
+
+**Why.** A workspace's state is asked for by workspace, and `ws list`
+gave it only for all of them. `--services ''` is hard to type and to
+read. The two services named most often get short names.
+
+**Left out.**
+- Renaming `pdv svc status` to `pdv ws status`: the plan names `svc`
+  for the service commands (section 5.4), and the two answer different
+  questions.
+- A `workspaces` key in pdv's config file: `manage.sh` would not read
+  it, and the two would look for the copies in different places.
+  `PENPOT_WORKSPACES_DIR` is read by both.
+- A fork as ws0: ws0 is the main checkout; a fork gets a wsN slot that
+  links to it (D51).
+
+## D51. `pdv ws link` gives a fork a workspace of its own
+
+Date: 2026-12-16. Where: the README; `devenv/pdv/commands/ws_link.py`,
+`ws_unlink.py`, `devenv/pdv/workspaces.py`.
+
+Every checkout that is not a copy is ws0, so two forks, or a fork and
+the main checkout, share one container and its ports. `pdv ws link [N]`,
+run in the fork, links the first free slot (or wsN) to it: a slot is
+free when it has no copy, no link and no container. pdv already maps a
+checkout to wsN when a slot links to it (`copy_number`), so `ws start`,
+`attach` and the rest act on wsN from inside the fork, and `--sync`
+refuses a linked slot. `pdv ws unlink` removes the link once the
+workspace has no container; `pdv ws list` names a linked workspace's
+checkout.
+
+**Why.** The link was possible by hand (`ln -s`), but nothing said so,
+nothing chose a free slot, and nothing showed which checkout a
+workspace runs. One command, run where the fork is, is what a person
+reaches for.
+
+**Left out.**
+- Giving every checkout but the configured `repo` a slot on its first
+  start: a checkout started by mistake would take a slot silently.
+- `--ws N` mounting the checkout pdv runs from: `--ws N` would then mean
+  a different tree depending on the directory.
+
+## D52. pdv opens a selection's windows from the host, without a script of its own
+
+Date: 2026-12-16. Where: `devenv/pdv/services.py`, `devenv/pdv/tmux.py`;
+the README; `new-devenv.md` items 1.26b, the done-when table and
+section 8; `new-devenv-release-1.md`, the image note.
+
+When a selection cannot run the branch's start script (D49), pdv no
+longer copies `devenv/pdv/files/start-workspace.sh` into the container.
+It creates the tmux session with the session's variables, which every
+window inherits, and opens each service with `services.start()`, the
+code behind `pdv svc start`. Each window runs its folder's setup
+(`scripts/setup`; mcp's build; serena's update) under a `flock` on that
+folder, then the service only when the setup succeeded. The MCP flag
+brings the mcp service, as the script did.
+
+**Why.** The bundled script ran only for pdv, and repeated in bash the
+window names and start lines that `services.py` holds for `pdv svc`;
+the two already differed (logs, locks). With one path, a workspace
+started with `--services` gets the logs and locks of `pdv svc`, and
+`pdv svc start` runs the setup too, which a session started with
+`--no-services` never had. The setup's output shows in the service's
+window and log, not in a detached `docker exec`.
+
+**Cost.** Each tmux step is a `docker exec` from the host: a start with
+three services took 4.4 s against 2.9 s for a plain start.
+
+**Left out.**
+- A Python script copied into the container: it could not import pdv's
+  modules, so the service table would still be written twice, and it
+  would run on the image's Python, not the one pdv is tested with.
+- Changing the branch's `start-workspace.sh`: it belongs to Penpot and
+  `./manage.sh run-devenv` runs it; it stays bash.

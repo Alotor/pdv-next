@@ -543,8 +543,8 @@ phase 3 (D40).
   infra, so a workspace started by one is stopped, attached or dropped by
   the other.
 - **Image.** The image release comes at the end of the plan (D48).
-  Until then `--services` runs pdv's own copy of the start script, and
-  after it the branch's script (D49); `pdv ws start` without it runs the
+  Until then pdv opens the selected services' windows itself, and
+  after it the branch's script does (D49, D52); `pdv ws start` without it runs the
   image's start, as `manage.sh` does.
 - **Volumes.** None created or changed in this phase.
 - **Heap limits (B).** A developer who hits an `OutOfMemoryError` raises

@@ -1,0 +1,21 @@
+t1 pnpm install (first worktree)	17.2 s	peak 2.29 GiB	exit 0
+t1 cold: build:app:assets	9.1 s	peak 0.72 GiB	exit 0
+t1 cold: shadow compile main worker	57.4 s	peak 3.39 GiB	exit 0
+t1 cold: build:app:libs	0.5 s	peak 0.00 GiB	exit 0
+t1 (a) change: build:app:assets	4.0 s	peak 0.72 GiB	exit 0
+t1 (a) change: shadow compile main worker	27.7 s	peak 3.33 GiB	exit 0
+t1 (b) watcher start to ready	32.1 s	peak 3.59 GiB
+t1 (b) watcher at rest	-	rss 3.59 GiB
+t1 (b) cljs change to :main rebuilt	1.0 s	peak 3.59 GiB
+t1 (b) scss change to main.css	1.1 s	peak 3.63 GiB
+t1 (b) scss change, :main rebuilt after	not within 30 s
+t1 (b) total session	72.4 s
+t2 pnpm install (store warm)	17.7 s	peak 2.28 GiB	exit 0
+t2 seeded from t1 cache: build:app:assets	7.0 s	peak 0.73 GiB	exit 0
+t2 seeded from t1 cache: shadow compile main worker	32.7 s	peak 3.28 GiB	exit 0
+t2 build:app:libs	0.5 s	peak 0.00 GiB	exit 0
+t1 pnpm install, shared store under the workdir	8.1 s	peak 1.40 GiB	exit 0
+t2 pnpm install, shared store under the workdir	4.5 s	peak 0.96 GiB	exit 0
+t2 after shared store: assets	4.0 s	peak 0.71 GiB	exit 0
+t2 after shared store: compile, no change	27.2 s	peak 3.28 GiB	exit 0
+t2 after shared store: libs	0.5 s	peak 0.00 GiB	exit 0

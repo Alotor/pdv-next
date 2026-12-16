@@ -12,6 +12,7 @@ Ensure waits on readiness for every known service.
 
 import re
 import time
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,9 @@ KNOWN = (
     "frontend", "storybook", "exporter", "backend", "mcp", "serena",
     "media-processor", "wasm", "plugins", "frontend-tests",
 )
+
+# Short names accepted wherever a service is named.
+ALIASES = {"front": "frontend", "back": "backend"}
 
 ENSURE_READY = frozenset(KNOWN)
 
@@ -70,7 +74,7 @@ START_LINES = {
     "exporter": ("cd ~/penpot/exporter", "rm -f target/app.js*", "./scripts/watch"),
     "backend": ("cd ~/penpot/backend", "./scripts/start-dev"),
     "mcp": ("cd ~/penpot/mcp", "./scripts/start-mcp-devenv"),
-    "serena": (),  # filled in start() with SERENA_CONTEXT
+    "serena": (),  # built by start_lines() from SERENA_CONTEXT
     "media-processor": ("cd ~/penpot/media-processor", "pnpm run start:dev"),
     "wasm": ("cd ~/penpot/render-wasm", "./watch frontend"),
     "plugins": ("cd ~/penpot/plugins",
@@ -81,6 +85,19 @@ START_LINES = {
     ),
 }
 EXPORTER_SECOND_PANE = ("cd ~/penpot/exporter", "./scripts/wait-and-start.sh")
+
+# Run before a service's start line, which runs only when it succeeds. The lock
+# keeps two windows of one folder from installing its dependencies at once.
+_FRONTEND_SETUP = "flock /tmp/pdv-setup-frontend ./scripts/setup"
+SETUP = {
+    "frontend": _FRONTEND_SETUP,
+    "storybook": _FRONTEND_SETUP,
+    "frontend-tests": _FRONTEND_SETUP,
+    "exporter": "flock /tmp/pdv-setup-exporter ./scripts/setup",
+    "mcp": "flock /tmp/pdv-setup-mcp sh -c './scripts/setup && pnpm run build'",
+    "serena": ('{ [ -z "${SERENA_UPDATE_VERSION:-}" ] || sudo -E uv tool install -p 3.13 '
+               '"serena-agent@$SERENA_UPDATE_VERSION" --prerelease=allow; }'),
+}
 
 VARIABLE = "PENPOT_DEVENV_SERVICES"
 
@@ -93,9 +110,6 @@ SUPPORTED = {1}
 # The services the branch's start script (version 1) can open.
 BRANCH_KNOWN = frozenset(("frontend", "storybook", "exporter", "backend", "mcp", "serena"))
 
-# Copied into the container when a selection cannot use the branch's script.
-BUNDLED_START = Path(__file__).resolve().parent / "files" / "start-workspace.sh"
-CONTAINER_START = "/tmp/pdv-start-workspace.sh"
 IMAGE_START = "/home/start-tmux.sh"
 
 
@@ -158,6 +172,7 @@ def parse(raw: str) -> tuple[list[str], bool]:
     unknown: set[str] = set()
     for part in (p.strip() for p in raw.split(",") if p.strip()):
         name, sep, mode = part.partition(":")
+        name = ALIASES.get(name, name)
         if sep:
             if name == "backend" and mode == "remote":
                 remote_backend = True
@@ -220,17 +235,32 @@ def branch_start(docker: Docker, image: str, tree: Path, selected: list[str]) ->
 
 
 def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
-                  selected: list[str] | None, use_branch: bool = False) -> None:
-    """Run the image start, or pdv's selective script for a selection the branch's cannot run."""
+                  selected: list[str] | None, use_branch: bool = False,
+                  source: Path | None = None) -> None:
+    """Run the image's start, or open the selected services' windows as `pdv svc start` does.
+
+    The image's start runs the branch's start script when the branch has one.
+    """
     if selected is None or use_branch:
         docker.exec(container, "sudo", "-EH", "-u", "penpot", IMAGE_START, env=env, detach=True)
         return
-    if not BUNDLED_START.is_file():
-        raise PdvError(f"pdv's start script is missing at {BUNDLED_START}")
-    if not docker.cp(BUNDLED_START, f"{container}:{CONTAINER_START}").ok:
-        raise PdvError(f"could not copy the start script into {container}")
-    docker.exec(container, "sudo", "-EH", "-u", "penpot", "bash", CONTAINER_START,
-                env=env, detach=True)
+    tmux.ensure_session(docker, container, env)
+    started = start(docker, container, selected, dict(env), source=source)
+    if started:
+        tmux.select_window(docker, container, SERVICE_TO_WINDOW[started[0]])
+
+
+def start_lines(name: str, environ: Mapping[str, str]) -> list[str]:
+    """The shell lines that start a service in its window, its setup first."""
+    if name == "serena":
+        context = environ.get("SERENA_CONTEXT", "desktop-app")
+        lines = [f"serena start-mcp-server --transport streamable-http --port 14281 "
+                 f"--project penpot --context {context} --host 0.0.0.0"]
+    else:
+        lines = list(START_LINES[name])
+    if name in SETUP:
+        lines[-1] = f"{SETUP[name]} && {lines[-1]}"
+    return lines
 
 
 def _classify(docker: Docker, container: str, name: str, window: tmux.Window | None,
@@ -264,7 +294,8 @@ def status_rows(docker: Docker, container: str,
 
 
 def require_known(names: list[str]) -> list[str]:
-    """Deduped known service names, or raise on an unknown one."""
+    """Deduped known service names, aliases resolved, or raise on an unknown one."""
+    names = [ALIASES.get(n, n) for n in names]
     unknown = sorted({n for n in names if n not in KNOWN})
     if unknown:
         raise PdvError(f"unknown service{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)} "
@@ -371,14 +402,7 @@ def start(docker: Docker, container: str, names: list[str],
             if not tmux.new_window(docker, container, window):
                 raise PdvError(f"could not create the tmux window for {name}")
             logs.rotate_and_pipe(docker, container, name, window, pane=0)
-            lines = list(START_LINES[name])
-            if name == "serena":
-                ctx = environ.get("SERENA_CONTEXT", "desktop-app")
-                lines = [
-                    f"serena start-mcp-server --transport streamable-http --port 14281 "
-                    f"--project penpot --context {ctx} --host 0.0.0.0",
-                ]
-            for line in lines:
+            for line in start_lines(name, environ):
                 if not tmux.send_line(docker, container, window, line):
                     raise PdvError(f"could not send start commands to {name}")
             if name == "exporter":

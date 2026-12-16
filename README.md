@@ -120,12 +120,33 @@ pdv ws start            # ws2
 pdv ws attach           # ws2
 ```
 
+Another checkout, such as a fork or a second clone, is ws0 too until
+it gets a workspace of its own. `pdv ws link` gives it one: it links the
+first free slot (or `N`) to the checkout, and pdv run there then acts on
+that workspace, with its own container, ports and volumes. The checkout
+is mounted as it is; pdv never copies or syncs over it.
+
+```
+cd ~/src/penpot-fork
+pdv ws link             # [ws2] linked to ~/src/penpot-fork
+pdv ws start            # ws2, on the fork
+pdv ws unlink           # once stopped: the slot is free, the fork untouched
+```
+
+The copies live in `PENPOT_WORKSPACES_DIR`, the variable `manage.sh`
+reads too, so both find the same copies. Unset, it is
+`~/.penpot/penpot_workspaces` when that exists, and
+`$XDG_DATA_HOME/penpot-devenv/workspaces` otherwise.
+
 ### Commands
 
 | Command | What it does |
 |---|---|
 | `pdv ws start [--ws N]` | Brings a workspace up: the image if missing, the shared infra, the test database, the container and its tmux session. Returns once the session starts, and prints the URLs. A running workspace is left as it is. |
 | `pdv ws list [--json]` | Every workspace that has a container, running or not, with the service rows of `pdv svc status` for the running ones. A container that exited with an error is `failed` and shows the tail of its log. |
+| `pdv ws status [--ws N] [--json]` | One workspace as `ws list` shows each: the container's state and its services. Exit 0 when it runs with no failed service, 1 otherwise. |
+| `pdv ws link [N]` | Gives the checkout pdv runs from (a fork, another clone) a workspace of its own: links the first free slot, or wsN. `ws list` shows the checkout of a linked workspace. |
+| `pdv ws unlink [--ws N]` | Removes that link once the workspace is stopped; the checkout is untouched. |
 | `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
@@ -136,7 +157,7 @@ pdv ws attach           # ws2
 | `pdv svc start [--ws N] NAME...` | Opens a window for each service that has none, with the commands the start script uses; returns at once. |
 | `pdv svc ensure [--ws N] [--timeout SEC] NAME...` | Starts each service that is stopped, restarts one that failed, and waits until it is ready (default 300 s). Exit 0 ready, 3 build failed, 4 failed, 5 timeout, 130 Ctrl-C, which also stops the window; a failure prints the tail of the service's log. |
 | `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests. |
-| `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service started by `svc start` or `svc ensure`, from `.devenv/logs/NAME.log` in the checkout, each line with its time. |
+| `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service whose window pdv opened (`svc start`, `svc ensure`, or a `ws start --services` that pdv started itself), from `.devenv/logs/NAME.log` in the checkout, each line with its time. |
 | `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
@@ -167,7 +188,8 @@ builds stay in `manage.sh`:
 |---|---|
 | `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
-| `--services LIST` | starts only these services: a comma list of the services below, or `''` for none. Storybook and frontend-tests bring the frontend, whose watch compiles their builds. When the image's `penpot.devenv.start-version` label and the branch's `docker/devenv/files/start-workspace.sh` support the same version, the branch's script runs; otherwise pdv runs its own copy of it (D49). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
+| `--services LIST` | starts only these services: a comma list of the services below, or `''` for none; `front` and `back` stand for `frontend` and `backend`, here and in `pdv svc`. Storybook and frontend-tests bring the frontend, whose watch compiles their builds. When the image's `penpot.devenv.start-version` label and the branch's `docker/devenv/files/start-workspace.sh` support the same version, the branch's script runs; otherwise pdv opens the windows itself, as `pdv svc start` does, each running its folder's setup before the service (D49, D52). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
+| `--no-services` | starts no service: the container and a shell, as `--services ''` |
 | `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Needs `--services`, without `backend`; `backend:remote` in the list says so (`--services frontend,backend:remote`) |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
@@ -256,8 +278,9 @@ attach to what the other started.
   is merged; until then a Penpot checkout ignores them, and its start is
   today's.
 - **The image.** One image with every phase's changes is built and
-  released at the end of the plan (D48). Until then `--services` runs
-  pdv's own copy of the start script; after it, the branch's (D49).
+  released at the end of the plan (D48). Until then pdv opens the
+  selected services' windows itself, as `pdv svc start` does; after it,
+  the branch's start script does (D49, D52).
   The shared cache volume (D45) waits for that image.
 - **Phase 3.** `pdv svc` runs from the host only; inside the container,
   static frontend serving (`pdv serve`), the status window and the

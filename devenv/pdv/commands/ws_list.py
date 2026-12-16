@@ -22,6 +22,8 @@ def format_text(rows: list[workspaces.WorkspaceRow]) -> str:
         if row.failed:
             head += "  failed"
         lines = [head]
+        if row.link:
+            lines.append(f"  checkout: {row.link} (linked)")
         if row.hint:
             lines.append(f"  {row.hint}")
         if row.services:

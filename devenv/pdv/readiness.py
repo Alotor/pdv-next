@@ -23,7 +23,10 @@ _FRONTEND_TESTS_READY = re.compile(r"Ran \d+ tests")
 # vite build --watch (plugins-runtime): first successful build, then the watcher line.
 _PLUGINS_READY = re.compile(r"built in \d|watching for file changes")
 
-_BUILD_LINE = re.compile(r"^\[:(\w+)\] Build (completed|failure)\.(.*)$")
+# The `[N] ` before it is the prefix concurrently adds to each watch's lines.
+_BUILD_LINE = re.compile(r"^(?:\[\d+\] )?\[:(\w+)\] Build (completed|failure)\.(.*)$")
+# Any line shadow-cljs prints about a build, which ends a failure's details.
+_SHADOW_LINE = re.compile(r"^(?:\[\d+\] )?\[:")
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,7 @@ def last_shadow_builds(text: str) -> dict[str, BuildInfo]:
             continue
         parts = [rest] if rest else []
         i += 1
-        while i < len(lines) and lines[i].strip() and not lines[i].startswith("[:"):
+        while i < len(lines) and lines[i].strip() and not _SHADOW_LINE.match(lines[i]):
             parts.append(lines[i].strip())
             i += 1
             if len(parts) >= 5:

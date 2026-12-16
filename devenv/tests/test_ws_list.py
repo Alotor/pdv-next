@@ -111,3 +111,96 @@ class WsListTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WsStatusTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def test_a_running_workspace_shows_its_services(self):
+        r = (FakeRunner()
+             .on(STATE, Result(0, "running\n"))
+             .on(HAS, returncode=0)
+             .on(LIST, stdout="0\tbackend\t1\n")
+             .on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, Result(0))
+             .on(READYZ, Result(0)))
+        status, out, err = self.box.run(r, "ws", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws1]  running", out)
+        self.assertRegex(out, r"backend\s+ready")
+
+    def test_a_stopped_workspace_exits_1(self):
+        r = FakeRunner().on(STATE, Result(0, "exited\n")).on(EXIT, Result(0, "0\n"))
+        status, out, _ = self.box.run(r, "ws", "status", "--ws", "1")
+        self.assertEqual(status, 1)
+        self.assertIn("[ws1]  exited (exit 0)", out)
+
+    def test_no_container(self):
+        r = FakeRunner().on(STATE, Result(1))
+        status, out, _ = self.box.run(r, "ws", "status", "--ws", "1", "--json")
+        self.assertEqual(status, 1)
+        self.assertEqual(json.loads(out)["state"], "absent")
+
+
+class WsLinkTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+
+    def no_containers(self):
+        return FakeRunner().on(PS_ALL, stdout="").on(STATE, Result(1))
+
+    def test_links_the_first_free_slot_and_pdv_then_uses_it(self):
+        self.box.copy(1)
+        status, out, err = self.box.run(self.no_containers(), "ws", "link")
+        self.assertEqual(status, 0, err)
+        slot = self.box.workspaces / "ws2"
+        self.assertEqual(slot.resolve(), self.box.checkout)
+        self.assertIn("[ws2] linked", out)
+        status, out, _ = self.box.run(self.no_containers(), "ws", "status")
+        self.assertIn("[ws2]", out)
+
+    def test_a_named_slot_that_is_taken_is_refused(self):
+        self.box.copy(1)
+        status, _, err = self.box.run(self.no_containers(), "ws", "link", "1")
+        self.assertEqual(status, 1)
+        self.assertIn("has a copy", err)
+
+    def test_a_slot_with_a_container_is_skipped(self):
+        r = FakeRunner().on(PS_ALL, stdout=ps_labels("ws1")).on(STATE, Result(1))
+        status, out, err = self.box.run(r, "ws", "link")
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws2] linked", out)
+
+    def test_a_linked_checkout_cannot_be_linked_again(self):
+        (self.box.workspaces / "ws3").symlink_to(self.box.checkout)
+        status, _, err = self.box.run(self.no_containers(), "ws", "link")
+        self.assertEqual(status, 1)
+        self.assertIn("already ws3", err)
+
+    def test_unlink_removes_the_link_and_keeps_the_checkout(self):
+        (self.box.workspaces / "ws3").symlink_to(self.box.checkout)
+        status, out, err = self.box.run(self.no_containers(), "ws", "unlink")
+        self.assertEqual(status, 0, err)
+        self.assertFalse((self.box.workspaces / "ws3").is_symlink())
+        self.assertTrue(self.box.checkout.is_dir())
+
+    def test_unlink_refuses_a_copy_and_a_workspace_with_a_container(self):
+        self.box.copy(1)
+        status, _, err = self.box.run(self.no_containers(), "ws", "unlink", "--ws", "1")
+        self.assertEqual(status, 1)
+        self.assertIn("is a copy", err)
+        (self.box.workspaces / "ws3").symlink_to(self.box.checkout)
+        r = FakeRunner().on(STATE, Result(0, "exited\n"))
+        status, _, err = self.box.run(r, "ws", "unlink")
+        self.assertEqual(status, 1)
+        self.assertIn("stop it first", err)
+
+    def test_list_names_the_linked_checkout(self):
+        (self.box.workspaces / "ws3").symlink_to(self.box.checkout)
+        r = (FakeRunner().on(PS_ALL, stdout=ps_labels("ws3"))
+             .on(STATE, Result(0, "exited\n")).on(EXIT, Result(0, "0\n")))
+        status, out, err = self.box.run(r, "ws", "list")
+        self.assertIn(f"checkout: {self.box.checkout} (linked)", out)

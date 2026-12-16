@@ -3495,7 +3495,7 @@ The execution plan is `new-devenv-release-1.md`. In outline:
 | 1.8 | Service list honoured by the branch's `start-workspace.sh`; `--services` on `pdv ws start`; `mcp` in the list adds the `enable-mcp` flag, and the flag adds `mcp`, as today | A, P |
 | 1.4 | `:storybook` compiled by the app watcher only when the service list names storybook | A |
 | 1.25 | Dependencies installed once at start, before the watchers; `frontend/scripts/watch` no longer runs `pnpm install` | A |
-| 1.26b | `pdv ws start` runs a service selection through the branch's script when the image and the branch support the same start version, and through pdv's own copy otherwise (D49) | P |
+| 1.26b | `pdv ws start` runs a service selection through the branch's script when the image and the branch support the same start version, and otherwise opens the windows itself, as `pdv svc start` does (D49, D52) | P |
 | 1.17 | Rootless Docker: write access granted before the container starts, and after the copy for a copied workspace, by `pdv` | P |
 | 1.2b | Heap limits for backend, shadow-cljs and test JVMs, from measured peaks; `_env` adds to `JAVA_OPTS`, and a limit the caller gives wins over the default | B |
 | 1.3 | shadow-cljs JVMs return memory after the compile peak | B |
@@ -3521,7 +3521,7 @@ and A, each when its checks pass. No track edits `manage.sh`.
 | `pdv` runs from anywhere | from a directory outside any checkout, with `PENPOT_REPO` set, `pdv ws start` starts that checkout's ws0; from ws1's directory, it acts on ws1; on a checkout without `devenv/`, as every Penpot checkout is, it works; with Python older than 3.11, the launcher says how to install one and exits with an error |
 | The first release works | `pdv ws start --services frontend,backend`: the editor opens a file against the local backend; `pdv ws exec -- ps -eo args` shows no exporter process; the frontend log shows `:main` and `:worker` and no `:storybook` |
 | Leaving a service out saves its cost | the baseline of the lean start against the full one: the omitted services' memory is gone and the container's CPU is idle at rest |
-| Mixed versions are handled | old image with this branch: `--services` runs pdv's own start script (D49); a plain start works. New image with an older branch: a plain start opens today's windows |
+| Mixed versions are handled | old image with this branch: `--services` opens the windows from pdv (D49, D52); a plain start works. New image with an older branch: a plain start opens today's windows |
 | Installs happen once | a start runs `pnpm install` once per module; restarting the frontend window runs none |
 | No ACL on rootful | after `pdv ws start`, `getfacl --skip-base` shows no ACL in the workspace; the rootless rows are phase 3's (D40) |
 | Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory. The backend has none by default (D41). This holds for starts by pdv; `manage.sh` keeps today's sizes (D42) |
@@ -3864,14 +3864,14 @@ devenv image, and stays on the reference and rootless machines.
 | Cache clears on start | Penpot's scripts keep clearing by default; `clean_cache` adds `auto` and `never`, and pdv sets `auto` (D47). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. |
 | Changes to Penpot's scripts | Each sits behind a variable whose default is today's behaviour; pdv sets the variables (D43). |
 | Image release | One image with every phase's image changes, built and released at the end of the plan (D48). |
-| Selective start before the release | The branch's start script when the image and the branch support it, pdv's own copy otherwise (D49). |
+| Selective start before the release | The branch's start script when the image and the branch support it; otherwise pdv opens the windows from the host, with the code of `pdv svc start` (D49, D52). |
 | Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `bashrc` adds to `JAVA_OPTS` instead of replacing it; `entrypoint.sh` still replaces it, for `manage.sh`'s bundle builds, and so does the backend's `_env`, which appends `PENPOT_DEVENV_BACKEND_JVM_OPTS` instead. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
 | Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. A profile with no services gives a shell with nothing started (D26). `pdv profiles list` shows each one with its services and estimated memory (D28). |
 | The `mcp` service and its flag | They go together: the service adds `enable-mcp`, and the flag adds the service, as today. |
-| Who owns startup | The branch. The image's `start-tmux.sh` is a stub that runs the branch's script, or the legacy start. A selection the image or the branch cannot run goes through pdv's own copy of the script (D49). |
+| Who owns startup | The branch. The image's `start-tmux.sh` is a stub that runs the branch's script, or the legacy start. A selection the image or the branch cannot run is opened by pdv from the host, with the code of `pdv svc start` (D49, D52). |
 | tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with `ref/pdv`, is not taken now. |
 | Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file, only each compile's duration, recorded when a log is read. States `stopped`, `installing`, `starting`, `ready`, `failed`; a table for people, JSON for tools; exit 1 only when something failed or the workspace is down (sections 5.4, 5.5; D29). |
 | Branch changes | `pdv svc status` names the services whose dependency or environment files changed since they started. Nothing restarts by itself. |
@@ -4204,6 +4204,37 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   with gensym numbers, hashes and generated UUIDs replaced, had the same
   tokens in every file but one, which writes a number as `(20)` instead
   of `20`. No stale output.
+- **0.32: a watcher is needed for frontend work; a build is enough for
+  review** (2026-12-16; `measurements/2026-12-16/worktree-spike/`). Two
+  worktrees in workdir mode, the renderer's output copied in:
+
+  | In a worktree | Time | Peak RSS |
+  |---|---|---|
+  | first build, empty cache | 9 s assets + 57 s compile | 3.4 GiB |
+  | first build, a sibling's `.shadow-cljs` copied in | 33 s | 3.3 GiB |
+  | (a) a `.cljs` and a `.scss` change, built from the checkout | 4 s + 28 s | 3.3 GiB |
+  | (a) the same compile with nothing changed | 27 s | 3.3 GiB |
+  | (b) watcher started on demand, to ready | 32 s | 3.6 GiB |
+  | (b) then each `.cljs` or `.scss` change | about 1 s | 3.6 GiB |
+
+  (a) costs about 30 s whatever changes: the JVM start and loading
+  `:main`'s cache dominate. A worktree selected for review gets one build;
+  frontend work in it needs a watcher, at the same memory as ws0's.
+  A worktree's first build starts warm from a sibling's cache. Penpot's
+  `pnpm-workspace.yaml` gives every checkout its own 1 GB store; one store
+  under the workdir hard-links into every worktree (689 MB for two, against
+  about 2 GB), which answers 0.22 for worktrees. Serving was not checked:
+  this image has no `select-worktree`.
+- **0.34: yes, with git 2.48 on both sides and one mount**
+  (2026-12-16; same folder). A worktree made with `--relative-paths` on
+  the host works in a container with git 2.52, commits included, and one
+  made in the container works on the host. The image's git 2.47.3 refuses
+  the whole repository once one relative worktree exists
+  (`unknown repository extension found: relativeworktrees`). From
+  `~/penpot`, workdir mode's second mount of the checkout, relative
+  worktrees show as `prunable` and `git worktree prune` would remove
+  them; with `~/penpot` a symbolic link to `~/workdir/penpot`, none is.
+  Absolute worktrees made in the container stay broken on the host.
 
 **Before phase 3**
 
@@ -4214,6 +4245,7 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
 | 0.15 | Does a local frontend work against a deployed backend? | edit a copy of the nginx file by hand to forward to `hourly.penpot.dev`, reload with `sudo nginx -s reload`; log in with a password, open and edit a file, watch the websocket, upload an image and see it through `@handle_redirect`; check which cookies reach the upstream. Then the same forward from an included file replaced the way `select-worktree` replaces its own, with the `Host` header and TLS server name set inside it (section 8, Open). **Answered:** yes — `pdv ws start --services frontend,backend:remote --backend-uri URL` (pdv-next #10); live against hourly 2026-12-15. Included-file rewrite and cookie isolation still open. | the mode is dropped |
 | 0.16 | Does a runtime rebuilt by the plugins watcher reach the running application? | start the watcher, change the runtime, look for the change in the browser | the `plugins` service also triggers the frontend's library build |
 | 0.32 | How quickly can a served checkout's frontend follow a change with no watcher running? | in workdir mode, two worktrees with kept caches: change one ClojureScript file and one SCSS file, then time until `pdv serve`'s checkout shows it, (a) with `shadow-cljs compile main worker` and the assets build from that checkout, (b) with a watcher started on demand and stopped after a minute idle; note peak memory and the time of a first build from an empty cache | serving another checkout stays for review only, with one build when it is selected; frontend work in another checkout keeps a watcher, or a workspace |
+| 0.34 | Can a worktree be used by git on the host and in the container? | in workdir mode: worktrees made with `git worktree add --relative-paths` on each side, then `git status`, a commit and `git worktree list` from the other side, and from `~/penpot`, the checkout's second mount; with the image's git and with git 2.48 or later | worktrees stay on one side: made in the container, git on the host does not see them |
 
 **Before phase 4B**
 

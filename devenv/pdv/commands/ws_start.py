@@ -9,6 +9,8 @@ from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
 NVIDIA_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
+# The script that lets the watches keep their caches, on a branch that has it.
+CACHE_SCRIPT = "scripts/watch-cache"
 
 # Caller variables that reach the start script, for the heap and cache settings.
 FORWARDED_PREFIXES = ("PENPOT_DEVENV_",)
@@ -24,7 +26,10 @@ def arguments(parser):
     parser.add_argument("--services", metavar="LIST",
                         help="start exactly these services (comma-separated); "
                              "an empty LIST starts none. Known: "
-                             + ", ".join(services.KNOWN) + ", backend:remote")
+                             + ", ".join(services.KNOWN) + ", backend:remote; "
+                             + ", ".join(f"{a} for {n}" for a, n in services.ALIASES.items()))
+    parser.add_argument("--no-services", action="store_true",
+                        help="start no service: the container and a shell, as --services ''")
     parser.add_argument("--backend-uri", metavar="URL",
                         help="use a deployed backend at URL instead of a local one "
                              "(implies no backend window; use with --services)")
@@ -55,7 +60,12 @@ def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
     The list comes from --services, or else from the caller's PENPOT_DEVENV_SERVICES.
     """
     uri = remote_backend.normalize_uri(args.backend_uri) if args.backend_uri else None
-    raw = args.services if args.services is not None else environ.get(services.VARIABLE)
+    if args.no_services:
+        if args.services is not None:
+            raise PdvError("--no-services and --services cannot be used together", 2)
+        raw = ""
+    else:
+        raw = args.services if args.services is not None else environ.get(services.VARIABLE)
     if raw is None:
         if uri:
             raise PdvError("--backend-uri needs --services (e.g. frontend,backend:remote); "
@@ -64,6 +74,9 @@ def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
     names, remote_flag = services.parse(raw)
     # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
     names = services.with_needs(services.with_agentic(names, args.agentic))
+    # The MCP flag brings the mcp service, as it does for a start with no selection.
+    if "enable-mcp" in environ.get("PENPOT_FLAGS", "").split() and "mcp" not in names:
+        names.append("mcp")
     if uri and "backend" in names:
         raise PdvError("--backend-uri cannot be combined with a local backend in --services; "
                        "omit backend or use backend:remote", 2)
@@ -230,6 +243,10 @@ def run(ctx, args):
     # The tree the container will mount: the checkout when a copy is about to be made from it.
     tree = ctx.checkout if copy_needed or workdir else inst.source_path
     use_branch = selected is not None and services.branch_start(docker, image_name, tree, selected)
+    if args.clean == "never" and not (tree / CACHE_SCRIPT).is_file():
+        print(f"[{inst.name}] note: this branch has no {CACHE_SCRIPT}, so its watches clear their "
+              "compile caches at every start and --no-clean has no effect; the branch needs "
+              "Penpot's devenv scripts (penpot/penpot#13835).")
     network_before = docker.network_id()
     docker.ensure_network()
     reason = recreate_reason(args, docker, inst.container, state, network_before)
@@ -276,7 +293,7 @@ def run(ctx, args):
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
-    services.start_session(docker, inst.container, session, selected, use_branch)
+    services.start_session(docker, inst.container, session, selected, use_branch, inst.source_path)
     print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:
