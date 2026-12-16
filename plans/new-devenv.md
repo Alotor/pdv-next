@@ -3542,7 +3542,7 @@ re-opened from zero.
 | `pdv svc status [--json]`: known services as `running` / `stopped` from tmux window presence | pdv-next #9 | readiness ports, builds, RSS for every service; remote URI beside backend |
 | `--backend-uri` + `backend:remote`: rewrite container nginx (6060/6061 → URI), skip infra and backend window; spike 0.15 mechanism + live against hourly | pdv-next #10 | image/template path; switch remote↔local without `--recreate`; session/cookie decision (5.15); infra stop when last local backend goes |
 | `pdv svc start` / `stop`: open or kill tmux windows; `~/penpot/…` paths; stop frontend also stops storybook | pdv-next #11 | locks, logs under `.devenv/logs/`; start from inside the container |
-| `pdv svc ensure backend`: start/restart if needed, wait for `/readyz` on 6060; exit 0/2/4/5; `status` reports backend as `starting` / `ready` / `failed` (pane dead) | this branch | ensure for other services; per-service locks; log tail on failure; exit 3 (build failed) |
+| `pdv svc ensure backend` / `frontend`: `/readyz` and shadow `:main`/`:worker` (pane capture); idle shell or pane dead → `failed`; Ctrl-C on ensure stops the window; exit 0/2/3/4/5/130 | this branch | `.devenv/logs/` instead of capture-pane; ensure for other services; per-service locks; log tail on failure |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without

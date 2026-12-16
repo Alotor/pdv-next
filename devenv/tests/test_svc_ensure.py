@@ -8,15 +8,33 @@ from .fake import FakeRunner, Sandbox, starts
 STATE = starts("docker", "inspect", "-f", "{{.State.Status}}")
 HAS = lambda a: a[:2] == ["docker", "exec"] and "has-session" in a  # noqa: E731
 LIST = lambda a: a[:2] == ["docker", "exec"] and "list-windows" in a  # noqa: E731
-PANES = lambda a: a[:2] == ["docker", "exec"] and "list-panes" in a  # noqa: E731
+PANES_DEAD = lambda a: (a[:2] == ["docker", "exec"] and "list-panes" in a
+                        and "#{pane_dead}" in a)  # noqa: E731
+PANES_PID = lambda a: (a[:2] == ["docker", "exec"] and "list-panes" in a
+                       and "#{pane_pid}" in a)  # noqa: E731
+BUSY = lambda a: a[:2] == ["docker", "exec"] and "pane-busy" in a  # noqa: E731
 READYZ = lambda a: a[:2] == ["docker", "exec"] and "readyz" in " ".join(a)  # noqa: E731
+SHADOW = lambda a: (a[:2] == ["docker", "exec"] and "3448" in " ".join(a)
+                    and "readyz" not in " ".join(a))  # noqa: E731
+CAPTURE = lambda a: a[:2] == ["docker", "exec"] and "capture-pane" in a  # noqa: E731
 NEW = lambda a: a[:2] == ["docker", "exec"] and "new-window" in a  # noqa: E731
 SEND = lambda a: a[:2] == ["docker", "exec"] and "send-keys" in a  # noqa: E731
 KILL = lambda a: a[:2] == ["docker", "exec"] and "kill-window" in a  # noqa: E731
 
+PANE_OK = (
+    "[:main] Build completed. (1 files, 0 warnings, 0.1s)\n"
+    "[:worker] Build completed. (1 files, 0 warnings, 0.1s)\n"
+)
+
 
 def windows_text(*pairs):
     return "".join(f"{i}\t{name}\t{panes}\n" for i, name, panes in pairs)
+
+
+def with_panes(r, *, busy=True):
+    return (r.on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, Result(0) if busy else Result(1)))
 
 
 class SvcEnsureTest(unittest.TestCase):
@@ -26,12 +44,11 @@ class SvcEnsureTest(unittest.TestCase):
 
     def test_already_ready(self):
         wins = windows_text((0, "backend", 1))
-        r = (FakeRunner()
-             .on(STATE, Result(0, "running\n"))
-             .on(HAS, returncode=0)
-             .on(LIST, stdout=wins)
-             .on(PANES, stdout="0\n")
-             .on(READYZ, Result(0)))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(READYZ, Result(0)))
         status, out, err = self.box.run(r, "svc", "ensure", "--ws", "1", "backend")
         self.assertEqual(status, 0, err)
         self.assertIn("backend ready", out)
@@ -40,12 +57,11 @@ class SvcEnsureTest(unittest.TestCase):
 
     def test_json_ready(self):
         wins = windows_text((0, "backend", 1))
-        r = (FakeRunner()
-             .on(STATE, Result(0, "running\n"))
-             .on(HAS, returncode=0)
-             .on(LIST, stdout=wins)
-             .on(PANES, stdout="0\n")
-             .on(READYZ, Result(0)))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(READYZ, Result(0)))
         status, out, err = self.box.run(r, "svc", "ensure", "--ws", "1", "--json", "backend")
         self.assertEqual(status, 0, err)
         payload = json.loads(out)
@@ -71,14 +87,13 @@ class SvcEnsureTest(unittest.TestCase):
             probes["n"] += 1
             return Result(0 if probes["n"] >= 2 else 1)
 
-        r = (FakeRunner()
-             .on(STATE, Result(0, "running\n"))
-             .on(HAS, returncode=0)
-             .on(LIST, on_list)
-             .on(PANES, stdout="0\n")
-             .on(NEW, on_new)
-             .on(SEND, Result(0))
-             .on(READYZ, on_readyz))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, on_list)
+                       .on(NEW, on_new)
+                       .on(SEND, Result(0))
+                       .on(READYZ, on_readyz))
         status, out, err = self.box.run(
             r, "svc", "ensure", "--ws", "1", "--timeout", "5", "backend")
         self.assertEqual(status, 0, err)
@@ -88,22 +103,66 @@ class SvcEnsureTest(unittest.TestCase):
 
     def test_timeout_still_starting(self):
         wins = windows_text((0, "backend", 1))
-        r = (FakeRunner()
-             .on(STATE, Result(0, "running\n"))
-             .on(HAS, returncode=0)
-             .on(LIST, stdout=wins)
-             .on(PANES, stdout="0\n")
-             .on(READYZ, Result(1)))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(READYZ, Result(1)))
         status, out, err = self.box.run(
             r, "svc", "ensure", "--ws", "1", "--timeout", "0.01", "backend")
         self.assertEqual(status, 5, err)
         self.assertIn("starting", out)
         self.assertIn("readyz", out)
 
+    def test_idle_shell_restarts_then_ready(self):
+        """Ctrl-C in tmux leaves an idle shell; ensure must restart, not wait forever."""
+        wins_alive = windows_text((0, "shell", 1), (1, "backend", 1))
+        wins_shell = windows_text((0, "shell", 1))
+        state = {"phase": "idle"}  # idle → stopped after kill → busy+ready after new
+
+        def on_list(argv):
+            if state["phase"] == "idle":
+                return Result(0, wins_alive)
+            if state["phase"] == "stopped":
+                return Result(0, wins_shell)
+            return Result(0, wins_alive)
+
+        def on_busy(argv):
+            return Result(1 if state["phase"] == "idle" else 0)
+
+        def on_kill(argv):
+            state["phase"] = "stopped"
+            return Result(0)
+
+        def on_new(argv):
+            state["phase"] = "started"
+            return Result(0)
+
+        def on_readyz(argv):
+            return Result(0 if state["phase"] == "started" else 1)
+
+        r = (FakeRunner()
+             .on(STATE, Result(0, "running\n"))
+             .on(HAS, returncode=0)
+             .on(LIST, on_list)
+             .on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, on_busy)
+             .on(KILL, on_kill)
+             .on(NEW, on_new)
+             .on(SEND, Result(0))
+             .on(READYZ, on_readyz))
+        status, out, err = self.box.run(
+            r, "svc", "ensure", "--ws", "1", "--timeout", "5", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("backend ready", out)
+        self.assertTrue([a for a in r.argvs() if KILL(a)])
+        self.assertTrue([a for a in r.argvs() if NEW(a)])
+
     def test_failed_pane_restarts_then_ready(self):
         wins_alive = windows_text((0, "shell", 1), (1, "backend", 1))
         wins_shell = windows_text((0, "shell", 1))
-        state = {"phase": "dead"}  # dead → stopped after kill → starting after new → ready
+        state = {"phase": "dead"}
 
         def on_list(argv):
             if state["phase"] == "dead":
@@ -112,7 +171,7 @@ class SvcEnsureTest(unittest.TestCase):
                 return Result(0, wins_shell)
             return Result(0, wins_alive)
 
-        def on_panes(argv):
+        def on_panes_dead(argv):
             return Result(0, "1\n" if state["phase"] == "dead" else "0\n")
 
         def on_kill(argv):
@@ -130,7 +189,9 @@ class SvcEnsureTest(unittest.TestCase):
              .on(STATE, Result(0, "running\n"))
              .on(HAS, returncode=0)
              .on(LIST, on_list)
-             .on(PANES, on_panes)
+             .on(PANES_DEAD, on_panes_dead)
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, Result(0))
              .on(KILL, on_kill)
              .on(NEW, on_new)
              .on(SEND, Result(0))
@@ -146,15 +207,25 @@ class SvcEnsureTest(unittest.TestCase):
         wins = windows_text((0, "backend", 1))
         probes = {"n": 0}
 
-        def on_panes(argv):
+        def on_busy(argv):
             probes["n"] += 1
-            return Result(0, "1\n" if probes["n"] > 1 else "0\n")
+            # First classify: busy+not ready → starting; then idle → failed.
+            return Result(0 if probes["n"] <= 1 else 1)
 
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(READYZ, Result(1)), busy=True)
+        # Override BUSY with the dynamic handler (last matching rule wins — FakeRunner
+        # uses first match, so rebuild without the static BUSY).
         r = (FakeRunner()
              .on(STATE, Result(0, "running\n"))
              .on(HAS, returncode=0)
              .on(LIST, stdout=wins)
-             .on(PANES, on_panes)
+             .on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, on_busy)
              .on(READYZ, Result(1)))
         status, out, err = self.box.run(
             r, "svc", "ensure", "--ws", "1", "--timeout", "5", "backend")
@@ -168,13 +239,84 @@ class SvcEnsureTest(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn("nope", err)
 
-    def test_frontend_not_yet(self):
+    def test_storybook_not_yet(self):
         status, _, err = self.box.run(
             FakeRunner().on(STATE, Result(0, "running\n")),
-            "svc", "ensure", "--ws", "1", "frontend")
+            "svc", "ensure", "--ws", "1", "storybook")
         self.assertEqual(status, 2)
-        self.assertIn("backend", err)
-        self.assertIn("frontend", err)
+        self.assertIn("storybook", err)
+
+    def test_frontend_already_ready(self):
+        wins = windows_text((0, "frontend watch", 1))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(SHADOW, Result(0))
+                       .on(CAPTURE, Result(0, PANE_OK)))
+        status, out, err = self.box.run(r, "svc", "ensure", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("frontend ready", out)
+        self.assertIn("https://localhost:", out)
+
+    def test_frontend_build_failed_exit_3(self):
+        capture = (
+            "[:main] Build completed. (1 files, 0 warnings, 0.1s)\n"
+            "[:worker] Build completed. (1 files, 0 warnings, 0.1s)\n"
+            "[:main] Build failure.\n"
+            "app/main/ui/x.cljs:1 Unable to resolve symbol\n"
+        )
+        wins = windows_text((0, "frontend watch", 1))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(SHADOW, Result(0))
+                       .on(CAPTURE, Result(0, capture)))
+        status, out, err = self.box.run(r, "svc", "ensure", "--ws", "1", "--json", "frontend")
+        self.assertEqual(status, 3, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["state"], "ready")
+        self.assertEqual(payload["build"]["status"], "failed")
+        self.assertIn("Unable to resolve symbol", payload["build"]["error"])
+
+    def test_frontend_timeout_waiting_for_builds(self):
+        wins = windows_text((0, "frontend watch", 1))
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(SHADOW, Result(0))
+                       .on(CAPTURE, Result(0, "booting\n")))
+        status, out, err = self.box.run(
+            r, "svc", "ensure", "--ws", "1", "--timeout", "0.01", "frontend")
+        self.assertEqual(status, 5, err)
+        self.assertIn("starting", out)
+        self.assertIn("shadow builds", out)
+
+    def test_ctrl_c_stops_the_window(self):
+        wins = windows_text((0, "shell", 1), (1, "backend", 1))
+        polls = {"n": 0}
+
+        def on_readyz(argv):
+            polls["n"] += 1
+            if polls["n"] >= 2:
+                raise KeyboardInterrupt
+            return Result(1)
+
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, stdout=wins)
+                       .on(READYZ, on_readyz)
+                       .on(KILL, Result(0))
+                       .on(NEW, Result(0)))  # keep-shell path if last window
+        status, out, err = self.box.run(
+            r, "svc", "ensure", "--ws", "1", "--timeout", "5", "backend")
+        self.assertEqual(status, 130, err)
+        self.assertIn("interrupted", out)
+        self.assertIn("stopped backend", out)
+        self.assertTrue([a for a in r.argvs() if KILL(a) and "backend" in " ".join(a)])
 
     def test_container_down(self):
         status, _, err = self.box.run(

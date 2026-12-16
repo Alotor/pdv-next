@@ -12,6 +12,11 @@ KILL = lambda a: a[:2] == ["docker", "exec"] and "kill-window" in a  # noqa: E73
 NEW = lambda a: a[:2] == ["docker", "exec"] and "new-window" in a  # noqa: E731
 SEND = lambda a: a[:2] == ["docker", "exec"] and "send-keys" in a  # noqa: E731
 SPLIT = lambda a: a[:2] == ["docker", "exec"] and "split-window" in a  # noqa: E731
+PANES_DEAD = lambda a: (a[:2] == ["docker", "exec"] and "list-panes" in a
+                        and "#{pane_dead}" in a)  # noqa: E731
+PANES_PID = lambda a: (a[:2] == ["docker", "exec"] and "list-panes" in a
+                       and "#{pane_pid}" in a)  # noqa: E731
+BUSY = lambda a: a[:2] == ["docker", "exec"] and "pane-busy" in a  # noqa: E731
 
 
 def windows_text(*pairs):
@@ -25,6 +30,8 @@ def base_runner(state="running", windows=None):
         r.on(HAS, returncode=1)
     else:
         r.on(HAS, returncode=0).on(LIST, stdout=windows)
+    # start() waits until the pane looks busy after send-keys.
+    r.on(PANES_DEAD, stdout="0\n").on(PANES_PID, stdout="4242\n").on(BUSY, Result(0))
     return r
 
 
@@ -133,6 +140,7 @@ class SvcStartTest(unittest.TestCase):
             return Result(0, windows_text((0, "shell", 1)) if created["done"] else "")
 
         r.on(has, on_has).on(new_session, on_new_session).on(list_w, on_list)
+        r.on(PANES_DEAD, stdout="0\n").on(PANES_PID, stdout="4242\n").on(BUSY, Result(0))
         status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "backend")
         self.assertEqual(status, 0, err)
         self.assertIn("started backend", out)

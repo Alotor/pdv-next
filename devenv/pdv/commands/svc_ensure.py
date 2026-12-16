@@ -14,7 +14,7 @@ def arguments(parser):
                         metavar="SEC",
                         help=f"seconds to wait for readiness (default {services.DEFAULT_ENSURE_TIMEOUT:g})")
     parser.add_argument("names", nargs="+", metavar="NAME",
-                        help="services to ensure (readiness wait: backend)")
+                        help="services to ensure (readiness wait: backend, frontend)")
 
 
 def format_text(ws_name: str, results: list[services.EnsureResult]) -> str:
@@ -23,6 +23,8 @@ def format_text(ws_name: str, results: list[services.EnsureResult]) -> str:
         lines.append(f"[{ws_name}] {row.name} {row.state}")
         if row.url:
             lines.append(f"  url: {row.url}")
+        if row.build and row.build.get("status") == "failed":
+            lines.append(f"  build failed: {row.build.get('error') or ''}")
         if row.waiting_for:
             lines.append(f"  waiting for: {row.waiting_for}")
     return "\n".join(lines) + "\n"
@@ -40,9 +42,16 @@ def run(ctx, args):
         raise PdvError("--timeout must be positive", 2)
 
     wanted = services.require_known(args.names)
+    urls = {
+        "backend": services.BACKEND_URL,
+        "frontend": inst.public_uri,
+    }
     try:
         results = services.ensure(ctx.docker, inst.container, wanted, ctx.environ,
-                                  timeout=args.timeout)
+                                  timeout=args.timeout, urls=urls)
+    except KeyboardInterrupt:
+        print(f"[{inst.name}] interrupted; stopped {', '.join(wanted)}.", flush=True)
+        return 130
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 
@@ -59,9 +68,11 @@ COMMAND = Command(
     path=("svc", "ensure"),
     summary="start a service if needed and wait until it is ready",
     description="Start each named service when it is stopped (or restart it when its pane is\n"
-                "dead), then wait until it answers. This first cut implements readiness for\n"
-                "backend only (curl http://127.0.0.1:6060/readyz inside the container).\n"
-                "Exit 0 ready, 2 unknown/unsupported, 4 failed, 5 timeout still starting.",
+                "dead or idle), then wait until it answers. Readiness: backend (/readyz on\n"
+                "6060), frontend (shadow-cljs on 3448 and first :main/:worker compile).\n"
+                "Ctrl-C stops the service window (not only the waiter). Exit 0 ready, 2\n"
+                "unknown/unsupported, 3 ready with a failed build, 4 failed, 5 timeout, 130\n"
+                "interrupted.",
     run=run,
     arguments=arguments,
     order=2,

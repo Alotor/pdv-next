@@ -1,0 +1,41 @@
+import unittest
+
+from pdv import readiness
+
+
+class LastShadowBuildsTest(unittest.TestCase):
+    def test_completed_main_and_worker(self):
+        text = (
+            "[:main] Build completed. (100 files, 1 compiled, 0 warnings, 1.2s)\n"
+            "[:worker] Build completed. (90 files, 1 compiled, 0 warnings, 1.1s)\n"
+        )
+        builds = readiness.last_shadow_builds(text)
+        self.assertEqual(builds["main"].status, "ok")
+        self.assertEqual(builds["worker"].status, "ok")
+
+    def test_failure_keeps_error_lines(self):
+        text = (
+            "[:main] Build completed. (100 files, 0 warnings, 1.0s)\n"
+            "[:worker] Build completed. (90 files, 0 warnings, 1.0s)\n"
+            "[:main] Build failure.\n"
+            "app/main/ui/workspace.cljs:120 Unable to resolve symbol\n"
+            "more detail\n"
+        )
+        builds = readiness.last_shadow_builds(text)
+        self.assertEqual(builds["main"].status, "failed")
+        self.assertIn("workspace.cljs:120", builds["main"].error or "")
+        self.assertEqual(builds["worker"].status, "ok")
+
+    def test_later_completed_clears_failure(self):
+        text = (
+            "[:main] Build failure.\n"
+            "boom\n"
+            "[:main] Build completed. (1 files, 0 warnings, 0.1s)\n"
+        )
+        builds = readiness.last_shadow_builds(text)
+        self.assertEqual(builds["main"].status, "ok")
+        self.assertIsNone(builds["main"].error)
+
+
+if __name__ == "__main__":
+    unittest.main()

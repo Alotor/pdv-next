@@ -16,6 +16,10 @@ def format_text(ws_name: str, rows: list[services.StatusRow]) -> str:
     lines = [f"[{ws_name}]"]
     for row in rows:
         extra = f"  {row.window} ({row.panes} pane{'s' if row.panes != 1 else ''})" if row.window else ""
+        if row.build and row.build.get("status") == "failed":
+            extra += f"  build failed: {row.build.get('error') or ''}"
+        elif row.waiting_for:
+            extra += f"  waiting for {row.waiting_for}"
         lines.append(f"  {row.name:<{width}}  {row.state}{extra}")
     return "\n".join(lines) + "\n"
 
@@ -41,12 +45,12 @@ def run(ctx, args):
 
 COMMAND = Command(
     path=("svc", "status"),
-    summary="list services and their state (tmux + backend readiness)",
+    summary="list services and their state (tmux + readiness)",
     description="List the known devenv services for one workspace. A missing window is\n"
-                "stopped. For the backend, a live window is starting, ready (/readyz on\n"
-                "6060) or failed (pane dead); other services still report running when\n"
-                "their window is up. Exit 1 when the workspace or session is down, or a\n"
-                "service has failed.",
+                "stopped. Backend and frontend report starting / ready / failed (pane dead,\n"
+                "/readyz, or shadow-cljs :main/:worker from the pane); other services still\n"
+                "report running when their window is up. Exit 1 when the workspace or\n"
+                "session is down, or a service has failed.",
     run=run,
     arguments=arguments,
     order=1,
