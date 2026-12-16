@@ -168,10 +168,13 @@ the session too. On a branch that has them, the start-up variables are:
 | Variable | What it sets |
 |---|---|
 | `PENPOT_DEVENV_SERVICES` | the services, as `--services` does |
-| `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; unset, `1152m`; empty, no limit |
-| `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; unset, no limit |
+| `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; empty, no limit. pdv sets `1152m` when your shell does not set them |
+| `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets none |
+| `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of the JVMs of `scripts/ci --test`; pdv sets `1536m` |
 
-An `-Xmx` in `JAVA_OPTS` wins over each of them.
+pdv passes these to `ws start` and `ws exec`. An `-Xmx` in `JAVA_OPTS`
+wins over each of them. Penpot's scripts apply a limit only when its
+variable is set, so `./manage.sh run-devenv` starts unlimited, as before.
 
 A mistyped command or flag stops with the closest name
 and exit status 2, and acts on nothing.

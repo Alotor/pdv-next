@@ -26,9 +26,9 @@ own repository, this one, and pdv is not moved into Penpot. Task 0,
 tracks A, B and C, and the image release are pull requests to Penpot,
 for Penpot's own files. The first of them are on the branch
 `alotor-pdv-changes` of `ref/penpot`, not pushed: items 1.26a, 1.2a and
-1.24 of the image release, task 0 with A1, A3 and A4, and B1 but its
-test limit in `scripts/ci`: the shadow-cljs JVMs default to 1152m, the
-backend to none (spike 0.2, D41).
+1.24 of the image release, task 0 with A1, A3 and A4, and B1: each
+heap variable caps its JVM only when set, and pdv sets the values of
+spike 0.2 (D41, D42).
 
 **Out of scope**: `pdv svc`, profiles, `--with` and `--without`, a
 configuration file, modes (`static`, `run`, `remote`), `pdv serve`, and
@@ -63,10 +63,10 @@ today's behaviour.
 | Variable | Read by | Values | Unset means |
 |---|---|---|---|
 | `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`; empty for no service at all | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
-| `PENPOT_DEVENV_BACKEND_HEAP` | `backend/scripts/_env` | a JVM size | no limit (D41) |
-| `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size; empty for no limit | `1152m` (D41) |
-| `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size; empty for no limit | `1152m` (D41) |
-| `PENPOT_DEVENV_TEST_HEAP` | `scripts/ci` | a JVM size | `1536m` |
+| `PENPOT_DEVENV_BACKEND_HEAP` | `backend/scripts/_env` | a JVM size | no limit; pdv sets none (D41) |
+| `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
+| `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
+| `PENPOT_DEVENV_TEST_HEAP` | `scripts/ci` | a JVM size | no limit; pdv sets `1536m` (D42) |
 | `PENPOT_DEVENV_CLEAN_CACHE` | the frontend and exporter watch scripts | `always`, `auto`, `never` | `always` |
 
 ## Tasks
@@ -387,20 +387,22 @@ test JVM options. Can ship before or after tracks A and P.
 #### B1 — Limits, with the caller's winning (M, *live*)
 
 Item 1.2b. Values from spike 0.2 (D41): 1152m for both shadow-cljs
-JVMs, none for the backend. Done on `alotor-pdv-changes` but the test
-limit in `scripts/ci`.
+JVMs, none for the backend, set by pdv (D42). Done: the scripts on
+`alotor-pdv-changes`, the values in `devenv/pdv/heap.py`.
 
 - **Files**: `backend/scripts/_env` (line 86), `frontend/scripts/watch`,
   `exporter/scripts/watch`, `scripts/ci`.
-- **Does**: each script puts its default limit first and whatever
-  `JAVA_OPTS` already holds after it:
-  `JAVA_OPTS="-Xmx${PENPOT_DEVENV_BACKEND_HEAP:-<default>} $JAVA_OPTS"`.
-  The JVM takes the last `-Xmx`, so a caller's limit wins.
+- **Does**: each script, when its variable is set, puts that limit
+  first and whatever `JAVA_OPTS` already holds after it:
+  `JAVA_OPTS="-Xmx$PENPOT_DEVENV_FRONTEND_HEAP $JAVA_OPTS"`. The JVM
+  takes the last `-Xmx`, so a caller's limit wins. pdv's `ws start` and
+  `ws exec` set the values unless the caller did (D42).
 - **Acceptance**
   - Both shadow-cljs JVMs and a test run show the configured maximum;
     none shows a quarter of the host's memory. The backend shows its
     own only when `PENPOT_DEVENV_BACKEND_HEAP` sets one (D41). This holds
-    for a start by `pdv ws start` and by `./manage.sh run-devenv`.
+    for a start by `pdv ws start`; a start by `./manage.sh run-devenv`
+    shows today's sizes on every JVM (D42).
   - With `JAVA_OPTS="-Xmx2g"` set for the session, the backend and both
     shadow-cljs JVMs show 2 GiB.
   - The agreed thresholds (D37, section 9 of `new-devenv.md`) hold on

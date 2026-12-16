@@ -42,7 +42,10 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(up.env["PENPOT_SOURCE_PATH"], str(self.box.workspaces / "ws1"))
         [start] = detached_execs(r)
         self.assertEqual(start[-5:], ["sudo", "-EH", "-u", "penpot", "/home/start-tmux.sh"])
-        self.assertEqual(env_of(start), {"PENPOT_TMUX_ATTACH": "false"})
+        self.assertEqual(env_of(start), {"PENPOT_TMUX_ATTACH": "false",
+                                         "PENPOT_DEVENV_FRONTEND_HEAP": "1152m",
+                                         "PENPOT_DEVENV_EXPORTER_HEAP": "1152m",
+                                         "PENPOT_DEVENV_TEST_HEAP": "1536m"})
         self.assertIn("https://localhost:13449", out)
 
     def test_the_test_database_is_created_when_missing(self):

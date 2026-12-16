@@ -881,6 +881,9 @@ release for a path that already has evidence it works.
 
 ## D41. The heap defaults: 1152m for the shadow-cljs JVMs, none for the backend
 
+Partly superseded by D42: the values stand, and pdv sets them; Penpot's
+scripts have no defaults.
+
 Date: 2026-12-16. Where: `new-devenv.md`, sections 5.9, 7, 8 and 9;
 `new-devenv-release-1.md`, B1; `README.md`. Measured in
 `measurements/2026-12-15/heap-trial/`.
@@ -907,3 +910,34 @@ below.
   figures it would not save enough to pass D37 at any size.
 - Judging the backend with a smaller import: the hub's large files are
   the case `ref/pdv`'s author raised the limit for.
+
+## D42. The heap defaults live in pdv; Penpot's scripts have none
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.9, 7 and 8;
+`new-devenv-release-1.md`, task 0's variables and B1; `README.md`;
+`devenv/pdv/heap.py`.
+
+Penpot's scripts cap a JVM only when its variable is set:
+`PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP`,
+`PENPOT_DEVENV_BACKEND_HEAP` and `PENPOT_DEVENV_TEST_HEAP`. Unset, the
+JVM runs as on `develop`. pdv sets D41's values on every `ws start` and
+`ws exec` unless the caller set the variable, to any value; an empty
+one means no limit. The test limit is 1536m, the value task 0 proposed:
+the frontend, common and backend tests passed with it in 679 s, against
+594–669 s unlimited, with no memory error.
+
+What follows from it:
+
+- `./manage.sh run-devenv`, and `ref/pdv` through it, start exactly as
+  before: no limits, nothing to opt out of.
+- A value changes in pdv, without a Penpot pull request.
+- Phase 2's "every JVM has an explicit heap limit" holds for starts by
+  pdv; a start by `manage.sh` keeps today's sizes.
+
+**Why.** The old devenv keeps working as it does today while pdv is
+new, and the values can be tuned where they are used. Task 0's contract
+already said an unset variable means today's behaviour.
+
+**Left out.** Defaults in Penpot's scripts (D41 as first written): every
+start, `manage.sh`'s included, would change at once, and each new value
+would need a Penpot pull request.

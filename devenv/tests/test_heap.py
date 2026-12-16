@@ -1,0 +1,66 @@
+import unittest
+
+from pdv import heap
+
+from .fake import Sandbox, has
+from .test_more_commands import running
+from .test_ws_start import detached_execs, env_of, fresh_runner
+
+FRONTEND, EXPORTER, BACKEND, TEST = ("PENPOT_DEVENV_FRONTEND_HEAP", "PENPOT_DEVENV_EXPORTER_HEAP",
+                                     "PENPOT_DEVENV_BACKEND_HEAP", "PENPOT_DEVENV_TEST_HEAP")
+
+
+def exec_env(argv):
+    """The -e pairs of a docker exec argv."""
+    return dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "-e")
+
+
+class DefaultsTest(unittest.TestCase):
+    def test_the_shadow_cljs_jvms_get_a_limit_and_the_backend_none(self):
+        self.assertEqual(dict(heap.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m"})
+
+    def test_a_variable_the_caller_set_is_left_alone_even_empty(self):
+        self.assertEqual(heap.defaults({FRONTEND: "2g", EXPORTER: "", TEST: "2g"}), [])
+
+    def test_a_given_key_is_left_alone(self):
+        self.assertEqual(heap.defaults({}, {FRONTEND}), [(EXPORTER, "1152m"), (TEST, "1536m")])
+
+
+class WsStartHeapTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def start(self, *args, env=None):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1", *args, env=env)
+        self.assertEqual(status, 0, err)
+        return env_of(detached_execs(r)[0])
+
+    def test_a_plain_start_caps_the_shadow_cljs_jvms(self):
+        env = self.start()
+        self.assertEqual((env[FRONTEND], env[EXPORTER]), ("1152m", "1152m"))
+        self.assertNotIn(BACKEND, env)
+
+    def test_the_callers_values_win_and_empty_means_no_limit(self):
+        env = self.start(env={FRONTEND: "3g", EXPORTER: "", BACKEND: "2g"})
+        self.assertEqual((env[FRONTEND], env[EXPORTER], env[BACKEND]), ("3g", "", "2g"))
+
+    def test_dash_e_wins_over_the_default(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1", "-e", f"{FRONTEND}=2g")
+        [start] = detached_execs(r)
+        values = [start[i + 1] for i, a in enumerate(start) if a == "-e" and start[i + 1].startswith(FRONTEND)]
+        self.assertEqual(values, [f"{FRONTEND}=2g"])
+
+
+class WsExecHeapTest(unittest.TestCase):
+    def test_exec_gets_the_defaults_and_the_callers_values(self):
+        box, r = Sandbox(), running()
+        box.run(r, "ws", "exec", "--ws", "1", "--", "true", env={BACKEND: "2g", FRONTEND: "3g"})
+        env = exec_env(r.find(has("bash", "-c"))[0].argv)
+        self.assertEqual(env, {BACKEND: "2g", FRONTEND: "3g", EXPORTER: "1152m", TEST: "1536m"})
+
+
+if __name__ == "__main__":
+    unittest.main()

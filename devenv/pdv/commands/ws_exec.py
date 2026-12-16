@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+from .. import heap
 from ..command import Command, PdvError, add_ws
 
 CHECKOUT_MOUNT = "/home/penpot/penpot"
@@ -44,7 +45,13 @@ def run(ctx, args):
     terminal = sys.stdin.isatty() and sys.stdout.isatty()
     return ctx.docker.exec(inst.container, "bash", "-c", WITH_BASHRC, "pdv", *command,
                            user="penpot", workdir=container_dir(Path(os.getcwd()), source),
-                           tty=terminal, interactive=not terminal).returncode
+                           env=heap_env(ctx.environ), tty=terminal, interactive=not terminal).returncode
+
+
+def heap_env(environ) -> list[tuple[str, str]]:
+    """The heap variables the caller set, then pdv's defaults for the rest."""
+    return [(k, v) for k, v in environ.items() if k.endswith("_HEAP") and k.startswith("PENPOT_DEVENV_")] \
+        + heap.defaults(environ)
 
 
 COMMAND = Command(
