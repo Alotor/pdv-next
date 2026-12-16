@@ -416,6 +416,9 @@ code of the checkout it found.
 
 ## D24. Several checkouts share one container, with `pdv serve`
 
+Completed by D53: spike 0.32 settles the served checkout's build, and
+worktrees get commands of their own.
+
 Date: 2026-12-11. Where: `new-devenv.md`, sections 5.10, 5.11, 5.15, 6
 (journeys 6.13 and 6.14), 7 (item 3.10) and 8, spike 0.32.
 
@@ -1231,3 +1234,67 @@ three services took 4.4 s against 2.9 s for a plain start.
   would run on the image's Python, not the one pdv is tested with.
 - Changing the branch's `start-workspace.sh`: it belongs to Penpot and
   `./manage.sh run-devenv` runs it; it stays bash.
+
+## D53. Worktrees and workspaces together: a worktree per light task, a workspace per running stack
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.11, 6.14, 7 (item
+3.10, phase 4G) and 8; `new-devenv-later.md`, scratch checkouts; spikes
+0.32 and 0.34 (`measurements/2026-12-16/worktree-spike/`).
+
+In workdir mode, ws0 holds worktrees of its checkout beside it, one per
+light task: a review, a small fix, another branch's interface tried on
+the developer's own data, an agent's task. They share ws0's container,
+backend, database and nginx. A workspace stays the unit for anything
+that needs its own running stack: a branch that changes the backend,
+the schema or the API, two versions side by side, several agents
+testing in browsers at once, a fork (`pdv ws link`).
+
+- `pdv wt new NAME [REF | -b BRANCH | --pr N]`, `pdv wt list`, `pdv wt
+  rm NAME`, from the host or the container. A worktree lives at
+  `<workdir>/worktrees/NAME` and is made with `git worktree add
+  --relative-paths`, so git works on it from both sides. Ready in
+  seconds: its pnpm install comes from one store under the workdir
+  (`pnpm_config_store_dir`, which pnpm takes over the repository's
+  `storeDir`), its shadow-cljs cache is copied from the main checkout,
+  and the renderer's output is copied too when `render-wasm/` is the
+  same, or built when it differs.
+- `pdv serve NAME` builds the checkout's frontend once and serves it
+  (about 33 s with the copied cache). `pdv serve NAME --watch` moves the
+  frontend service to that checkout: the main checkout's watcher stops,
+  so one frontend watcher runs at a time; `pdv serve penpot` brings it
+  back.
+- Git on both sides needs git 2.48 or later on the host and in the
+  image (image release), and `~/penpot` a symbolic link to
+  `~/workdir/penpot` in workdir mode, not a second mount. `pdv wt new`
+  refuses an older git rather than make a worktree one side cannot
+  read.
+
+**Why.** A workspace costs a full stack while it runs, a copy on disk
+and a cold first start; most tasks need none of that. A worktree costs
+about 1 GB of disk with the shared store, no memory until it builds,
+and its commits are in the developer's repository at once. Spike 0.32
+measured a build from the checkout at about 30 s for any change, so it
+suits review; editing needs a watcher (ready in 32 s, then about 1 s
+per change, 3.6 GiB), the cost of ws0's own. Spike 0.34 found relative
+worktrees usable from both sides once both run git 2.48, and found the
+second mount's trap: from `~/penpot`, git takes the worktrees for
+stale and `git worktree prune` removes them.
+
+**Cost.** A worktree runs the developer's backend, not its branch's: a
+pull request that changes the backend is reviewed in a workspace. One
+checkout is served at a time. An agent in a worktree shares ws0's
+container and the main repository's `.git`, as an agent in ws0 does
+today. `extensions.relativeWorktrees` makes the repository unreadable
+to any git older than 2.48, and to tools on libgit2 that lack it.
+
+**Left out.**
+- Worktrees for every workspace (section 5.11): a workspace keeps its
+  own copy of `.git`, and a container its separation from the main
+  repository.
+- A watcher per worktree: the memory the plan saves.
+- A build from the checkout as the way to edit: 27 s even with nothing
+  changed.
+- Worktrees inside a wsN: workdir mode is ws0's, and nothing needs them
+  yet.
+- A store setting in Penpot's scripts: pnpm's own variable overrides
+  `storeDir`.
