@@ -107,6 +107,13 @@ class SvcStatusTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         self.assertRegex(out, r"exporter\s+ready\s+exporter \(2 panes\)")
 
+    def test_exporter_failed_when_either_pane_idle(self):
+        windows = "0\texporter\t2\n"
+        status, out, err = self.box.run(
+            runner(windows=windows, busy=False), "svc", "status", "--ws", "1")
+        self.assertEqual(status, 1, err)
+        self.assertRegex(out, r"exporter\s+failed\s+exporter \(2 panes\)")
+
     def test_no_container(self):
         status, _, err = self.box.run(runner(state=None), "svc", "status", "--ws", "1")
         self.assertEqual(status, 1)

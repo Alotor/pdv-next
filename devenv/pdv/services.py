@@ -54,6 +54,12 @@ DEPENDENTS = {
     "frontend": ("storybook", "frontend-tests"),
 }
 
+# Starting / ensuring a service also brings these up first (section 5.4 needs).
+NEEDS = {
+    "storybook": ("frontend",),
+    "frontend-tests": ("frontend",),
+}
+
 # Shell lines sent into a new window. Use ~/… : tmux new-window from docker exec
 # starts in /, while start-workspace.sh has already cd'd to ~.
 START_LINES = {
@@ -233,6 +239,25 @@ def require_known(names: list[str]) -> list[str]:
     return out
 
 
+def with_needs(names: list[str]) -> list[str]:
+    """`names` plus each service's needs first (deduped, stable order)."""
+    names = require_known(names)
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(name: str) -> None:
+        if name in seen:
+            return
+        for dep in NEEDS.get(name, ()):
+            add(dep)
+        seen.add(name)
+        out.append(name)
+
+    for name in names:
+        add(name)
+    return out
+
+
 def _windows_by_service(docker: Docker, container: str) -> dict[str, tmux.Window] | None:
     windows = tmux.list_windows(docker, container)
     if windows is None:
@@ -285,8 +310,12 @@ def start(docker: Docker, container: str, names: list[str],
           environ: dict[str, str] | None = None,
           source: Path | None = None,
           locked: bool = False) -> list[str]:
-    """Open tmux windows for stopped services and send their start lines. Returns started names."""
-    names = require_known(names)
+    """Open tmux windows for stopped services and send their start lines. Returns started names.
+
+    Needs are started first (storybook → frontend). Exporter pipes both panes
+    into the same log; the service is failed when either pane goes idle.
+    """
+    names = with_needs(names)
     environ = environ or {}
     if source is not None:
         devenv_dir.ensure_layout(source)
@@ -302,7 +331,7 @@ def start(docker: Docker, container: str, names: list[str],
             window = SERVICE_TO_WINDOW[name]
             if not tmux.new_window(docker, container, window):
                 raise PdvError(f"could not create the tmux window for {name}")
-            logs.rotate_and_pipe(docker, container, name, window)
+            logs.rotate_and_pipe(docker, container, name, window, pane=0)
             lines = list(START_LINES[name])
             if name == "serena":
                 ctx = environ.get("SERENA_CONTEXT", "desktop-app")
@@ -319,10 +348,15 @@ def start(docker: Docker, container: str, names: list[str],
                 for line in EXPORTER_SECOND_PANE:
                     if not tmux.send_line(docker, container, window, line):
                         raise PdvError("could not start the exporter's second pane")
+                # Second pane is new; pipe it into the same log as the first.
+                if not tmux.pipe_pane(docker, container, window,
+                                      devenv_dir.container_log(name), pane=1):
+                    raise PdvError("could not attach pipe-pane for the exporter's second pane")
             # Avoid a false "failed" (idle shell) while bashrc settles and the
             # command has not forked yet; ensure's wait loop classifies next.
             tmux.wait_pane_busy(docker, container, window, timeout=30)
             started.append(name)
+            by_service[name] = tmux.Window(0, window, 2 if name == "exporter" else 1)
     return started
 
 
@@ -398,8 +432,8 @@ def ensure(docker: Docker, container: str, names: list[str],
            urls: dict[str, str] | None = None,
            source: Path | None = None,
            ports: Ports | None = None) -> list[EnsureResult]:
-    """Start each service if needed and wait until ready."""
-    names = require_known(names)
+    """Start each service if needed and wait until ready (needs first)."""
+    names = with_needs(names)
     if source is not None:
         devenv_dir.ensure_layout(source)
     urls = urls or {}

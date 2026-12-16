@@ -372,6 +372,41 @@ class SvcEnsureTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("not running", err)
 
+    def test_ensure_storybook_ensures_frontend_first(self):
+        wins = windows_text((0, "frontend watch", 1))
+        have_story = {"yes": False}
+
+        def on_list(argv):
+            if have_story["yes"]:
+                return Result(0, windows_text((0, "frontend watch", 1),
+                                             (1, "frontend storybook", 1)))
+            return Result(0, wins)
+
+        def on_new(argv):
+            if any("storybook" in part for part in argv):
+                have_story["yes"] = True
+            return Result(0)
+
+        r = with_panes(FakeRunner()
+                       .on(STATE, Result(0, "running\n"))
+                       .on(HAS, returncode=0)
+                       .on(LIST, on_list)
+                       .on(NEW, on_new)
+                       .on(SEND, Result(0))
+                       .on(SHADOW, Result(0))
+                       .on(CAPTURE, Result(0, PANE_OK))
+                       .on(lambda a: a[:2] == ["docker", "exec"] and "13451" in " ".join(a),
+                           Result(0)))
+        status, out, err = self.box.run(
+            r, "svc", "ensure", "--ws", "1", "--json", "storybook")
+        self.assertEqual(status, 0, err)
+        payload = json.loads(out)
+        self.assertIsInstance(payload, list)
+        self.assertEqual([row["name"] for row in payload], ["frontend", "storybook"])
+        self.assertTrue(all(row["state"] == "ready" for row in payload))
+        self.assertTrue([a for a in r.argvs() if NEW(a) and any("storybook" in p for p in a)])
+        self.assertFalse([a for a in r.argvs() if NEW(a) and "frontend watch" in a])
+
 
 if __name__ == "__main__":
     unittest.main()

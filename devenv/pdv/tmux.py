@@ -103,24 +103,24 @@ def pane_dead(docker: Docker, container: str, window: str) -> bool | None:
 
 
 # Typed start leaves a shell in the window; idle shell ⇒ service exited (Ctrl-C).
+# Every pane must be busy: exporter's two panes fail the service when either ends.
 _PANE_BUSY_SCRIPT = r"""
 for pid; do
-  comm=$(ps -o comm= -p "$pid" 2>/dev/null) || true
-  [ -n "$comm" ] || continue
+  comm=$(ps -o comm= -p "$pid" 2>/dev/null) || exit 1
+  [ -n "$comm" ] || exit 1
   case "$comm" in
     bash|sh|zsh|dash|fish)
       kids=$(ps --ppid "$pid" -o pid= 2>/dev/null || true)
-      [ -n "$kids" ] && exit 0
+      [ -n "$kids" ] || exit 1
       ;;
-    *) exit 0 ;;
   esac
 done
-exit 1
+exit 0
 """
 
 
 def pane_busy(docker: Docker, container: str, window: str) -> bool | None:
-    """True when a pane runs work (non-shell, or shell with children); False if only idle shells."""
+    """True when every pane runs work; False if any is an idle shell (or gone)."""
     r = _tmux(docker, container, "list-panes", "-t", target(window), "-F", "#{pane_pid}")
     if not r.ok:
         return None
@@ -132,7 +132,7 @@ def pane_busy(docker: Docker, container: str, window: str) -> bool | None:
 
 
 def wait_pane_busy(docker: Docker, container: str, window: str, timeout: float = 30) -> bool:
-    """True once the pane shows work after typing a start command (bashrc settle)."""
+    """True once every pane shows work after typing a start command (bashrc settle)."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if pane_dead(docker, container, window) is True:
@@ -149,10 +149,17 @@ def capture_pane(docker: Docker, container: str, window: str, start: int = -400)
     return r.stdout if r.ok else None
 
 
-def pipe_pane(docker: Docker, container: str, window: str, log_path: str) -> bool:
-    """Append the window's pane output to `log_path` inside the container."""
+def pane_target(window: str, pane: int | None = None) -> str:
+    """`session:window` or `session:window.N` for a specific pane."""
+    base = target(window)
+    return base if pane is None else f"{base}.{pane}"
+
+
+def pipe_pane(docker: Docker, container: str, window: str, log_path: str,
+              pane: int | None = None) -> bool:
+    """Append a pane's output to `log_path` inside the container."""
     # -o keeps the pipe when the pane command exits (idle shell after crash).
     # stdbuf -oL: cat fully-buffers when stdout is a file; without it the log
     # stays empty until the buffer fills or the process exits.
     cmd = f"stdbuf -oL -eL cat >> {shlex.quote(log_path)}"
-    return _tmux(docker, container, "pipe-pane", "-o", "-t", target(window), cmd).ok
+    return _tmux(docker, container, "pipe-pane", "-o", "-t", pane_target(window, pane), cmd).ok

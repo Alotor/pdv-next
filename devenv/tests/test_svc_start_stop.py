@@ -129,6 +129,21 @@ class SvcStartTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         self.assertTrue([a for a in r.argvs() if SPLIT(a)])
         self.assertTrue(any("wait-and-start.sh" in part for a in r.argvs() if SEND(a) for part in a))
+        pipes = [a for a in r.argvs() if PIPE(a)]
+        self.assertEqual(len(pipes), 2, "both exporter panes should be piped")
+        self.assertTrue(any("exporter.1" in part for a in pipes for part in a))
+
+    def test_start_storybook_starts_frontend_first(self):
+        wins = windows_text((0, "shell", 1))
+        r = base_runner(windows=wins)
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "storybook")
+        self.assertEqual(status, 0, err)
+        self.assertIn("frontend", out)
+        self.assertIn("storybook", out)
+        self.assertIn("which the service needs", out)
+        news = [a for a in r.argvs() if NEW(a)]
+        self.assertTrue(any("frontend watch" in a for a in news))
+        self.assertTrue(any("frontend storybook" in a for a in news))
 
     def test_starts_media_processor(self):
         wins = windows_text((0, "shell", 1))
