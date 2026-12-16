@@ -64,14 +64,23 @@ def target(window: str) -> str:
     return f"{SESSION}:{window}"
 
 
-def ensure_session(docker: Docker, container: str) -> None:
-    """Create a detached session with a shell window when none exists."""
+def ensure_session(docker: Docker, container: str, env: Iterable[tuple[str, str]] = ()) -> bool:
+    """Create a detached session with a shell window when none exists; True when it created one.
+
+    `env` becomes the tmux server's environment, which every window inherits.
+    """
     if has_session(docker, container):
-        return
-    r = _tmux(docker, container, "new-session", "-d", "-s", SESSION, "-n", "shell")
+        return False
+    r = docker.exec(container, "sudo", "-EH", "-u", "penpot", "tmux", "new-session", "-d",
+                    "-s", SESSION, "-n", "shell", env=env, capture=True)
     if not r.ok:
         from .command import PdvError
         raise PdvError(f"could not create the tmux session: {r.stderr or r.stdout}")
+    return True
+
+
+def select_window(docker: Docker, container: str, window: str) -> bool:
+    return _tmux(docker, container, "select-window", "-t", target(window)).ok
 
 
 def kill_window(docker: Docker, container: str, window: str) -> bool:

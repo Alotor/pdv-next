@@ -1116,6 +1116,9 @@ built image, and again on the released one.
 
 ## D49. A selection runs the branch's start script when it can, pdv's own otherwise
 
+Partly superseded by D52: pdv's own path opens the windows from the host
+instead of running a copy of the script.
+
 Date: 2026-12-16. Where: `new-devenv.md`, items 1.26b and the phase 3
 first cuts, the done-when table, section 8; `new-devenv-release-1.md`,
 the image note; the README.
@@ -1195,3 +1198,36 @@ reaches for.
   start: a checkout started by mistake would take a slot silently.
 - `--ws N` mounting the checkout pdv runs from: `--ws N` would then mean
   a different tree depending on the directory.
+
+## D52. pdv opens a selection's windows from the host, without a script of its own
+
+Date: 2026-12-16. Where: `devenv/pdv/services.py`, `devenv/pdv/tmux.py`;
+the README; `new-devenv.md` items 1.26b, the done-when table and
+section 8; `new-devenv-release-1.md`, the image note.
+
+When a selection cannot run the branch's start script (D49), pdv no
+longer copies `devenv/pdv/files/start-workspace.sh` into the container.
+It creates the tmux session with the session's variables, which every
+window inherits, and opens each service with `services.start()`, the
+code behind `pdv svc start`. Each window runs its folder's setup
+(`scripts/setup`; mcp's build; serena's update) under a `flock` on that
+folder, then the service only when the setup succeeded. The MCP flag
+brings the mcp service, as the script did.
+
+**Why.** The bundled script ran only for pdv, and repeated in bash the
+window names and start lines that `services.py` holds for `pdv svc`;
+the two already differed (logs, locks). With one path, a workspace
+started with `--services` gets the logs and locks of `pdv svc`, and
+`pdv svc start` runs the setup too, which a session started with
+`--no-services` never had. The setup's output shows in the service's
+window and log, not in a detached `docker exec`.
+
+**Cost.** Each tmux step is a `docker exec` from the host: a start with
+three services took 4.4 s against 2.9 s for a plain start.
+
+**Left out.**
+- A Python script copied into the container: it could not import pdv's
+  modules, so the service table would still be written twice, and it
+  would run on the image's Python, not the one pdv is tested with.
+- Changing the branch's `start-workspace.sh`: it belongs to Penpot and
+  `./manage.sh run-devenv` runs it; it stays bash.

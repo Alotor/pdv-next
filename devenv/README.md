@@ -26,8 +26,7 @@ this repository, not in Penpot (D39).
 | `pdv/config_js.py` | `config.js`, written from `PENPOT_FLAGS` when missing. |
 | `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
-| `pdv/services.py` | The services: their names, windows, start lines and needs; whether a selection runs the branch's start script or pdv's own (D49); and the start, stop, status and ensure behind `pdv svc`. |
-| `pdv/files/start-workspace.sh` | pdv's own start script, copied into the container for a selection the branch's cannot run. |
+| `pdv/services.py` | The services: their names, windows, start lines and needs; whether a selection runs the branch's start script or pdv opens the windows itself (D49, D52); and the start, stop, status and ensure behind `pdv svc`. |
 | `pdv/readiness.py` | The readiness probe of each service, for `svc status` and `svc ensure`. |
 | `pdv/logs.py` | The service logs in `.devenv/logs/`: piping a window into them, reading them by time. |
 | `pdv/locks.py` | A `flock` per service in `.devenv/locks/`, so two starts of one service do not race. |

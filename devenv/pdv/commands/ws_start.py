@@ -74,6 +74,9 @@ def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
     names, remote_flag = services.parse(raw)
     # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
     names = services.with_needs(services.with_agentic(names, args.agentic))
+    # The MCP flag brings the mcp service, as it does for a start with no selection.
+    if "enable-mcp" in environ.get("PENPOT_FLAGS", "").split() and "mcp" not in names:
+        names.append("mcp")
     if uri and "backend" in names:
         raise PdvError("--backend-uri cannot be combined with a local backend in --services; "
                        "omit backend or use backend:remote", 2)
@@ -290,7 +293,7 @@ def run(ctx, args):
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
-    services.start_session(docker, inst.container, session, selected, use_branch)
+    services.start_session(docker, inst.container, session, selected, use_branch, inst.source_path)
     print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:

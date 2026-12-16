@@ -15,7 +15,20 @@ def fresh_runner(state=None):
             .on(STATE, Result(0, f"{state}\n") if state else Result(1))
             .on(starts("git"), stdout="Dev\n")
             .on(lambda a: compose_project(a) == "penpotdev-infra" and "ps" in a, stdout="pg123\n")
-            .on(has("pg123", "psql"), stdout="1\n"))
+            .on(has("pg123", "psql"), stdout="1\n")
+            # A window pdv opens shows a live pane at once.
+            .on(lambda a: "list-panes" in a and "#{pane_dead}" in a, stdout="0\n")
+            .on(lambda a: "list-panes" in a, stdout="4242\n"))
+
+
+def no_session(r):
+    """The runner, answering that the container has no tmux session yet."""
+    return r.on(lambda a: "has-session" in a, returncode=1)
+
+
+def session_start(r):
+    """The call that started the session: the image's start, or pdv's tmux new-session."""
+    return next(a for a in r.argvs() if a[:3] == ["docker", "exec", "-d"] or "new-session" in a)
 
 
 def detached_execs(r):
@@ -63,7 +76,7 @@ class WsStartTest(unittest.TestCase):
         (self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js").write_text("")
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "--agentic", env={"PENPOT_FLAGS": "enable-x"})
-        env = env_of(detached_execs(r)[0])
+        env = env_of(session_start(r))
         self.assertEqual(env["PENPOT_FLAGS"], "enable-x enable-mcp")
         self.assertEqual((env["SERENA_ENABLED"], env["SERENA_CONTEXT"]), ("true", "desktop-app"))
 
@@ -90,7 +103,7 @@ class WsStartTest(unittest.TestCase):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "-e", "FOO=bar",
                      env={"JAVA_OPTS": "-Xmx2g", "PENPOT_DEVENV_CLEAN_CACHE": "auto", "UNRELATED": "x"})
-        env = env_of(detached_execs(r)[0])
+        env = env_of(session_start(r))
         self.assertEqual(env["JAVA_OPTS"], "-Xmx2g")
         self.assertEqual(env["PENPOT_DEVENV_CLEAN_CACHE"], "auto")
         self.assertEqual(env["FOO"], "bar")
@@ -139,24 +152,29 @@ class WsStartTest(unittest.TestCase):
         git = [c.argv[-2:] for c in r.calls if has("git", "config", "--global")(c.argv)]
         self.assertEqual(git, [["user.name", "Dev"], ["user.email", "dev@example.com"]])
 
-    def test_services_copies_pdv_script_and_sets_the_list(self):
-        r = fresh_runner()
+    def test_services_opens_the_windows_with_the_session_variables(self):
+        r = no_session(fresh_runner())
         status, _, err = self.box.run(r, "ws", "start", "--ws", "1",
                                       "--services", "frontend,backend")
         self.assertEqual(status, 0, err)
-        cps = [a for a in r.argvs() if a[:2] == ["docker", "cp"]]
-        self.assertEqual(len(cps), 1)
-        self.assertEqual(cps[0][2], str(services.BUNDLED_START))
-        self.assertTrue(cps[0][3].endswith(":" + services.CONTAINER_START))
-        [start] = detached_execs(r)
-        self.assertEqual(start[-2:], ["bash", services.CONTAINER_START])
+        self.assertEqual(detached_execs(r), [])
+        start = session_start(r)
+        self.assertIn("new-session", start)
         self.assertEqual(env_of(start)["PENPOT_DEVENV_SERVICES"], "frontend,backend")
+        self.assertEqual(env_of(start)["PENPOT_DEVENV_FRONTEND_HEAP"], "1152m")
+        windows = [a[a.index("-n") + 1] for a in r.argvs() if "new-window" in a]
+        self.assertEqual(windows, ["frontend watch", "backend"])
+        self.assertTrue([a for a in r.argvs() if "select-window" in a and "penpot:frontend watch" in a])
+        [pipe, *_] = [a for a in r.argvs() if "pipe-pane" in a]
+        # tmux runs the command through strftime: only a doubled % reaches the shell as %.
+        self.assertIn("date +%%Y-%%m-%%dT%%H:%%M:%%S%%z", pipe[-1])
+        self.assertNotIn("[%s]", pipe[-1])
 
     def test_empty_services_is_set_not_unset(self):
-        r = fresh_runner()
+        r = no_session(fresh_runner())
         status, _, err = self.box.run(r, "ws", "start", "--ws", "1", "--services", "")
         self.assertEqual(status, 0, err)
-        env = env_of(detached_execs(r)[0])
+        env = env_of(session_start(r))
         self.assertEqual(env["PENPOT_DEVENV_SERVICES"], "")
 
     def test_plain_start_uses_the_image_script(self):
@@ -176,10 +194,10 @@ class WsStartTest(unittest.TestCase):
         self.assertFalse([a for a in r.argvs() if compose_project(a)])
 
     def test_agentic_with_services_adds_mcp_and_serena(self):
-        r = fresh_runner()
+        r = no_session(fresh_runner())
         self.box.run(r, "ws", "start", "--ws", "1",
                      "--services", "frontend", "--agentic")
-        env = env_of(detached_execs(r)[0])
+        env = env_of(session_start(r))
         self.assertEqual(env["PENPOT_DEVENV_SERVICES"], "frontend,mcp,serena")
         self.assertIn("enable-mcp", env["PENPOT_FLAGS"])
         self.assertEqual(env["SERENA_ENABLED"], "true")
@@ -187,7 +205,7 @@ class WsStartTest(unittest.TestCase):
     def test_backend_uri_skips_infra_and_rewrites_nginx(self):
         nginx = ("location /api { proxy_pass http://127.0.0.1:6060/api; }\n"
                  "location /api/export { proxy_pass http://127.0.0.1:6061; }\n")
-        r = (fresh_runner()
+        r = (no_session(fresh_runner())
              .on(lambda a: a[:2] == ["docker", "exec"] and "cat" in a and any("nginx.conf" in x for x in a),
                  stdout=nginx))
         status, out, err = self.box.run(
@@ -201,7 +219,7 @@ class WsStartTest(unittest.TestCase):
                          and a[-1].endswith(":/tmp/pdv-nginx-remote.conf")])
         self.assertTrue([a for a in r.argvs() if "nginx" in a and "-t" in a])
         self.assertTrue([a for a in r.argvs() if "nginx" in a and "reload" in a])
-        self.assertEqual(env_of(detached_execs(r)[0])["PENPOT_DEVENV_SERVICES"], "frontend")
+        self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_SERVICES"], "frontend")
         self.assertIn("https://hourly.penpot.dev (remote)", out)
 
     def test_backend_uri_without_services_is_refused(self):
