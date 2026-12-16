@@ -1,0 +1,28 @@
+{
+  "label": "08-warm-switch-b",
+  "date": "2026-12-16T14:00:00+0100",
+  "host": "blackfyre",
+  "kernel": "7.3.8-arch1-1",
+  "cpus": 12,
+  "host_used_mb_at_start": 9006,
+  "host_swap_mb_at_start": 789,
+  "workspace": "ws2",
+  "cwd": "/home/alotor/projects/pdv-next/ref/penpot",
+  "commit": "414f002afb1e419d6e294dbb6ae1e946bd351008 2026-12-16 11:41:29 +0100 :recycle: Skip the frontend watch's install only when the devenv asks",
+  "image": "penpotapp/devenv:latest",
+  "image_id": "sha256:cfc9ca2f6b90fd81a4f3be7293e91be41c6a0496fe6fab21ccc5db12c6c414a2 2026-12-06T12:06:46.059070608Z",
+  "command": [
+    "/home/alotor/projects/pdv-next/pdv",
+    "ws",
+    "start",
+    "--ws",
+    "2"
+  ],
+  "duration_s": 360,
+  "interval_s": 10,
+  "file_url": "/#/workspace?team-id=80db3a33-3417-8148-8008-ada10a33018c&file-id=3c01ad54-b82d-80ef-8009-0144b1af9e06",
+  "ready_selector": [
+    "[class*=viewport_wasm__viewport] canvas",
+    "[class*=layer_item__layer-row]"
+  ]
+}

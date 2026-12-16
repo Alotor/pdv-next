@@ -1,0 +1,92 @@
+cd penpot/backend
+^L./scripts/start-dev
+penpot@1c300863f0f0:~$ cd penpot/backend
+penpot@1c300863f0f0:~/penpot/backend$ 
+penpot@1c300863f0f0:~/penpot/backend$ ./scripts/start-dev
++ exec clojure -A:jmx-remote -A:dev -M -m app.main
+WARNING: abs already refers to: #'clojure.core/abs in namespace: clojure.math.numeric-tower, being replaced by: #'clojure.math.numeric-tower/abs
+WARNING: abs already refers to: #'clojure.core/abs in namespace: clojure.contrib.humanize, being replaced by: #'clojure.math.numeric-tower/abs
+[2026-12-16 00:21:43.697] I app.auth.ldap - hint="provider initialized", provider="ldap", host="ldap", port=10389, tls?=false, ssl?=false, bind-dn="cn=admin,dc=planetexpress,dc=com", base-dn="ou=people,dc=planetexpress,dc=com", query="(|(uid=:username)(mail=:username))"
+[2026-12-16 00:21:43.712] I app.worker.executor - hint="start cached executor"
+[2026-12-16 00:21:44.080] I app.metrics - action="initialize metrics"
+[2026-12-16 00:21:44.116] I app.db - hint="initialize connection pool", name="main", uri="postgresql://postgres/penpot", read-only=false, credentials=true, min-size=0, max-size=20, prepared-statement-cache-threshold=nil, prepared-statement-cache-queries=nil, prepared-statement-cache-size=nil
+[2026-12-16 00:21:44.169] I app.migrations - hint="running migrations", module=:app.migrations/migrations
+[2026-12-16 00:21:44.531] I app.worker.executor - hint="start netty io executor", threads=6
+[2026-12-16 00:21:44.594] I app.redis - hint="initialize redis client", uri="redis://valkey/2"
+[2026-12-16 00:21:44.849] I app.msgbus - hint="initialize msgbus", buffer-size=128
+[2026-12-16 00:21:45.871] D app.storage - hint="initialize", default="s3", available="s3,fs,assets-s3,assets-fs"
+[2026-12-16 00:21:45.885] I app.jobs - hint="job definitions initialized", jobs=19
+[2026-12-16 00:21:45.889] I app.setup - id="exporter", hint="key initialized", key="super************************"
+[2026-12-16 00:21:45.893] I app.setup - id="admin-console", hint="key initialized", key="super***********************"
+[2026-12-16 00:21:45.893] I app.setup - id="nexus", hint="key initialized", key="super*********************"
+[2026-12-16 00:21:45.894] I app.setup - id="media-processor", hint="key initialized", key="super***************************"
+[2026-12-16 00:21:45.908] W app.http.awsns - hint="no SNS topics configured; all SNS messages will be rejected"
+[2026-12-16 00:21:45.951] I app.rpc.climit - hint="initializing concurrency limit", config="resources/climit.edn"
+[2026-12-16 00:21:46.186] I app.rpc.rlimit - hint="initializing rlimit config reader", path="resources/rlimit.edn"
+[2026-12-16 00:21:46.209] D app.setup.templates - hint="template file", id="tokens-starter-kit", state="absent"
+[2026-12-16 00:21:46.209] D app.setup.templates - hint="template file", id="penpot-design-system", state="absent"
+[2026-12-16 00:21:46.210] D app.setup.templates - hint="template file", id="wireframing-kit", state="absent"
+[2026-12-16 00:21:46.210] D app.setup.templates - hint="template file", id="prototype-examples", state="absent"
+[2026-12-16 00:21:46.210] D app.setup.templates - hint="template file", id="plants-app", state="absent"
+[2026-12-16 00:21:46.221] D app.setup.templates - hint="template file", id="tutorial-for-beginners", state="absent"
+[2026-12-16 00:21:46.221] D app.setup.templates - hint="template file", id="lucide-icons", state="absent"
+[2026-12-16 00:21:46.222] D app.setup.templates - hint="template file", id="font-awesome", state="absent"
+[2026-12-16 00:21:46.222] D app.setup.templates - hint="template file", id="black-white-mobile-templates", state="absent"
+[2026-12-16 00:21:46.222] D app.setup.templates - hint="template file", id="avataaars", state="absent"
+[2026-12-16 00:21:46.223] D app.setup.templates - hint="template file", id="ux-notes", state="absent"
+[2026-12-16 00:21:46.235] D app.setup.templates - hint="template file", id="whiteboarding-kit", state="absent"
+[2026-12-16 00:21:46.242] D app.setup.templates - hint="template file", id="open-color-scheme", state="absent"
+[2026-12-16 00:21:46.243] D app.setup.templates - hint="template file", id="flex-layout-playground", state="absent"
+[2026-12-16 00:21:46.243] D app.setup.templates - hint="template file", id="welcome", state="absent"
+[2026-12-16 00:21:46.266] I app.rpc.rlimit - hint="config refreshed", loaded-limits=152
+[2026-12-16 00:21:49.448] I app.http - hint="starting http server", port=6060, host="0.0.0.0"
+[2026-12-16 00:21:49.481] I io.undertow - starting server: Undertow - 2.4.0.Final
+[2026-12-16 00:21:49.494] I org.xnio - XNIO version 3.8.16.Final
+[2026-12-16 00:21:49.504] I org.xnio.nio - XNIO NIO Implementation Version 3.8.16.Final
+[2026-12-16 00:21:49.721] I app.storage.tmp - hint="started tmp cleaner", default-min-age="1h"
+[2026-12-16 00:21:49.726] I app.worker.cron - hint="started", tasks=9
+[2026-12-16 00:21:49.733] D app.worker.cron - hint="register task", id="session-gc", cron="0 0 0 * * ?", status="exists"
+[2026-12-16 00:21:49.736] D app.worker.cron - hint="register task", id="objects-gc", cron="0 0 0 * * ?", status="exists"
+[2026-12-16 00:21:49.739] D app.worker.cron - hint="register task", id="storage-gc-deleted", cron="0 0 0 * * ?", status="exists"
+[2026-12-16 00:21:49.745] D app.worker.cron - hint="register task", id="storage-gc-touched", cron="0 0 0 * * ?", status="exists"
+[2026-12-16 00:21:49.746] D app.worker.cron - hint="register task", id="storage-pending-gc", cron="0 0 0 * * ?", status="exists"
+[2026-12-16 00:21:49.748] D app.worker.cron - hint="register task", id="jobs-gc", cron="0 0 0 * * ?", status="exists"
+[2026-12-16 00:21:49.748] D app.worker.cron - hint="register task", id="file-gc-scheduler", cron="0 0 2 * * ?", status="exists"
+[2026-12-16 00:21:49.752] D app.worker.cron - hint="register task", id="telemetry", cron="0 30 */3,23 * * ?", status="exists"
+[2026-12-16 00:21:49.753] D app.worker.cron - hint="register task", id="audit-log-gc", cron="45 */5 * * * ?", status="exists"
+[2026-12-16 00:21:49.765] D app.worker.cron - hint="schedule", id="session-gc", ts="23h38m10.242778734s", at="2026-12-17T00:00:00.007131948Z"
+[2026-12-16 00:21:49.765] D app.worker.cron - hint="schedule", id="objects-gc", ts="23h38m10.239073136s", at="2026-12-17T00:00:00.004719145Z"
+[2026-12-16 00:21:49.772] D app.worker.cron - hint="schedule", id="storage-gc-deleted", ts="23h38m10.238271332s", at="2026-12-17T00:00:00.010706703Z"
+[2026-12-16 00:21:49.773] D app.worker.cron - hint="schedule", id="storage-gc-touched", ts="23h38m10.232662226s", at="2026-12-17T00:00:00.005750180Z"
+[2026-12-16 00:21:49.773] D app.worker.cron - hint="schedule", id="storage-pending-gc", ts="23h38m10.232065478s", at="2026-12-17T00:00:00.005630509Z"
+[2026-12-16 00:21:49.774] D app.worker.cron - hint="schedule", id="jobs-gc", ts="23h38m10.231466109s", at="2026-12-17T00:00:00.005446104Z"
+[2026-12-16 00:21:49.774] D app.worker.cron - hint="schedule", id="file-gc-scheduler", ts="1h38m10.230896383s", at="2026-12-16T02:00:00.005305196Z"
+[2026-12-16 00:21:49.778] D app.worker.cron - hint="schedule", id="telemetry", ts="8m10.230291305s", at="2026-12-16T00:30:00.008366434Z"
+[2026-12-16 00:21:49.778] D app.worker.cron - hint="schedule", id="audit-log-gc", ts="3m55.224642084s", at="2026-12-16T00:25:45.003365700Z"
+[2026-12-16 00:21:49.790] I app.worker.dispatcher - hint="started", tenant="devenv-ws2"
+[2026-12-16 00:21:49.795] I app.worker.runner - hint="started", id="binfile/0", tenant="devenv-ws2", queue="binfile"
+[2026-12-16 00:21:49.803] I app.worker.runner - hint="started", id="cron/0", tenant="devenv-ws2", queue="cron"
+[2026-12-16 00:21:49.803] I app.worker.runner - hint="started", id="cron/1", tenant="devenv-ws2", queue="cron"
+[2026-12-16 00:21:49.809] I app.worker.runner - hint="started", id="default/0", tenant="devenv-ws2", queue="default"
+[2026-12-16 00:21:49.825] I app.worker.runner - hint="started", id="webhooks/0", tenant="devenv-ws2", queue="webhooks"
+[2026-12-16 00:21:49.832] I app.srepl - hint="init nrepl server", host="0.0.0.0", port=6064
+[2026-12-16 00:21:53.520] I app.srepl - hint="init prepl server", host="localhost", port=6063
+[2026-12-16 00:21:53.525] I app.srepl - hint="init urepl server", host="localhost", port=6062
+[2026-12-16 00:21:53.529] I app.main - hint="welcome to penpot", flags="backend-openapi-doc,dashboard-templates-section,token-shadow,stroke-path,feature-render-wasm,login-with-password,google-fonts-provider,exporter-svgo,background-blur,render-switch,backend-api-doc,audit-log-gc,render-wasm-info,demo-users,file-schema-validation,backend-svgo,token-lib-sync,urepl-server,export-file-v3,available-viewer-wasm,token-color,token-import-from-library,feature-fdata-objects-map,stroke-per-side,webhooks,rpc-rlimit,custom-shortcuts,redis-cache,inspect-styles,soft-rpc-rlimit,onboarding,subscriptions,quotes,backend-worker,account-lockout,feature-text-editor-wasm-html-paste,user-feedback,rpc-climit,backend-asserts,auto-file-snapshot,access-tokens,nrepl-server,link-preview,file-gc-scheduler,render-wasm-dpr,mcp,smtp,component-thumbnails,email-verification,token-combobox,registration,file-validation,prepl-server,token-typography-row,login-with-ldap,frontend-svgo,transit-readable-response,debug-save-faults", worker?=true, version="develop"
+[2026-12-16 00:25:45.007] D app.worker.cron - hint="submit", id="audit-log-gc", job="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a5382cb0784", elapsed="0.006206296s"
+[2026-12-16 00:25:45.008] D app.worker.cron - hint="schedule", id="audit-log-gc", ts="4m59.992039685s", at="2026-12-16T00:30:45.000429115Z"
+[2026-12-16 00:25:45.350] D app.worker.runner - hint="start", name="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a5382cb0784", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0
+[2026-12-16 00:25:45.377] D app.worker.runner - hint="end", name="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a5382cb0784", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0, elapsed="0.021624169s"
+[2026-12-16 00:30:00.009] D app.worker.cron - hint="submit", id="telemetry", job="telemetry", job-id="644a8195-cd1d-813d-8009-1a547bd1dd87", elapsed="0.00259136s"
+[2026-12-16 00:30:00.009] D app.worker.cron - hint="schedule", id="telemetry", ts="2h59m59.991527621s", at="2026-12-16T03:30:00.001309141Z"
+[2026-12-16 00:30:00.802] D app.worker.runner - hint="start", name="telemetry", job-id="644a8195-cd1d-813d-8009-1a547bd1dd87", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0
+[2026-12-16 00:30:00.807] D app.worker.runner - hint="end", name="telemetry", job-id="644a8195-cd1d-813d-8009-1a547bd1dd87", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0, elapsed="0.002727154s"
+[2026-12-16 00:30:45.003] D app.worker.cron - hint="submit", id="audit-log-gc", job="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a54a7c2a1e9", elapsed="0.002264291s"
+[2026-12-16 00:30:45.003] D app.worker.cron - hint="schedule", id="audit-log-gc", ts="4m59.996933846s", at="2026-12-16T00:35:45.000332391Z"
+[2026-12-16 00:30:45.888] D app.worker.runner - hint="start", name="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a54a7c2a1e9", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0
+[2026-12-16 00:30:45.908] D app.worker.runner - hint="end", name="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a54a7c2a1e9", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0, elapsed="0.017486426s"
+[2026-12-16 00:35:45.006] D app.worker.cron - hint="submit", id="audit-log-gc", job="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a55ccbb2d1f", elapsed="0.004411788s"
+[2026-12-16 00:35:45.006] D app.worker.cron - hint="schedule", id="audit-log-gc", ts="4m59.995105788s", at="2026-12-16T00:40:45.001431574Z"
+[2026-12-16 00:35:46.361] D app.worker.runner - hint="start", name="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a55ccbb2d1f", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0
+[2026-12-16 00:35:46.382] D app.worker.runner - hint="end", name="audit-log-gc", job-id="644a8195-cd1d-813d-8009-1a55ccbb2d1f", tenant="devenv-ws2", queue="cron", runner-id="cron/0", retry=0, elapsed="0.018288531s"
+

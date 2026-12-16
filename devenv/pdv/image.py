@@ -63,3 +63,13 @@ def container_behind(docker: Docker, container: str, tag: str) -> bool:
     """True when the container was created from another image than the local one."""
     used, local = docker.container_image(container), docker.image_id(name(tag))
     return bool(used and local) and used != local
+
+
+def name_behind_containers(ctx, tag: str) -> None:
+    """One line for each workspace whose container runs an older image than the local one."""
+    docker = ctx.docker
+    behind = sorted(n for n in docker.workspaces(running_only=False)
+                    if container_behind(docker, ctx.instance(n).container, tag))
+    for n in behind:
+        flag = "" if n == 0 else f" --ws {n}"
+        print(f"[ws{n}] its container keeps the older image until `pdv ws start{flag} --recreate`.")

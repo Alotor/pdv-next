@@ -1,0 +1,45 @@
+== repeat cargo 3
+OK   cargo: 221 crates extracted, 0 incomplete
+OK   cargo: render-wasm builds offline
+OK   cargo: 221 crates extracted, 0 incomplete
+OK   cargo: render-wasm builds offline
+OK   cargo: 221 crates extracted, 0 incomplete
+OK   cargo: render-wasm builds offline
+== repeat cargo-home 3
+OK   cargo: 102 crates extracted, 0 incomplete
+FAIL cargo: render-wasm builds offline
+OK   cargo: 102 crates extracted, 0 incomplete
+FAIL cargo: render-wasm builds offline
+OK   cargo: 102 crates extracted, 0 incomplete
+FAIL cargo: render-wasm builds offline
+== repeat emscripten-empty 2
+OK   emscripten: system libraries readable, 0 damaged
+OK   emscripten: a program links and runs
+OK   emscripten: system libraries readable, 0 damaged
+OK   emscripten: a program links and runs
+== repeat maven 5 4
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad

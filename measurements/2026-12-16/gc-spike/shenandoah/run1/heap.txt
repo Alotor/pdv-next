@@ -1,0 +1,49 @@
+=== pid 11956: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Xmx1152m -Djava.net.preferIPv4Stack=true -XX:+UseShenandoahGC -XX:+UnlockExperimentalVMOptions -XX:ShenandoahUncommitDelay=60000 -XX:ShenandoahGuaranteedGCInterval=60000 --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED --sun-m
+MaxHeapSize=1207959552
+GC=-XX:+UseShenandoahGC
+11956:
+Shenandoah Heap
+  1152M max, 1152M soft max, 982M committed, 961M used
+ 2304 x 512K regions
+Status: not cancelled
+Reserved region:
+ - [0x00000000b8000000, 0x0000000100000000) 
+Collection set:
+ - map (vanilla): 0x0000000000011700
+ - map (biased):  0x0000000000010000
+
+
+=== pid 951: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Djava.util.logging.manager=org.apache.logging.log4j.jul.LogManager -Djdk.attach.allowAttachSelf -Dlog4j2.configurationFile=log4j2-devenv.xml -Djdk.tracePinnedThreads=full -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:+UseCompactObjectHead
+MaxHeapSize=8336179200
+GC=-XX:+UseShenandoahGC
+951:
+Generational Shenandoah Heap
+ Young:
+  7726M max, 183M used
+ Old:
+  224M max, 196M used
+ Entire heap:
+  7950M soft max, 430M committed
+  3975 x 2048K regions
+Status: not cancelled
+Reserved region:
+ - [0x000000060f200000, 0x0000000800000000) 
+Collection set:
+ - map (vanilla): 0x0000000000013079
+ - map (biased):  0x0000000000010000
+
+
+=== pid 2112: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Xmx1152m -Djava.net.preferIPv4Stack=true -XX:+UseShenandoahGC -XX:+UnlockExperimentalVMOptions -XX:ShenandoahUncommitDelay=60000 -XX:ShenandoahGuaranteedGCInterval=60000 --sun-misc-unsafe-memory-access=allow -Dclojure.basis=.cpcache/2351284174.basis 
+MaxHeapSize=1207959552
+GC=-XX:+UseShenandoahGC
+2112:
+Shenandoah Heap
+  1152M max, 1152M soft max, 155M committed, 153M used
+ 2304 x 512K regions
+Status: not cancelled
+Reserved region:
+ - [0x00000000b8000000, 0x0000000100000000) 
+Collection set:
+ - map (vanilla): 0x0000000000011700
+ - map (biased):  0x0000000000010000
+

@@ -1,0 +1,2 @@
+Failed to install browsers
+Error: ENOENT: no such file or directory, mkdir '/home/penpot/.cache/ms-playwright/__dirlock'

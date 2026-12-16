@@ -1,15 +1,15 @@
 # devenv: pdv's code
 
 `pdv` is the Penpot devenv command (`plans/new-devenv.md`, sections 5.2
-and 5.17). Python 3.11 or newer, the standard library only. This folder
-moves to `devenv/` at the root of the Penpot repository as it is.
+and 5.17). Python 3.11 or newer, the standard library only. It lives in
+this repository, not in Penpot (D39).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `launcher` | The command on the `PATH`. It finds the checkout and runs that checkout's `main.py`. Parseable by old Pythons, so it can say which version is needed. |
-| `install` | Copies the launcher to `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`). Optional: `./pdv` runs without it. |
+| `launcher` | The command on the `PATH`. It finds the checkout and runs the `main.py` beside it, following links. Parseable by old Pythons, so it can say which version is needed. |
+| `install` | Links `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) to the launcher. Optional: `./pdv`, the same link at the repository's root, runs without it. |
 | `main.py` | The entry point the launcher runs. |
 | `pdv/cli.py` | Argument parsing: command groups, help on every path, the closest name for a slip (exit 2). |
 | `pdv/command.py` | `Command`, which a command module declares; `PdvError`; shared arguments such as `--ws`. |
@@ -24,6 +24,10 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
 | `pdv/config_js.py` | `config.js`, written from `PENPOT_FLAGS` when missing. |
+| `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
+| `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
+| `pdv/services.py` | The services a start selects, and whether the image and the branch can select them. |
+| `pdv/settings.py` | The settings pdv gives Penpot's scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D43, D44, D47). |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 
@@ -31,10 +35,15 @@ moves to `devenv/` at the root of the Penpot repository as it is.
 
 | Module | Command |
 |---|---|
-| `pdv/commands/ws_start.py` | `pdv ws start`: image, network, infra, test database, container, tmux session, URLs |
+| `pdv/commands/ws_start.py` | `pdv ws start`: image, network, copy, infra, test database, container, tmux session, URLs |
 | `pdv/commands/ws_stop.py` | `pdv ws stop`, `pdv ws stop --all` |
 | `pdv/commands/ws_attach.py` | `pdv ws attach` |
+| `pdv/commands/ws_logs.py` | `pdv ws logs` |
+| `pdv/commands/ws_exec.py` | `pdv ws exec` |
+| `pdv/commands/ws_drop.py` | `pdv ws drop`, `pdv ws drop --all` |
+| `pdv/commands/agent.py` | `pdv agent` |
 | `pdv/commands/image_pull.py` | `pdv image pull` |
+| `pdv/commands/image_build.py` | `pdv image build` |
 | `pdv/commands/debug_compose.py` | `pdv debug compose`, hidden: the checkout found and the compose calls pdv would make |
 
 How to use them is in the top-level `README.md`.
@@ -44,27 +53,20 @@ How to use them is in the top-level `README.md`.
 ```bash
 python3 -m unittest discover -s devenv      # the tests, before each commit
 ./pdv --repo ~/src/penpot help              # pdv, uninstalled
-ln -sf "$PWD/pdv" ~/.local/bin/pdv          # pdv on the PATH, following this repository
+devenv/install                              # pdv on the PATH, following this repository
 ```
 
-The link is to this repository's `./pdv` wrapper, so changes to the code
-and to the launcher apply with no reinstall. `devenv/install` copies the
-launcher to `~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) instead, as
-Penpot's developers will install it.
-
-While the code lives outside Penpot, the checkout has no `devenv/` of its
-own. `PDV_DEVENV_DIR` makes the launcher run this folder's code against
-any checkout, and this repository's `./pdv` sets it:
+`./pdv` and the installed `~/.local/bin/pdv` are links to
+`devenv/launcher`, which runs the code beside it against the checkout it
+finds, so changes apply with no reinstall. A Penpot checkout has no
+`devenv/` of its own and needs none. `PDV_DEVENV_DIR` runs another
+folder's code instead, for trying a second copy of pdv:
 
 ```bash
 ./pdv --repo ~/src/penpot debug compose --ws 1
 cd ~/.penpot/penpot_workspaces/ws2 && pdv debug compose          # ws2 by default
-PDV_DEVENV_DIR=~/projects/pdv-next/devenv ~/.local/bin/pdv help   # an installed copy
+PDV_DEVENV_DIR=~/other/pdv/devenv pdv help                       # another copy's code
 ```
-
-In Penpot, `./pdv` at the checkout's root is a link to `devenv/launcher`:
-it runs without installing, and acts on its own checkout from any
-directory (D31).
 
 ## Adding a command
 

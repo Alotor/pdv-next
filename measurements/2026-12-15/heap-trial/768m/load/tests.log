@@ -1,0 +1,45 @@
+
+Penpot CI Orchestrator
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Modules:  frontend common backend
+  Tasks:    test
+  Fix mode: false
+  Fail-fast: false
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [1/3] frontend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[22:36:36] Running test for frontend...
+  cmd: pnpm run test:quiet
+[22:39:38] ✓ test passed for frontend (182s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [2/3] common
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[22:39:38] Running test for common...
+  cmd: clojure -M:dev:test && pnpm run test:quiet
+[22:41:50] ✓ test passed for common (132s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [3/3] backend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[22:41:50] Running test for backend...
+  cmd: ../scripts/run-isolated run --version 18 -- clojure -M:dev:test
+[22:46:30] ✓ test passed for backend (280s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ✓ frontend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-b3tVMNFZl3/frontend-test.log
+  ✓ common:test
+    log: /home/penpot/penpot/.ci-logs/isolated-b3tVMNFZl3/common-test.log
+  ✓ backend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-b3tVMNFZl3/backend-test.log
+
+  Total: 3  Passed: 3  Failed: 0  Skipped: 0
+  Logs: /home/penpot/penpot/.ci-logs/isolated-b3tVMNFZl3
+
+  Duration: 594s
+

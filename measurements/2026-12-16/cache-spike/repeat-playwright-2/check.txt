@@ -1,0 +1,9 @@
+  complete: chromium-1234
+  complete: chromium_headless_shell-1234
+  complete: ffmpeg-1011
+  complete: firefox-1538
+OK   playwright: browser directories, 0 incomplete
+  frontend: chromium 151.0.7922.34
+  frontend: firefox 153.0
+  exporter: chromium 151.0.7922.34
+OK   playwright: browsers launch, 0 modules failed

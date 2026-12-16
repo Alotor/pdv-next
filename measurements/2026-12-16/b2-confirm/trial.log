@@ -1,0 +1,16 @@
+[11:19:49] pdv-defaults run1: rest 60 s
+[11:20:49] pdv-defaults run1: start, no limits
+[11:35:51] pdv-defaults run1: measured (exit 0)
+[11:35:51] load: export
+[11:35:51] load: export skipped
+[11:35:51] load: import
+[11:35:51] load: import skipped
+[11:35:53] pdv-defaults: 0 memory errors
+# Heap trial
+
+Means over each set's runs. RSS in MiB: peak / mean over 600–900 s. D37: editor by 212 s, backend by 79 s, builds by 191 s, each limit saving at least 0.5 GiB, no memory errors.
+
+| Set | Runs | Editor | Backend | Builds | Frontend RSS | Exporter RSS | Backend RSS | MaxHeapSize (MiB) | Export | Import | Tests | Memory errors |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| pdv-defaults | 1 | — | 77 s | 189 s | 1789 / 1763 | 1658 / 642 | 3232 / 1330 | 1152, 7950 | skipped | skipped | skipped | 0 |
+[11:35:56] report: measurements/2026-12-16/b2-confirm/report.md

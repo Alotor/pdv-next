@@ -1,0 +1,8 @@
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+  backend: classpath resolved offline
+  frontend: classpath resolved offline
+  exporter: classpath resolved offline
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad

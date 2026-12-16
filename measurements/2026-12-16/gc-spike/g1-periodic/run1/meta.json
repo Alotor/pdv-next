@@ -1,0 +1,29 @@
+{
+  "label": "g1-periodic run1",
+  "date": "2026-12-16T10:22:18+0100",
+  "host": "blackfyre",
+  "kernel": "7.3.8-arch1-1",
+  "cpus": 12,
+  "host_used_mb_at_start": 8395,
+  "host_swap_mb_at_start": 313,
+  "workspace": "ws2",
+  "cwd": "/home/alotor/.penpot/penpot_workspaces/ws2",
+  "commit": "19cce46e107799a182aee8424c94a46c141c4b93 2026-12-16 09:32:28 +0100 :books: Document the devenv's heap variables",
+  "image": "penpotapp/devenv:latest",
+  "image_id": "sha256:cfc9ca2f6b90fd81a4f3be7293e91be41c6a0496fe6fab21ccc5db12c6c414a2 2026-12-06T12:06:46.059070608Z",
+  "command": [
+    "/home/alotor/projects/pdv-next/pdv",
+    "ws",
+    "start",
+    "--ws",
+    "2",
+    "--agentic"
+  ],
+  "duration_s": 900,
+  "interval_s": 10,
+  "file_url": null,
+  "ready_selector": [
+    "[class*=viewport_wasm__viewport] canvas",
+    "[class*=layer_item__layer-row]"
+  ]
+}

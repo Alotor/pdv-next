@@ -1,0 +1,81 @@
+cd penpot/exporter
+^Lrm -f target/app.js*
+^L./scripts/watch
+penpot@81cfe6e3d4fd:~$ cd penpot/exporter
+penpot@81cfe6e3d4fd:~/penpot/exporter$ 
+penpot@81cfe6e3d4fd:~/penpot/exporter$ rm -f target/app.js*
+penpot@81cfe6e3d4fd:~/penpot/exporter$ 
+penpot@81cfe6e3d4fd:~/penpot/exporter$ ./scripts/watch
++ '[' -n 1152m ']'
++ export 'JAVA_OPTS=-Xmx1152m -Djava.net.preferIPv4Stack=true'
++ JAVA_OPTS='-Xmx1152m -Djava.net.preferIPv4Stack=true'
++ '[' -n -XX:G1PeriodicGCInterval=60000 ']'
++ export 'JAVA_OPTS=-Xmx1152m -Djava.net.preferIPv4Stack=true -XX:G1PeriodicGCInterval=60000'
++ JAVA_OPTS='-Xmx1152m -Djava.net.preferIPv4Stack=true -XX:G1PeriodicGCInterval=60000'
++ exec pnpm run watch:app
+$ pnpm run build:wasm && pnpm run clear:shadow-cache && clojure -M:dev:shadow-cljs watch main
+$ ../render-wasm/build exporter
++ setup
++ '[' '' = 1 ']'
++ setup_rust
++ rustup default 1.99.0
+info: using existing install for '1.99.0-x86_64-unknown-linux-gnu'
+info: default toolchain set to '1.99.0-x86_64-unknown-linux-gnu'
+
+  1.99.0-x86_64-unknown-linux-gnu unchanged - rustc 1.99.0 (b940084d7 2026-09-28)
+
++ rustup target add wasm32-unknown-emscripten
+info: component 'rust-std' for target 'wasm32-unknown-emscripten' is up to date
++ rustup component add clippy rustfmt --toolchain 1.99.0
+info: component 'clippy' for target 'x86_64-unknown-linux-gnu' is up to date
+info: component 'rustfmt' for target 'x86_64-unknown-linux-gnu' is up to date
++ pnpm install
+Already up to date
+Done in 5ms using pnpm v12.23.0
++ build
++ set -o pipefail
++ node ./scripts/cargo-build.js target/exporter/build-info.json /home/penpot/penpot/render-wasm/Cargo.toml
++ cargo build --message-format=json-render-diagnostics
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.29s
++ copy_target_artifacts
++ case "$RENDER_TARGET" in
++ copy_artifacts ../exporter/resources/wasm
++ local DEST=../exporter/resources/wasm
++ local SRC
+++ jq -r .artifact_dir -- target/exporter/build-info.json
++ SRC=/home/penpot/penpot/render-wasm/target/exporter/wasm32-unknown-emscripten/debug
++ mkdir -p -- ../exporter/resources/wasm
++ cp -- /home/penpot/penpot/render-wasm/target/exporter/wasm32-unknown-emscripten/debug/render_wasm.js ../exporter/resources/wasm/render-wasm.js
++ cp -- /home/penpot/penpot/render-wasm/target/exporter/wasm32-unknown-emscripten/debug/render_wasm.wasm ../exporter/resources/wasm/render-wasm.wasm
++ '[' -f /home/penpot/penpot/render-wasm/target/exporter/wasm32-unknown-emscripten/debug/render_wasm.wasm.map ']'
++ local 'WASM_URL=render-wasm.wasm?version=develop'
++ '[' exporter = frontend ']'
++ WASM_URL='render-wasm.wasm?version=develop'
++ WASM_URL='render-wasm.wasm?version=develop'
++ WASM_URL='render-wasm.wasm?version=develop'
++ sed -i 's|render_wasm\.wasm|render-wasm.wasm?version=develop|g' ../exporter/resources/wasm/render-wasm.js
++ '[' exporter = frontend ']'
++ copy_shared_artifact ../exporter/src/app/wasm/shared.js
++ local DEST=../exporter/src/app/wasm/shared.js
++ local SHARED_FILE
+++ jq -r .shared_file -- target/exporter/build-info.json
++ SHARED_FILE=/home/penpot/penpot/render-wasm/target/exporter/wasm32-unknown-emscripten/debug/build/render-5705212c528caea2/out/render_wasm_shared.js
+++ dirname -- ../exporter/src/app/wasm/shared.js
++ mkdir -p -- ../exporter/src/app/wasm
++ cp -- /home/penpot/penpot/render-wasm/target/exporter/wasm32-unknown-emscripten/debug/build/render-5705212c528caea2/out/render_wasm_shared.js ../exporter/src/app/wasm/shared.js
++ '[' -n '' ']'
++ popd
++ release_build_lock
++ [[ 1 == \1 ]]
++ _RENDER_WASM_BUILD_LOCK_HELD=0
++ flock --unlock 9
++ exec
+$ rm -rf .shadow-cljs && rm -rf target
+shadow-cljs - server version: 3.5.15 running at http://localhost:9630
+shadow-cljs - nREPL server started on port 41209
+shadow-cljs - nREPL port has been written to .shadow-cljs/nrepl.port
+shadow-cljs - watching build :main
+[:main] Configuring build.
+[:main] Compiling ...
+[:main] Build completed. (374 files, 309 compiled, 0 warnings, 24.57s)
+

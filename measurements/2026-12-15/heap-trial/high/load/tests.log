@@ -1,0 +1,45 @@
+
+Penpot CI Orchestrator
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Modules:  frontend common backend
+  Tasks:    test
+  Fix mode: false
+  Fail-fast: false
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [1/3] frontend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[00:37:17] Running test for frontend...
+  cmd: pnpm run test:quiet
+[00:40:22] ✓ test passed for frontend (185s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [2/3] common
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[00:40:22] Running test for common...
+  cmd: clojure -M:dev:test && pnpm run test:quiet
+[00:43:08] ✓ test passed for common (166s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [3/3] backend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[00:43:08] Running test for backend...
+  cmd: ../scripts/run-isolated run --version 18 -- clojure -M:dev:test
+[00:48:26] ✓ test passed for backend (318s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ✓ frontend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-nNwpDeWSMn/frontend-test.log
+  ✓ common:test
+    log: /home/penpot/penpot/.ci-logs/isolated-nNwpDeWSMn/common-test.log
+  ✓ backend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-nNwpDeWSMn/backend-test.log
+
+  Total: 3  Passed: 3  Failed: 0  Skipped: 0
+  Logs: /home/penpot/penpot/.ci-logs/isolated-nNwpDeWSMn
+
+  Duration: 669s
+

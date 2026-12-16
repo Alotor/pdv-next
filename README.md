@@ -1,9 +1,9 @@
 # pdv-next
 
-The working repository for the new Penpot devenv, a command called
-**pdv**, written in Python. It holds the plans, and the code while it
-is being written. The result goes into Penpot as pull requests; this
-repository is left behind once they land.
+The repository of the new Penpot devenv, a command called **pdv**,
+written in Python. It holds the plans and pdv's code, which stays here.
+Penpot gets pull requests only for its own files: the image, the start
+path, the watch scripts and what they read (D39).
 
 ## Why
 
@@ -22,8 +22,9 @@ pdv ws start --services frontend,backend
 ```
 
 starts the frontend and the backend, and the services left out use no
-memory and no CPU. `pdv ws start`, `stop` and `attach` work
-today; `--services` is not written yet (see *Using pdv* below).
+memory and no CPU. Every devenv command of `manage.sh` has its pdv
+command today. `--services` needs an image and a branch that can select
+services, which are not released yet (see *Using pdv* below).
 
 ## Layout
 
@@ -31,14 +32,13 @@ today; `--services` is not written yet (see *Using pdv* below).
 |---|---|
 | `plans/` | The research, design and execution plans |
 | `ref/pdv/` | Submodule: [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper around `manage.sh`, the starting point of the design; the plans call it `ref/pdv`. Reference only. |
-| `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). Reference only. |
+| `ref/penpot/` | Submodule: Penpot, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). The Penpot-side changes are on its branch `alotor-pdv-changes`. |
 | `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
 | `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
-| `scripts/` | Scripts bound for Penpot's `scripts/`: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
+| `scripts/` | pdv's scripts: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
 | `measurements/` | Baseline measurements, one folder per date |
 
-New code goes at the top level or in a subfolder until it moves into
-Penpot. `devenv/` and `scripts/` keep the paths they will have there.
+New code goes at the top level or in a subfolder.
 
 ## The plans
 
@@ -84,15 +84,13 @@ Without installing, from this repository:
 ./pdv --repo ~/src/penpot help
 ```
 
-To run `pdv` from anywhere, link this repository's wrapper onto the
-`PATH`. It is a link, so changes to the code apply with no reinstall:
+To run `pdv` from anywhere, install it. `devenv/install` links
+`~/.local/bin/pdv` (or `$PDV_BIN_DIR/pdv`) to this repository's
+launcher, so changes to the code apply with no reinstall:
 
 ```
-ln -sf "$PWD/pdv" ~/.local/bin/pdv
+devenv/install
 ```
-
-`devenv/install` copies the launcher instead; a copy does not follow
-this repository, so prefer the link while pdv is developed here.
 
 ### Which checkout and which workspace
 
@@ -101,8 +99,7 @@ pdv acts on the first checkout it finds:
 1. `--repo PATH`, given before the command (`pdv --repo ~/src/penpot ws start`);
 2. `PENPOT_REPO`;
 3. the checkout of the current directory, from any of its subdirectories;
-4. the checkout `./pdv` lives in;
-5. `repo` in the `[pdv]` table of `~/.config/pdv/config.toml`.
+4. `repo` in the `[pdv]` table of `~/.config/pdv/config.toml`.
 
 The workspace is `--ws N`, from 0 to 5. Without it, a workspace copy
 (`~/.penpot/penpot_workspaces/wsN`, or a `wsN` slot linked to a
@@ -122,25 +119,78 @@ pdv ws attach           # ws2
 | `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
+| `pdv ws logs [--ws N]` | The container's log: the last 50 lines, then what it writes. `--tail N`, `--no-follow`. |
+| `pdv ws exec [--ws N] -- COMMAND` | Runs a command in the container as `penpot`, with the image's `bashrc` (emsdk, the JDK, cargo, pnpm), in the checkout directory matching the current one. Its exit status is the command's. |
+| `pdv ws drop [--ws N]`, `--all` | `ws stop`; for ws0 or `--all` it also removes the local devenv images. |
+| `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
+| `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
 | `pdv help [COMMAND]` | The help of pdv or of any command. |
+
+From `manage.sh`, each devenv command has its pdv one; the release
+builds stay in `manage.sh`:
+
+| `manage.sh` | pdv |
+|---|---|
+| `run-devenv` | `pdv ws start` |
+| `run-devenv-agentic` | `pdv ws start --agentic` |
+| `create-devenv` | none: `pdv ws start` creates what is missing |
+| `attach-devenv` | `pdv ws attach` |
+| `stop-devenv` | `pdv ws stop` |
+| `drop-devenv` | `pdv ws drop` |
+| `log-devenv` | `pdv ws logs` |
+| `start-coding-agent CLIENT` | `pdv agent CLIENT` |
+| `pull-devenv` | `pdv image pull` |
+| `build-devenv` | `pdv image build` |
+| `select-worktree NAME`, inside the container | stays there; `pdv serve` is planned for phase 3 |
+| `version`, `build-*-bundle`, `build-*-docker-image` | stay in `manage.sh` |
 
 `pdv ws start` also takes:
 
 | Flag | What it does |
 |---|---|
+| `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
+| `--services LIST` | starts only these services: a comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`, or `''` for none. `storybook` brings `frontend`, whose watch compiles the storybook build. When the image's `penpot.devenv.start-version` label and the branch's `docker/devenv/files/start-workspace.sh` support the same version, the branch's script runs; otherwise pdv runs its own copy of it (D49). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
+| `--workdir DIR` | ws0 only: mounts DIR at `~/workdir`; DIR/penpot must be the checkout pdv acts on |
+| `--gpu` | gives the container the host's NVIDIA GPU |
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
 | `--recreate` | removes the container first, running or not; volumes are kept |
-| `--clean`, `--no-clean` | clears the frontend's caches and rebuilds wasm, or keeps them, at this start |
+| `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, at this start; without either, pdv keeps them unless a dependency file changed |
 
 `JAVA_OPTS` and any `PENPOT_DEVENV_*` variable set in your shell reach
-the session too. A mistyped command or flag stops with the closest name
+the session too. On a branch that has them, the start-up variables are:
+
+| Variable | What it sets |
+|---|---|
+| `PENPOT_DEVENV_SERVICES` | the services, as `--services` does |
+| `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; empty, no limit. pdv sets `1152m` when your shell does not set them |
+| `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets none |
+| `PENPOT_DEVENV_BACKEND_JVM_OPTS` | more options for the backend JVM, after its own; the backend does not read `JAVA_OPTS`. pdv sets none |
+| `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of the JVMs of `scripts/ci --test`; pdv sets `1536m` |
+| `PENPOT_DEVENV_CLEAN_CACHE` | `always`, `auto` or `never`: whether the watches clear their compile caches at start. pdv sets `auto`: kept unless a dependency file changed since the last clear (stamps in `.devenv/run/`); `./manage.sh run-devenv` clears every time |
+| `PENPOT_DEVENV_WATCH_INSTALL` | `false` makes the frontend watch skip its `pnpm install`; pdv sets `false`, since the start has just installed. After a dependency change, run `./scripts/setup` in `frontend/` |
+| `PENPOT_DEVENV_FRONTEND_JVM_OPTS`, `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | more options for the two shadow-cljs JVMs, such as a collector; pdv sets Shenandoah on the exporter's, which then gives its idle heap back |
+
+pdv passes these to `ws start` and `ws exec`. An `-Xmx` in `JAVA_OPTS`
+wins over each of them. Penpot's scripts apply a limit only when its
+variable is set, so `./manage.sh run-devenv` starts unlimited, as before.
+
+A mistyped command or flag stops with the closest name
 and exit status 2, and acts on nothing.
+
+A wsN with no copy yet gets one: `.git` and the working files, with
+uncommitted and untracked ones, never git-ignored files, so a copy
+starts cold (D30). The copy goes on the branch `wsN/<branch>`. A slot
+linked to a worktree is never synced.
+
+When the checkout has `docker/devenv/docker-compose.nrepl.yml`, the
+backend's nREPL is published on `127.0.0.1`, port 6064 for ws0 and
+6064 + 10000·N for wsN.
 
 `ws start` also repairs what would stop a start:
 
@@ -154,21 +204,22 @@ and exit status 2, and acts on nothing.
   is recreated;
 - one line says when the container runs an older image than the local
   one, or the local image is behind the registry (checked at most every
-  12 hours).
+  12 hours);
+- on rootless Docker, the container's `penpot` is given write access to
+  the mounted tree with ACLs, before the container starts (item 1.17).
+  It needs `setfacl` on the host. On rootful Docker nothing is written.
+  The rootless path is not checked yet; that comes in phase 3.
 
 pdv and `manage.sh` give the same containers, so either can stop or
 attach to what the other started.
 
 ### Not written yet
 
-These still go through `./manage.sh` in the checkout:
-
-- creating or syncing a workspace copy (`./manage.sh run-devenv --ws N`
-  the first time, `--sync` after);
-- `--workdir` and `--gpu`, the logs, the coding agents and `image build`.
-
-Selective startup (`--services`) and the rest of phase 2 are new, and
-listed in `plans/new-devenv-release-1.md`.
+Inside Penpot, the start path that `--services` needs (the image's
+start stub, `start-workspace.sh`, the watch scripts) and the heap
+variables are on the branch `alotor-pdv-changes`, not yet merged. The
+heap defaults wait for tonight's trial (spike 0.2); the cache work is
+not started. All are listed in `plans/new-devenv-release-1.md`.
 
 ## Contributing
 

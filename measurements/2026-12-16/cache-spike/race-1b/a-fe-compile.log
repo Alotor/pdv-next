@@ -1,0 +1,5 @@
+bash: cannot set terminal process group (-1): Inappropriate ioctl for device
+bash: no job control in this shell
+CompileCommand: blackhole criterium/blackhole/Blackhole.consume bool blackhole = true
+[:main] Compiling ...
+[:main] Build completed. (1254 files, 1234 compiled, 0 warnings, 55.01s)

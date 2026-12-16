@@ -1,0 +1,31 @@
+ Container penpotdev-infra-rustfs-1 Running 
+ Container penpotdev-infra-postgres-1 Running 
+ Container penpotdev-infra-valkey-1 Running 
+ Container penpotdev-infra-mailer-1 Running 
+ Container penpotdev-infra-ldap-1 Running 
+ Container penpotdev-infra-valkey-1 Waiting 
+ Container penpotdev-infra-mailer-1 Waiting 
+ Container penpotdev-infra-ldap-1 Waiting 
+ Container penpotdev-infra-rustfs-1 Waiting 
+ Container penpotdev-infra-postgres-1 Waiting 
+ Container penpotdev-infra-valkey-1 Healthy 
+ Container penpotdev-infra-ldap-1 Healthy 
+ Container penpotdev-infra-postgres-1 Healthy 
+ Container penpotdev-infra-rustfs-1 Healthy 
+ Container penpotdev-infra-mailer-1 Healthy 
+Starting ws2...
+ Container penpot-devenv-ws2-main Creating 
+ Container penpot-devenv-ws2-main Created 
+ Container penpot-devenv-ws2-main Starting 
+ Container penpot-devenv-ws2-main Started 
+
+[ws2]
+  Penpot UI:           https://localhost:23449
+  Penpot UI:           http://localhost:23450
+  MCP stream:          http://localhost:24401/mcp
+  OpenCode Server:     http://localhost:34280
+  Serena MCP:          http://localhost:34181
+  Serena dashboard:    http://localhost:34182
+  Backend nREPL:       127.0.0.1:26064
+  Attach:              pdv ws attach --ws 2
+  Coding agent:        pdv agent claude --ws 2  (or: opencode, vscode, codex)

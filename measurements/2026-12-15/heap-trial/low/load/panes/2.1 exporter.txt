@@ -1,0 +1,73 @@
+cd penpot/exporter
+^L./scripts/wait-and-start.sh
+penpot@2ffc81a69884:~$ cd penpot/exporter
+penpot@2ffc81a69884:~/penpot/exporter$ 
+penpot@2ffc81a69884:~/penpot/exporter$ ./scripts/wait-and-start.sh
+{:host "localhost", :port 9630, :took 20946}
+{:path "target/app.js", :took 31986}
+INF 23:20:52.0550 [app.config] hint="exporter key initialized", key="super************************"
+INF 23:20:52.0580 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 23:20:52.0580 [app.core] msg="initializing", public-uri="https://localhost:23449", internal-uri="https://localhost:3449/", replica="2ffc81a69884", version="develop"
+INF 23:20:52.0590 [app.core] msg="headless wasm export available", wasm-dir="resources/wasm", workers=2, image-cache-size=134217728
+INF 23:20:52.0620 [app.browser] hint="initializing browser pool", opts=#js {:max 5, :min 0, :testOnBorrow true, :evictionRunIntervalMillis 5000, :numTestsPerEvictionRun 5, :acquireTimeoutMillis 10000, :idleTimeoutMillis 10000}
+INF 23:20:52.0690 [app.redis] hint="redis connection established", uri="redis://valkey/2", role="subscriber"
+INF 23:20:52.0710 [app.redis] hint="redis connection established", uri="redis://valkey/2", role="commands"
+shadow-cljs - #3 ready!
+INF 23:20:52.0940 [app.wasm.pool] hint="initializing render worker pool", opts=#js {:max 2, :min 1, :testOnBorrow true, :evictionRunIntervalMillis 30000, :numTestsPerEvictionRun 2, :idleTimeoutMillis 300000}
+INF 23:20:52.0970 [app.http] hint="welcome to penpot", module="exporter", flags=#{:login-with-password :demo-users :file-schema-validation :urepl-server :feature-fdata-objects-map :webhooks :rpc-rlimit :redis-cache :soft-rpc-rlimit :subscriptions :quotes :backend-worker :account-lockout :user-feedback :rpc-climit :backend-asserts :auto-file-snapshot :access-tokens :nrepl-server :link-preview :mcp :smtp :file-validation :prepl-server :login-with-ldap :transit-readable-response :debug-save-faults}, version="develop"
+INF 23:20:52.0980 [app.http] hint="starting http server", port=6061
+INF 23:20:57.7200 [app.wasm.pool] origin="factory", action="create", worker-id=1
+INF 23:20:57.7190 [app.config] hint="exporter key initialized", key="super************************"
+INF 23:20:57.7230 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 23:20:57.7240 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #4 ready!
+INF 23:26:22.1000 [app.wasm.pool] origin="factory", action="destroy", worker-id=1
+INF 23:26:22.1060 [app.wasm.pool] hint="render worker exited", worker-id=1, code=1
+INF 23:26:24.5550 [app.wasm.pool] origin="factory", action="create", worker-id=2
+INF 23:26:24.5550 [app.config] hint="exporter key initialized", key="super************************"
+INF 23:26:24.5560 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 23:26:24.5560 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #5 ready!
+INF 23:31:52.1110 [app.wasm.pool] origin="factory", action="destroy", worker-id=2
+INF 23:31:52.1180 [app.wasm.pool] hint="render worker exited", worker-id=2, code=1
+INF 23:31:54.5910 [app.wasm.pool] origin="factory", action="create", worker-id=3
+INF 23:31:54.5910 [app.config] hint="exporter key initialized", key="super************************"
+INF 23:31:54.5920 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 23:31:54.5930 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #6 ready!
+DBG 23:34:47.1940 [app.handlers] hint="process-request", cmd=:export-shapes
+TRC 23:34:47.2320 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.resource.zip.c96e0b45-8ed5-80ca-8009-1a47d8aff0e7", scheduled-at="2026-12-16T00:34:47Z"
+INF 23:34:47.2350 [app.jobs] hint="export job", job-id="c96e0b45-8ed5-80ca-8009-1a47d8aff0e8", state="running", replica="2ffc81a69884"
+INF 23:34:47.3170 [app.browser] origin="factory", action="create", browser-id=2
+INF 23:34:47.3180 [app.browser] origin="factory", action="validate", browser-id=2, obj=#object[Browser2 [object Object]]
+TRC 23:34:47.3340 [app.browser] hint="exec:handle:start", browser-id=2
+INF 23:34:47.3580 [app.renderer.bitmap] uri=#lambdaisland/uri "https://localhost:3449/render.html?file-id=3c01ad54-b82d-80ef-8009-0144b1af9e06&page-id=3c01ad54-b82d-80ef-8009-0144b1af9e07&embed=true&object-id=1d09d2ca-0091-80c6-8009-0145eefe1f88&object-id=1d09d2ca-0091-80c6-8009-014549f45628&object-id=1d09d2ca-0091-80c6-8009-01469bd96668&object-id=1d09d2ca-0091-80c6-8009-01464cbe3d03&object-id=1d09d2ca-0091-80c6-8009-0145913e4623&object-id=1d09d2ca-0091-80c6-8009-01453e3c80c3&object-id=1d09d2ca-0091-80c6-8009-0145be2a6ca3&object-id=1d09d2ca-0091-80c6-8009-0145f8c239a5&object-id=1d09d2ca-0091-80c6-8009-014521ea7407&object-id=1d09d2ca-0091-80c6-8009-0146a53133da&route=objects"
+TRC 23:34:51.2780 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47dca3a4e8-0.png", scheduled-at="2026-12-16T00:34:51Z"
+TRC 23:34:51.5260 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47dce185b6-0.png", scheduled-at="2026-12-16T00:34:51Z"
+TRC 23:34:51.6520 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47dd00dd4e-0.png", scheduled-at="2026-12-16T00:34:51Z"
+TRC 23:34:51.7670 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47dd1de71d-0.png", scheduled-at="2026-12-16T00:34:51Z"
+TRC 23:34:51.8970 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47dd3e4e25-0.png", scheduled-at="2026-12-16T00:34:51Z"
+TRC 23:34:52.0510 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47dd64ae0b-0.png", scheduled-at="2026-12-16T00:34:52Z"
+TRC 23:34:52.1870 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47dd868e3a-0.png", scheduled-at="2026-12-16T00:34:52Z"
+TRC 23:34:52.3300 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47ddaa7e46-0.png", scheduled-at="2026-12-16T00:34:52Z"
+TRC 23:34:52.4480 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47ddc82474-0.png", scheduled-at="2026-12-16T00:34:52Z"
+TRC 23:34:52.6000 [app.util.shell] hint="schedule tempfile deletion", path="/tmp/penpot/penpot.tmp.bitmap.c96e0b45-8ed5-80ca-8009-1a47ddedcb73-0.png", scheduled-at="2026-12-16T00:34:52Z"
+TRC 23:34:52.7230 [app.browser] hint="exec:handle:end", browser-id=2
+INF 23:34:53.0370 [app.jobs] hint="export job", job-id="c96e0b45-8ed5-80ca-8009-1a47d8aff0e8", state="ended", replica="2ffc81a69884"
+DBG 23:34:53.0410 [app.jobs.utils] hint="released job temp files", job-id="c96e0b45-8ed5-80ca-8009-1a47d8aff0e8", count=11
+INF 23:35:07.1780 [app.browser] origin="factory", action="destroy", browser-id=2
+INF 23:37:22.1140 [app.wasm.pool] origin="factory", action="destroy", worker-id=3
+INF 23:37:22.1380 [app.wasm.pool] hint="render worker exited", worker-id=3, code=1
+INF 23:37:27.1020 [app.wasm.pool] origin="factory", action="create", worker-id=4
+INF 23:37:27.1020 [app.config] hint="exporter key initialized", key="super************************"
+INF 23:37:27.1030 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 23:37:27.1030 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #7 ready!
+INF 23:42:52.1210 [app.wasm.pool] origin="factory", action="destroy", worker-id=4
+INF 23:42:52.1290 [app.wasm.pool] hint="render worker exited", worker-id=4, code=1
+INF 23:42:56.0910 [app.wasm.pool] origin="factory", action="create", worker-id=5
+INF 23:42:56.0910 [app.config] hint="exporter key initialized", key="super************************"
+INF 23:42:56.0930 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 23:42:56.0930 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #8 ready!
+

@@ -58,7 +58,12 @@ class Context:
 
     @cached_property
     def bases(self) -> Ports:
-        return bases_from_defaults(self.defaults)
+        from .command import PdvError  # command imports this module
+        try:
+            return bases_from_defaults(self.defaults)
+        except KeyError as e:
+            raise PdvError(f"{self.checkout}/docker/devenv/{e.args[0]}: the checkout is older than pdv; "
+                           "run pdv from a newer one (pdv --repo PATH)") from None
 
     @cached_property
     def workspaces_dir(self) -> Path:
@@ -98,14 +103,17 @@ class Context:
     def compose_infra(self, *args: str) -> compose.ComposeCall:
         return compose.infra(self.checkout, self.host, *args)
 
+    @cached_property
+    def has_nrepl_file(self) -> bool:
+        return (self.checkout / compose.NREPL_FILE).is_file()
+
     def compose_instance(self, n: int, *args: str, **options) -> compose.ComposeCall:
+        """A compose call for wsN; the nREPL file comes in when the checkout has it."""
+        options.setdefault("nrepl", self.has_nrepl_file)
         return compose.instance(self.instance(n), self.host, *args, **options)
 
 
 def from_environ(environ: Mapping[str, str], code_dir: Path) -> Context:
-    """The context the launcher set up, or this code's own checkout without it."""
-    if environ.get("PDV_CHECKOUT"):
-        checkout, found_by = Path(environ["PDV_CHECKOUT"]), environ.get("PDV_FOUND_BY", "env")
-    else:
-        checkout, found_by = code_dir.parent, "self"
+    """The context the launcher set up, with the checkout in PDV_CHECKOUT."""
+    checkout, found_by = Path(environ["PDV_CHECKOUT"]), environ.get("PDV_FOUND_BY", "env")
     return Context(checkout=checkout, found_by=found_by, environ=environ, code_dir=code_dir)

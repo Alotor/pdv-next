@@ -1,0 +1,17 @@
+OK   maven: 0 jars open, 0 damaged
+OK   maven: 0 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+  backend: failed
+    Cloning: https://github.com/funcool/yetti.git
+    Error building classpath. Unable to clone https://github.com/funcool/yetti.git to /home/penpot/.gitlibs/_repos/https/github.com/funcool/yetti:
+    fatal: unable to access 'https://github.com/funcool/yetti.git/': Could not resolve host: github.com
+  frontend: failed
+    Cloning: https://github.com/funcool/tubax.git
+    Error building classpath. Unable to clone https://github.com/funcool/tubax.git to /home/penpot/.gitlibs/_repos/https/github.com/funcool/tubax:
+    fatal: unable to access 'https://github.com/funcool/tubax.git/': Could not resolve host: github.com
+  exporter: failed
+    	at org.eclipse.aether.connector.basic.BasicRepositoryConnector$GetTaskRunner.runTask(BasicRepositoryConnector.java:484)
+    	at org.eclipse.aether.connector.basic.BasicRepositoryConnector$TaskRunner.run(BasicRepositoryConnector.java:416)
+    	... 29 more
+FAIL maven: classpaths resolve offline, 3 failed
+OK   maven: 0 gitlibs worktrees and their repositories, 0 bad

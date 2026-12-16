@@ -19,7 +19,7 @@ class DefaultWorkspaceTest(unittest.TestCase):
 
     def test_a_copy_defaults_to_its_own_number_however_it_was_found(self):
         copy = self.box.copy(2)
-        for found_by in ("cwd", "launcher", "repo-flag", "env", "config"):
+        for found_by in ("cwd", "repo-flag", "env", "config"):
             with self.subTest(found_by=found_by):
                 self.assertEqual(context(self.box, copy, found_by).default_ws, 2)
 

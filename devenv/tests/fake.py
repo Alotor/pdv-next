@@ -30,6 +30,8 @@ class FakeRunner:
     def __init__(self):
         self.calls: list[Call] = []
         self.rules = []
+        # Calls that would have replaced pdv, which a real runner never returns from.
+        self.execs: list[Call] = []
 
     def on(self, match, result=None, stdout="", returncode=0):
         self.rules.append((match, result or Result(returncode, stdout)))
@@ -42,6 +44,9 @@ class FakeRunner:
             if match(argv):
                 return result(argv) if callable(result) else result
         return Result(0)
+
+    def exec(self, argv, *, env=None, cwd=None):
+        self.execs.append(Call(list(argv), None if env is None else dict(env), cwd, False))
 
     def argvs(self):
         return [c.argv for c in self.calls]

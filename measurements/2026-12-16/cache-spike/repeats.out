@@ -1,0 +1,35 @@
+== repeat maven 3
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+FAIL maven: 2 partial or lock files
+FAIL maven: classpaths resolve offline, 1 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad
+OK   maven: 263 jars open, 0 damaged
+OK   maven: 667 checksums, 0 mismatched
+OK   maven: 0 partial or lock files
+OK   maven: classpaths resolve offline, 0 failed
+OK   maven: 8 gitlibs worktrees and their repositories, 0 bad
+== repeat cargo 3
+OK   cargo: 194 crates extracted, 0 incomplete
+FAIL cargo: render-wasm builds offline
+OK   cargo: 194 crates extracted, 0 incomplete
+FAIL cargo: render-wasm builds offline
+OK   cargo: 194 crates extracted, 0 incomplete
+FAIL cargo: render-wasm builds offline
+== repeat emscripten 3
+OK   emscripten: system libraries readable, 0 damaged
+OK   emscripten: a program links and runs
+OK   emscripten: system libraries readable, 0 damaged
+OK   emscripten: a program links and runs
+OK   emscripten: system libraries readable, 0 damaged
+OK   emscripten: a program links and runs
+== repeat playwright 2
+OK   playwright: browser directories, 0 incomplete
+OK   playwright: browsers launch, 0 modules failed
+OK   playwright: browser directories, 0 incomplete
+OK   playwright: browsers launch, 0 modules failed

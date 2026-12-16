@@ -1,0 +1,150 @@
+Scope: all 4 workspace projects
+? Verifying lockfile against supply-chain policies (0/1046 entries)...
+✓ Lockfile passes supply-chain policies (1046/1046 entries in 0ms)
+Lockfile is up to date, resolution step is skipped
+Update available! 12.23.0 → 12.29.0.
+Changelog: https://pnpm.io/v/12.29.0
+To update, run: pnpm self-update
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: /home/penpot/penpot/frontend/../.pnpm-store/v11
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 919, reused 0, downloaded 296, added 302
+Progress: resolved 919, reused 0, downloaded 479, added 486
+Downloading @rolldown/binding-linux-x64-gnu@1.2.19: 0.00 B/8.83 MB
+[WARN] Tarball download average speed 25 KiB/s (size 40 KiB) is below 50 KiB/s: https://registry.npmjs.org/@storybook/builder-vite/-/builder-vite-10.6.7.tgz (GET)
+Downloading storybook@10.6.7: 0.00 B/6.13 MB
+Progress: resolved 919, reused 0, downloaded 896, added 908
+Downloading storybook@10.6.7: 188.41 kB/6.13 MB
+Packages: +919
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 919, reused 0, downloaded 906, added 919, done
+.../esbuild@0.28.2/node_modules/esbuild postinstall$ node install.js
+.../node_modules/@parcel/watcher install$ node scripts/build-from-source.js
+.../canvas@3.2.3/node_modules/canvas install$ prebuild-install -r napi || node-gyp rebuild
+.../node_modules/core-js-pure postinstall$ node -e "try{require('./postinstall')}catch(e){}"
+.../node_modules/@parcel/watcher install: Done
+.../esbuild@0.28.2/node_modules/esbuild postinstall: Done
+.../node_modules/core-js-pure postinstall: Thank you for using core-js ( https://github.com/zloirock/core-js ) for polyfilling JavaScript standard library!
+.../node_modules/core-js-pure postinstall: 
+.../node_modules/core-js-pure postinstall: The project needs your help! Please consider supporting core-js:
+.../node_modules/core-js-pure postinstall: > https://opencollective.com/core-js 
+.../node_modules/core-js-pure postinstall: > https://patreon.com/zloirock 
+.../node_modules/core-js-pure postinstall: > https://boosty.to/zloirock 
+.../node_modules/core-js-pure postinstall: > bitcoin: bc1qlea7544qtsmj2rayg0lthvza9fau63ux0fstcz 
+.../node_modules/core-js-pure postinstall: 
+.../node_modules/core-js-pure postinstall: I highly recommend reading this: https://github.com/zloirock/core-js/blob/master/docs/2023-02-14-so-whats-next.md 
+.../node_modules/core-js-pure postinstall: 
+.../node_modules/core-js-pure postinstall: Done
+.../canvas@3.2.3/node_modules/canvas install: (node:259) [DEP0176] DeprecationWarning: fs.R_OK is deprecated, use fs.constants.R_OK instead
+.../canvas@3.2.3/node_modules/canvas install: (Use `node --trace-deprecation ...` to show where the warning was created)
+.../canvas@3.2.3/node_modules/canvas install: Done
+. postinstall$ (cd ../plugins/libs/plugins-runtime; pnpm install; pnpm run build) && (cd packages/ui && pnpm run build)
+. postinstall: Scope: all 17 workspace projects
+. postinstall: ? Verifying lockfile at ../../pnpm-lock.yaml against supply-chain policies (0/968 entries)...
+. postinstall: Packages are hard linked from the content-addressable store to the virtual store.
+. postinstall:   Content-addressable store is at: /home/penpot/penpot/plugins/../.pnpm-store/v11
+. postinstall:   Virtual store is at:             ../../node_modules/.pnpm
+. postinstall: Downloading @rspack/binding-linux-x64-gnu@1.6.8: 0.00 B/18.62 MB
+. postinstall: ../..                                    | Progress: resolved 771, reused 342, downloaded 182, added 524
+. postinstall: Downloading @rolldown/binding-linux-x64-gnu@1.2.16: 0.00 B/8.82 MB
+. postinstall: Downloading @typescript/typescript-linux-x64@7.0.2: 0.00 B/9.66 MB
+. postinstall: ../..                                    | Progress: resolved 771, reused 342, downloaded 425, added 766
+. postinstall: ✓ Lockfile at ../../pnpm-lock.yaml passes supply-chain policies (968/968 entries in 4.7s)
+. postinstall: ../..                                    | Progress: resolved 771, reused 342, downloaded 429, added 771, done
+. postinstall: .../core-js@3.48.0/node_modules/core-js postinstall$ node -e "try{require('./postinstall')}catch(e){}"
+. postinstall: .../core-js@3.48.0/node_modules/core-js postinstall: Done
+. postinstall: Done in 5.5s using pnpm v12.23.0
+. postinstall: $ vite build
+. postinstall: vite v8.3.8 building client environment for production...
+. postinstall: transforming...
+. postinstall: ✓ 114 modules transformed.
+. postinstall: rendering chunks...
+. postinstall: 
+. postinstall: [unplugin:dts] Start generate declaration files...
+. postinstall: [unplugin:dts] Declaration files built in 1776ms.
+. postinstall: 
+. postinstall: [vite-plugin-static-copy] Copied 1 items.
+. postinstall: computing gzip size...
+. postinstall: dist/index.js  147.70 kB │ gzip: 37.19 kB │ map: 605.94 kB
+. postinstall: 
+. postinstall: ✓ built in 4.91s
+. postinstall: [PLUGIN_TIMINGS] JavaScript callbacks ran for 4.9s of this 4.9s build (99%).
+. postinstall: The slowest callbacks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+. postinstall:   - plugin vite-plugin-checker buildEnd (61%, 3.0s, 1 call)
+. postinstall:   - plugin unplugin-dts buildStart (34%, 1.7s, 1 call)
+. postinstall: Additional callback time came from callbacks under 1s.
+. postinstall: See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+. postinstall: 
+. postinstall: $ vite build
+. postinstall: vite v8.3.8 building client environment for production...
+. postinstall: transforming...
+. postinstall: ✓ 1326 modules transformed.
+. postinstall: rendering chunks...
+. postinstall: 
+. postinstall: [unplugin:dts] Start generate declaration files...
+. postinstall: [unplugin:dts] Declaration files built in 1539ms.
+. postinstall: 
+. postinstall: computing gzip size...
+. postinstall: dist/ui.css                4.92 kB │ gzip:  1.36 kB
+. postinstall: dist/modal.js              0.07 kB │ gzip:  0.08 kB
+. postinstall: dist/menu.js               0.11 kB │ gzip:  0.10 kB
+. postinstall: dist/index.js              0.24 kB │ gzip:  0.17 kB
+. postinstall: dist/Menu-DWFkPE3F.js      7.84 kB │ gzip:  2.59 kB
+. postinstall: dist/Modal-BRqXlhWM.js     7.98 kB │ gzip:  2.85 kB
+. postinstall: dist/Dialog-D5LiJhzb.js  219.37 kB │ gzip: 56.02 kB
+. postinstall: 
+. postinstall: ✓ built in 1.91s
+. postinstall: Done
+Done in 23.3s using pnpm v12.23.0
+Downloading Chrome for Testing 151.0.7922.34 (playwright chromium v1234) from https://cdn.playwright.dev/builds/cft/151.0.7922.34/linux64/chrome-linux64.zip
+|                                                                                |   0% of 184.3 MiB
+|■■■■■■■■                                                                        |  10% of 184.3 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 184.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 184.3 MiB
+Chrome for Testing 151.0.7922.34 (playwright chromium v1234) downloaded to /home/penpot/.cache/ms-playwright/chromium-1234
+Downloading FFmpeg (playwright ffmpeg v1011) from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-linux.zip
+|                                                                                |   0% of 2.3 MiB
+|■■■■■■■■                                                                        |  10% of 2.3 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 2.3 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 2.3 MiB
+FFmpeg (playwright ffmpeg v1011) downloaded to /home/penpot/.cache/ms-playwright/ffmpeg-1011
+Downloading Chrome Headless Shell 151.0.7922.34 (playwright chromium-headless-shell v1234) from https://cdn.playwright.dev/builds/cft/151.0.7922.34/linux64/chrome-headless-shell-linux64.zip
+|                                                                                |   0% of 114.7 MiB
+|■■■■■■■■                                                                        |  10% of 114.7 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 114.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 114.7 MiB
+Chrome Headless Shell 151.0.7922.34 (playwright chromium-headless-shell v1234) downloaded to /home/penpot/.cache/ms-playwright/chromium_headless_shell-1234
+Downloading Firefox 153.0 (playwright firefox v1538) from https://cdn.playwright.dev/dbazure/download/playwright/builds/firefox/1538/firefox-debian-13.zip
+|                                                                                |   0% of 108.2 MiB
+|■■■■■■■■                                                                        |  10% of 108.2 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 108.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 108.2 MiB
+Firefox 153.0 (playwright firefox v1538) downloaded to /home/penpot/.cache/ms-playwright/firefox-1538

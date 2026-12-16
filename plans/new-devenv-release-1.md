@@ -21,6 +21,17 @@ pdv covers every devenv command of `manage.sh` from this release:
 Beside it, each shipping when its own checks pass: heap limits for every
 JVM (track B) and an opt-in warm start (track C).
 
+**Where the work goes** (D39). pdv's tasks (track P) are done in pdv's
+own repository, this one, and pdv is not moved into Penpot. Task 0,
+tracks A, B and C, and the image release are pull requests to Penpot,
+for Penpot's own files. Each change to a Penpot script sits behind a
+variable whose default is today's behaviour, and pdv sets it (D43). The
+first of them are on the branch
+`alotor-pdv-changes` of `ref/penpot`, not pushed: items 1.26a, 1.2a and
+1.24 of the image release, task 0 with A1, A3 and A4, and B1: each
+heap variable caps its JVM only when set, and pdv sets the values of
+spike 0.2 (D41, D42).
+
 **Out of scope**: `pdv svc`, profiles, `--with` and `--without`, a
 configuration file, modes (`static`, `run`, `remote`), `pdv serve`, and
 the removal of `manage.sh`'s devenv commands. All of them are later
@@ -30,9 +41,9 @@ phases.
 
 | Prerequisite | Why | Check |
 |---|---|---|
-| Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes live on `develop`, rootful and rootless; its offline mode comes with the features it checks (D35) |
+| Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes live on `develop`, rootful (rootless in phase 3, D40); its offline mode comes with the features it checks (D35) |
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
-| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a), `pdv` on the container's `PATH` (item 1.36) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
+| The image release out: the start stub and its version label (item 1.26a), `bashrc` adding to `JAVA_OPTS` (item 1.2a) (at the end of the plan, D48; the checks run on a locally built image until then) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C), 0.11 (track P) | the values, the go/no-go, and Python on every setup the team uses | written answers in section 9 |
 | Spike 0.31 answered: keyword loss not reproduced; item 1.30 dropped | a backend heap limit makes heap pressure routine; problem 53 no longer gates the collector (D34) | section 9 of `new-devenv.md` has the 0.31 answer; `backend/scripts/_env` still names Shenandoah |
 | Python 3.11 or newer on the host of whoever runs pdv | pdv is Python, standard library only (D20) | `python3 -c 'import sys, tomllib; print(sys.version)'` prints 3.11 or newer |
@@ -53,19 +64,23 @@ today's behaviour.
 
 | Variable | Read by | Values | Unset means |
 |---|---|---|---|
-| `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`; empty for no service at all | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
-| `PENPOT_DEVENV_BACKEND_HEAP` | `backend/scripts/_env` | a JVM size | the default from spike 0.2 |
-| `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size | the default from spike 0.2 |
-| `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size | the default from spike 0.2 |
-| `PENPOT_DEVENV_TEST_HEAP` | `scripts/ci` | a JVM size | `1536m` |
-| `PENPOT_DEVENV_CLEAN_CACHE` | the frontend and exporter watch scripts | `always`, `auto`, `never` | `always` |
+| `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`; empty for no service at all; `storybook` brings `frontend` | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
+| `PENPOT_DEVENV_BACKEND_HEAP` | `backend/scripts/_env` | a JVM size | no limit; pdv sets none (D41) |
+| `PENPOT_DEVENV_BACKEND_JVM_OPTS` | `backend/scripts/_env` | more JVM options, after the backend's own | none; pdv sets none |
+| `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
+| `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
+| `PENPOT_DEVENV_TEST_HEAP` | `scripts/ci` | a JVM size | no limit; pdv sets `1536m` (D42) |
+| `PENPOT_DEVENV_WATCH_INSTALL` | `frontend/scripts/watch` | `false` | the watch installs; pdv sets `false` (A4, D43) |
+| `PENPOT_DEVENV_FRONTEND_JVM_OPTS` | `frontend/scripts/watch` | more JVM options | none; pdv sets none (D44) |
+| `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | `exporter/scripts/watch` | more JVM options | none; pdv sets Shenandoah (D44) |
+| `PENPOT_DEVENV_CLEAN_CACHE` | the frontend and exporter watch scripts | `always`, `auto`, `never` | `always`; pdv sets `auto` (D47) |
 
 ## Tasks
 
 Sizes: XS under an hour, S half a day, M a day or two. Tasks marked
 *live* pass `scripts/devenv-parity check`, with `--cmd pdv` once P2 has
-landed and with `--cmd manage` always, on a rootful and a rootless
-machine. The harness's offline mode comes with the features it checks
+landed and with `--cmd manage` always, on a rootful machine; the
+rootless runs are phase 3's (D40). The harness's offline mode comes with the features it checks
 (D35), and every task's pull request passes it from then on.
 
 ### Task 0 — The contract (XS)
@@ -74,8 +89,11 @@ machine. The harness's offline mode comes with the features it checks
   comment listing the variables), `docs/technical-guide/developer/devenv.md`
   (a short "Start-up variables" section).
 - **Acceptance**
-  - The table above is in the docs page and in the header comment,
-    word for word.
+  - The table above is in the docs page and in the header comment.
+    On the branch `alotor-pdv-changes`, task 0 went in with A1, and the
+    Penpot docs list only `PENPOT_DEVENV_SERVICES`: a variable gets its
+    row when the script that reads it lands (B1, C1), so no document
+    names a variable nothing reads.
   - No behaviour changes: the file has the header only, and nothing
     calls it yet.
 - **Verify**
@@ -85,14 +103,15 @@ machine. The harness's offline mode comes with the features it checks
 
 ### Track P — The pdv command
 
-Owns: `devenv/` (the package, its tests and the launcher's install
-script), the pdv sections of the docs, `pdv --help`. Reads the shared
+Owns, in pdv's repository (D39): `devenv/` (the package, its tests and
+the launcher's install script), pdv's documents, `pdv --help`. Reads the shared
 files (`docker/devenv/defaults.env`, the compose files) and changes one
 of them only through a new override file of its own.
 
 #### P1 — The core (M)
 
-Item 1.34.
+Item 1.34. Done before D39: the launcher it describes runs the found
+checkout's `devenv/` code; P6 makes it run pdv's own.
 
 - **Files**: `devenv/` (new): the launcher and its install script,
   the checkout lookup, `instance` (`Instance(n)`: ports, names, paths,
@@ -148,8 +167,8 @@ and the host side of 1.32 lives here, written once in pdv (D22).
   script, and `--clean`/`--no-clean` as `PENPOT_DEVENV_CLEAN_CACHE`
   (`always`, `never`), for tracks B and C.
 - **Acceptance**
-  - `pdv ws start` with no flags passes the live harness, rootful and
-    rootless.
+  - `pdv ws start` with no flags passes the live harness, rootful
+    (rootless in phase 3, D40).
   - `ws exec` (1.11): `pdv ws exec --ws 1 -- id -un` prints `penpot`, and
     `pdv ws exec --ws 1 -- emcc --version` works without a login shell.
   - Network (1.16): with the devenv network removed, `pdv ws start --ws 1`
@@ -190,7 +209,8 @@ Item 1.8, second half, and item 1.26b. Needs A1.
 
 - **Files**: `devenv/` (`ws start`).
 - **Does**: parses `--services LIST`; rejects an unknown name with the
-  list of known ones; `--agentic` adds `mcp,serena`; passes the list as
+  list of known ones; `--agentic` adds `mcp,serena`, and `storybook` adds
+  `frontend`, whose watch compiles its build; passes the list as
   `PENPOT_DEVENV_SERVICES`. Before `compose up`, when a list was given:
   reads the image's `penpot.devenv.start-version` label and checks that
   `docker/devenv/files/start-workspace.sh` exists in the workspace with
@@ -215,10 +235,11 @@ Item 1.8, second half, and item 1.26b. Needs A1.
   DEVENV_TAG=<tag before the image release> pdv ws start --ws 1             # works as today
   ```
 
-#### P4 — Rootless Docker (M, *live*, rootless machine)
+#### P4 — Rootless Docker (M, *live*)
 
 Item 1.17, as `ref/pdv`'s `acl` does it (section 5.16, "Rootless
-Docker"). After P2.
+Docker"). After P2. The code ships in this release; phase 2 checks the
+rootful row, and the rootless rows are checked in phase 3 (D40).
 
 - **Files**: `devenv/` (a step of `ws start` before the instance starts,
   and after the copy of a wsN).
@@ -228,7 +249,7 @@ Docker"). After P2.
   the workspace, without following symbolic links. Needs `setfacl` on the
   host and says so when it is missing. Does nothing on rootful Docker.
 - **Acceptance**
-  - On a rootless machine, `pdv ws start --services frontend,backend` in
+  - Phase 3: on a rootless machine, `pdv ws start --services frontend,backend` in
     ws0, in a copied wsN and in a slot linked to a worktree needs no
     manual step, and the watchers start without `EACCES`.
   - On a rootful machine, no ACL is written (`getfacl` shows none on a
@@ -242,9 +263,12 @@ Docker"). After P2.
 
 #### P5 — Documents (S)
 
-- **Files**: `docs/technical-guide/developer/devenv.md`,
-  `.serena/memories/devenv/core.md`, `pdv --help` and each command's
-  `--help`.
+- **Files**: in pdv's repository, `README.md` and `devenv/README.md`,
+  `pdv --help` and each command's `--help`. In Penpot, only what its
+  own scripts read: the "Start-up variables" section of
+  `docs/technical-guide/developer/devenv.md` and the start-up line of
+  `.serena/memories/devenv/core.md` (both on `alotor-pdv-changes`),
+  and a pointer to pdv if Penpot wants one.
 - **Acceptance**: installing the launcher, the checkout lookup, each
   command, `--services`, the version message and the variables are
   described; a table maps each `manage.sh` devenv command to its `pdv`
@@ -252,6 +276,29 @@ Docker"). After P2.
   a flag that does not exist.
 - **Verify**: `pdv ws start --help` lists `--services`, `--clean` and
   `--no-clean`; `pdv --help` lists every command of P2.
+
+#### P6 — pdv's own code, against any checkout (S)
+
+D39. After P1.
+
+- **Files**: `devenv/launcher`, `devenv/install`, the launcher's tests,
+  `pdv` at this repository's root.
+- **Does**: the launcher runs the code of the pdv repository it belongs
+  to, the `devenv/` it sits in, against the checkout it finds. The
+  install script links `~/.local/bin/pdv` to it instead of copying it,
+  so the link finds that code. The lookup loses the step "the checkout
+  the launcher lives in" (D31). `PDV_DEVENV_DIR` stays, for development.
+- **Acceptance**
+  - Installed from pdv's repository, `pdv --repo PATH` works on a
+    Penpot checkout that has no `devenv/`, from any directory.
+  - From inside `~/.penpot/penpot_workspaces/ws1`, `pdv` acts on ws1.
+  - The unit tests cover the lookup without the removed step.
+- **Verify**
+  ```bash
+  python3 -m unittest discover -s devenv
+  devenv/install && cd /tmp && pdv --repo ~/src/penpot debug compose --ws 1
+  cd ~/.penpot/penpot_workspaces/ws1/frontend && pdv debug compose --ws 1
+  ```
 
 ### Track A — The start path, inside the container
 
@@ -322,15 +369,17 @@ in each window that uses it.
 
 - **Files**: `frontend/scripts/watch`,
   `docker/devenv/files/start-workspace.sh`.
-- **Does**: removes `pnpm install` from `frontend/scripts/watch`. The
-  start script runs each module's setup only when a selected service
-  needs it: `frontend/scripts/setup` for `frontend` or `storybook`,
+- **Does**: `frontend/scripts/watch` skips its `pnpm install` when
+  `PENPOT_DEVENV_WATCH_INSTALL` is `false`, which pdv sets; unset, it
+  installs as today (D43). The start script runs each module's setup
+  only when a selected service needs it: `frontend/scripts/setup` for `frontend` or `storybook`,
   `exporter/scripts/setup` for `exporter`, `mcp/scripts/setup` for
-  `mcp`.
+  `mcp`. Done on `alotor-pdv-changes` and in `devenv/pdv/settings.py`.
 - **Acceptance**
   - A default start runs `pnpm install` once per module.
   - Restarting the frontend window by hand (`C-c`, then
     `./scripts/watch app`) runs no install.
+  - A start by `./manage.sh run-devenv` still installs in the watch.
   - `--services backend` runs no frontend or exporter setup.
 - **Verify**
   ```bash
@@ -346,20 +395,26 @@ test JVM options. Can ship before or after tracks A and P.
 
 #### B1 — Limits, with the caller's winning (M, *live*)
 
-Item 1.2b. Values from spike 0.2.
+Item 1.2b. Values from spike 0.2 (D41): 1152m for both shadow-cljs
+JVMs, none for the backend, set by pdv (D42). Done: the scripts on
+`alotor-pdv-changes`, the values in `devenv/pdv/settings.py`.
 
 - **Files**: `backend/scripts/_env` (line 86), `frontend/scripts/watch`,
   `exporter/scripts/watch`, `scripts/ci`.
-- **Does**: each script puts its default limit first and whatever
-  `JAVA_OPTS` already holds after it:
-  `JAVA_OPTS="-Xmx${PENPOT_DEVENV_BACKEND_HEAP:-<default>} $JAVA_OPTS"`.
-  The JVM takes the last `-Xmx`, so a caller's limit wins.
+- **Does**: each script, when its variable is set, puts that limit
+  first and whatever `JAVA_OPTS` already holds after it:
+  `JAVA_OPTS="-Xmx$PENPOT_DEVENV_FRONTEND_HEAP $JAVA_OPTS"`. The JVM
+  takes the last `-Xmx`, so a caller's limit wins. pdv's `ws start` and
+  `ws exec` set the values unless the caller did (D42).
 - **Acceptance**
-  - Every devenv JVM shows the configured maximum; none shows a quarter
-    of the host's memory. This holds for a start by `pdv ws start` and by
-    `./manage.sh run-devenv`.
-  - With `JAVA_OPTS="-Xmx2g"` set for the session, the backend and both
-    shadow-cljs JVMs show 2 GiB.
+  - Both shadow-cljs JVMs and a test run show the configured maximum;
+    none shows a quarter of the host's memory. The backend shows its
+    own only when `PENPOT_DEVENV_BACKEND_HEAP` sets one (D41). This holds
+    for a start by `pdv ws start`; a start by `./manage.sh run-devenv`
+    shows today's sizes on every JVM (D42).
+  - With `JAVA_OPTS="-Xmx2g"` set for the session, both shadow-cljs JVMs
+    show 2 GiB; the backend, whose `_env` replaces `JAVA_OPTS` as on
+    develop, shows it with `PENPOT_DEVENV_BACKEND_JVM_OPTS=-Xmx2g`.
   - The agreed thresholds (D37, section 9 of `new-devenv.md`) hold on
     the reference machine: a cold start at most 15% slower (editor with
     a file open by 212 s), each limit saving at least 0.5 GiB of its
@@ -381,45 +436,59 @@ Item 1.2b. Values from spike 0.2.
 
 #### B2 — Memory given back (S, *live*)
 
-Item 1.3. The collector and flags from spike 0.3.
+Item 1.3. The collector and flags from spike 0.3 (D44): Shenandoah for
+the exporter's shadow-cljs JVM, set by pdv through
+`PENPOT_DEVENV_EXPORTER_JVM_OPTS`; the frontend's stays on G1. Done on
+`alotor-pdv-changes` and in `devenv/pdv/settings.py`.
 
-- **Files**: `frontend/scripts/watch`, `exporter/scripts/watch`.
-- **Acceptance**: ten minutes after the cold compile, each shadow-cljs
-  JVM's committed heap is within 1.5 times its used heap.
+- **Files**: `frontend/scripts/watch`, `exporter/scripts/watch`, each
+  reading its `*_JVM_OPTS` variable only when set (D43).
+- **Acceptance**: ten minutes after the cold compile, the exporter's
+  shadow-cljs JVM's committed heap is within 1.5 times its used heap.
+  A start by `./manage.sh run-devenv` keeps G1 on both.
 - **Verify**
   ```bash
   pdv ws exec --ws 1 -- bash -c \
     'for p in $(pgrep -f shadow.cljs.devtools.cli); do /opt/jdk/bin/jcmd $p GC.heap_info | head -3; done'
   ```
 
-### Track C — Warm start, opt-in
+### Track C — Warm start
 
 Owns: the `clear:*` and `watch:app` scripts of `frontend/package.json`
 and `exporter/package.json`, and the cache lines of the two watch
-scripts. Ships only if spike 0.5 says the kept cache is safe; the
-default stays `always`.
+scripts. Spike 0.5 found the kept cache safe (D46); Penpot's default
+stays `always` (D43), and pdv sets `auto` (D47).
 
 #### C1 — `clean_cache` (M, *live*)
 
 Item 1.7.
 
+Done on `alotor-pdv-changes` and in `devenv/pdv/settings.py`, which sets
+`auto` (D47).
+
 - **Files**: `frontend/package.json`, `exporter/package.json`,
-  `frontend/scripts/watch`, `exporter/scripts/watch`, `.gitignore`
-  (`.devenv/run/`).
-- **Does**: `watch:app` no longer clears by itself; the watch script
-  clears or not from `PENPOT_DEVENV_CLEAN_CACHE`. `auto` compares a stamp
-  in `.devenv/run/` (a hash of `frontend/deps.edn`, `common/deps.edn`,
-  `frontend/shadow-cljs.edn`, `pnpm-lock.yaml`; for the renderer
-  `render-wasm/_build_env`, `render-wasm/Cargo.lock`, the Rust version
-  and build mode) and clears when it differs. The stamp is written to a
-  temporary name and renamed.
+  `frontend/scripts/clear-caches`, `exporter/scripts/clear-caches`,
+  `scripts/watch-cache`, `.gitignore` (`.devenv/run/`).
+- **Does**: `watch:app` clears through `./scripts/clear-caches`, which
+  asks `scripts/watch-cache` per cache, so any caller of `watch:app`
+  clears as today when `PENPOT_DEVENV_CLEAN_CACHE` is unset (D43). `auto`
+  compares a stamp in `.devenv/run/` and clears when it differs: for each
+  shadow-cljs cache a hash of its module's `deps.edn` and
+  `shadow-cljs.edn`, `common/deps.edn` and the lockfiles; for the
+  renderer `render-wasm/_build_env` (which holds the Rust version),
+  `render-wasm/Cargo.lock` and the build mode. A stamp is written, to a
+  temporary name and renamed, only after its clear; `never` writes none.
 - **Acceptance**
   - Default: a restart recompiles everything, as today, by `pdv ws start`
     and by `./manage.sh run-devenv`.
   - `auto`, nothing changed: a second start compiles a handful of files
-    and the editor opens a file in under a minute; also after a branch
-    switch that changes none of the stamped files.
+    (5 of the frontend's 1293, 4 of the exporter's 374), and the editor
+    opens a file in 74 s against about 165 s cold (spike 0.5; the
+    backend's start, about 55 s, is most of it); a branch switch that
+    changes none of the stamped files recompiles only what changed.
   - `auto`, after a change to `deps.edn` or the lockfile: cold again.
+  - `--clean` clears for one start; a `./manage.sh run-devenv` start
+    clears, and the harness passes for both.
 - **Verify**
   ```bash
   PENPOT_DEVENV_CLEAN_CACHE=auto pdv ws start --ws 1      # forwarded by P2
@@ -432,7 +501,8 @@ Item 1.7.
 ```
 task 0 ──► A1 ──► A3, A4 (either order)
 P1 ──► P2 ──► P3 (needs A1) ──► P5
-              └────► P4 (any time after P2, on the rootless machine)
+       │      └────► P4 (any time after P2; its rootless check in phase 3)
+       └────► P6 (any time after P1)
 task 0 ──► B1 ──► B2
 task 0 ──► C1 (after spike 0.5)
 ```
@@ -442,7 +512,7 @@ written before P2 lands, but their "set from outside" checks need P2's
 forwarding of `PENPOT_DEVENV_*` and `JAVA_OPTS`; until then they are
 checked with `docker exec -e`.
 
-Four streams at most: P, A, B and C. P owns `devenv/`, A the
+Four streams at most: P, A, B and C. P owns pdv's repository, A the
 container side of the start path, B the heap lines, C the cache lines.
 Where A, B and C share a file (the two watch scripts), each edits only
 its own lines, which task 0 names. No stream edits `manage.sh`.
@@ -453,12 +523,14 @@ The phase 2 table of `new-devenv.md`, section 7. In short: the harness
 passes with no `--services`, for `pdv ws start` and for `./manage.sh
 run-devenv`; `pdv ws start --services frontend,backend` opens the editor with
 no exporter process and no `:storybook` build; `pdv` runs from any
-directory and from a workspace runs that workspace's code; Andrey's
+directory and from a workspace acts on that workspace, on checkouts
+that have no `devenv/`; Andrey's
 workdir setup works; each devenv command of
 `manage.sh` has its `pdv` command, with the behaviour of items 1.11,
 1.16, 1.20, 1.21, 1.28, 1.29 and 1.32's host side; a mixed image and
-branch is refused before launch; installs run once; rootless works on
-the changed paths; and, for B and C, their own rows.
+branch is refused before launch; installs run once; and, for B and C,
+their own rows. All of it on rootful Docker; rootless is checked in
+phase 3 (D40).
 
 ## Migration and rollback
 
@@ -466,20 +538,22 @@ the changed paths; and, for B and C, their own rows.
   other commands keep working, unchanged; the harness checks it with
   every pull request. The image and branch changes they see are the
   ones every start gets: the heap limits, one install per module.
-- **pdv users** run `devenv/install` once, with Python 3.11 on the
-  host. pdv and `manage.sh` use the same containers, volumes, ports and
+- **pdv users** clone pdv's repository and run its `devenv/install`
+  once, with Python 3.11 on the host. pdv and `manage.sh` use the same containers, volumes, ports and
   infra, so a workspace started by one is stopped, attached or dropped by
   the other.
-- **Image.** `--services` needs the image release; an older image
-  refuses it with the `pdv image pull` message, and `pdv ws start` without it
-  keeps working.
+- **Image.** The image release comes at the end of the plan (D48).
+  Until then `--services` runs pdv's own copy of the start script, and
+  after it the branch's script (D49); `pdv ws start` without it runs the
+  image's start, as `manage.sh` does.
 - **Volumes.** None created or changed in this phase.
 - **Heap limits (B).** A developer who hits an `OutOfMemoryError` raises
   the limit for themselves with `PENPOT_DEVENV_<SERVICE>_HEAP`, or with
   an `-Xmx` in `JAVA_OPTS`, which wins over the default. Reverting B1
   restores the unlimited heaps.
-- **Warm start (C).** Opt-in; `--clean` or `PENPOT_DEVENV_CLEAN_CACHE=always`
-  returns to today's behaviour for one start.
+- **Warm start (C).** On for pdv's starts (`auto`, D47), off for
+  `manage.sh`; `--clean` or `PENPOT_DEVENV_CLEAN_CACHE=always` returns to
+  today's behaviour for one start.
 - **Going back.** Each task is one pull request, and reverting it
   restores the previous behaviour; the harness recording of phase 1 is
   the reference either way. Removing the launcher (`rm ~/.local/bin/pdv`)

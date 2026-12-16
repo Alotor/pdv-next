@@ -1,0 +1,60 @@
+cd penpot/frontend
+^L./scripts/watch storybook
+penpot@a64ff170561b:~$ cd penpot/frontend
+penpot@a64ff170561b:~/penpot/frontend$ 
+penpot@a64ff170561b:~/penpot/frontend$ ./scripts/watch storybook
++ PENPOT_FRONTEND_WATCH_BUILDS='main worker'
++ '[' -z '' ']'
++ PENPOT_FRONTEND_WATCH_BUILDS+=' storybook'
++ export PENPOT_FRONTEND_WATCH_BUILDS
++ '[' -n 3g ']'
++ export 'JAVA_OPTS=-Xmx3g -Djava.net.preferIPv4Stack=true'
++ JAVA_OPTS='-Xmx3g -Djava.net.preferIPv4Stack=true'
++ pnpm run watch:storybook
+$ pnpm run build:storybook:assets && concurrently --kill-others-on-fail "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+$ node ./scripts/build-storybook-assets.js
+[01:05:41] init: compile storybook styles
+[01:05:42] done: compile storybook styles (913ms)
+[01:05:42] init: copy assets
+[01:05:42] done: copy assets (123ms)
+[01:05:42] init: compile svgsprite
+[01:05:44] done: compile svgsprite (2s)
+[01:05:45] init: compile templates
+[01:05:45] done: compile templates (247ms)
+[01:05:45] init: compile polyfills
+[01:05:45] done: compile polyfills (5ms)
+[1] [01:05:47] init: compile storybook styles
+[0] 
+[0] ┌  storybook v10.6.7
+[1] [01:05:48] done: compile storybook styles (1s)
+[1] [01:05:48] init: copy assets
+[1] [01:05:48] done: copy assets (145ms)
+[1] [01:05:48] init: compile svgsprite
+[0] │
+[0] ●  Starting...
+[1] [01:05:50] done: compile svgsprite (2s)
+[1] [01:05:50] init: compile templates
+[1] [01:05:51] done: compile templates (288ms)
+[1] [01:05:51] init: compile polyfills
+[1] [01:05:51] done: compile polyfills (5ms)
+[1] [01:05:51] watch: scss src (~)
+[1] [01:05:51] watch: scss: resources (~)
+[1] [01:05:51] watch: templates (~)
+[1] [01:05:51] watch: translations (~)
+[1] [01:05:51] watch: assets (~)
+[0] │ ╭──────────────────────────────────────────────────────╮
+[0] │ │   Storybook ready!                                   │
+[0] │ │                                                      │
+[0] │ │   - Local:                http://127.0.0.1:3451/     │
+[0] │ │   - On your network:      http://172.18.0.7:3451/    │
+[0] │ │   - Other allowed hosts:  all                        │
+[0] │ ╰──────────────────────────────────────────────────────╯
+[0] │
+[0] ●  332 ms for manager and 1.84 s for preview
+[0] │  Vite page reload resources/public/index.html
+[0] │  Vite page reload resources/public/challenge.html
+[0] │  Vite page reload .storybook/preview-body.html
+[0] │  Vite page reload .storybook/preview-head.html
+[0] │  Vite page reload resources/public/render.html
+[0] │  Vite page reload resources/public/rasterizer.html
+

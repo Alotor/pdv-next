@@ -1,0 +1,13 @@
+01-cold-head vs 04-cold-head, gensyms replaced: 2781 / 2781 files; only in 01-cold-head: 0, only in 04-cold-head: 0, different: 0
+01-cold-head vs 02-warm-head, gensyms replaced: 2781 / 2781 files; only in 01-cold-head: 0, only in 02-warm-head: 0, different: 0
+04-cold-head vs 03-warm-head, gensyms replaced: 2781 / 2781 files; only in 04-cold-head: 0, only in 03-warm-head: 0, different: 0
+04-cold-head vs 06-warm-pull-head, gensyms replaced: 2781 / 2781 files; only in 04-cold-head: 0, only in 06-warm-pull-head: 0, different: 0
+05-cold-b vs 07-cold-a, gensyms replaced: 2779 / 2779 files; only in 05-cold-b: 0, only in 07-cold-a: 0, different: 90
+  different: exporter/target/cljs-runtime/app.common.exceptions.js
+  different: exporter/target/cljs-runtime/app.common.flags.js
+05-cold-b vs 08-warm-switch-b, gensyms replaced: 2779 / 2779 files; only in 05-cold-b: 0, only in 08-warm-switch-b: 0, different: 1
+  different: frontend/resources/public/js/cljs-runtime/app.util.simple_math.js
+07-cold-a vs 09-warm-switch-a, gensyms replaced: 2779 / 2779 files; only in 07-cold-a: 0, only in 09-warm-switch-a: 0, different: 1
+  different: frontend/resources/public/js/cljs-runtime/app.util.simple_math.js
+05-cold-b vs 10-warm-switch-b, gensyms replaced: 2779 / 2779 files; only in 05-cold-b: 0, only in 10-warm-switch-b: 0, different: 1
+  different: frontend/resources/public/js/cljs-runtime/app.util.simple_math.js

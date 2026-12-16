@@ -10,11 +10,7 @@ def run(ctx, args):
     if not docker.pull(name).ok:
         raise PdvError(f"could not pull {name}")
     image.forget_registry(ctx.environ, tag)
-    behind = sorted(n for n in docker.workspaces(running_only=False)
-                    if image.container_behind(docker, ctx.instance(n).container, tag))
-    for n in behind:
-        flag = "" if n == 0 else f" --ws {n}"
-        print(f"[ws{n}] its container keeps the older image until `pdv ws start{flag} --recreate`.")
+    image.name_behind_containers(ctx, tag)
     return 0
 
 

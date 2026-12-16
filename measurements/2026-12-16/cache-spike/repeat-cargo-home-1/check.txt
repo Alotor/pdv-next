@@ -1,0 +1,9 @@
+OK   cargo: 102 crates extracted, 0 incomplete
+     Compiling bezier-rs v0.4.0
+     Compiling skia-bindings v0.153.3
+  error: failed to run custom build command for `skia-bindings v0.153.3`
+  
+  Caused by:
+    process didn't exit successfully: `/home/penpot/penpot/render-wasm/target/frontend/debug/build/skia-bindings-1aa753a60ce74955/build-script-build` (exit status: 101)
+    --- stdout
+FAIL cargo: render-wasm builds offline

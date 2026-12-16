@@ -1,0 +1,60 @@
+cd penpot/frontend
+^L./scripts/watch storybook
+penpot@889555f5e39c:~$ cd penpot/frontend
+penpot@889555f5e39c:~/penpot/frontend$ 
+penpot@889555f5e39c:~/penpot/frontend$ ./scripts/watch storybook
++ pnpm install
+Scope: all 5 workspace projects
+Already up to date
+Done in 4ms using pnpm v12.21.0
++ pnpm run watch:storybook
+$ pnpm run build:storybook:assets && concurrently --kill-others-on-fail "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+$ node ./scripts/build-storybook-assets.js
+[12:40:23] init: compile storybook styles
+[12:40:24] done: compile storybook styles (768ms)
+[12:40:24] init: copy assets
+[12:40:24] done: copy assets (109ms)
+[12:40:24] init: compile svgsprite
+[12:40:25] done: compile svgsprite (990ms)
+[12:40:26] init: compile templates
+[12:40:26] done: compile templates (89ms)
+[12:40:26] init: compile polyfills
+[12:40:26] done: compile polyfills (975μs)
+[1] [12:40:27] init: compile storybook styles
+[0] 
+[0] ┌  storybook v10.6.7
+[1] [12:40:27] done: compile storybook styles (882ms)
+[1] [12:40:27] init: copy assets
+[1] [12:40:28] done: copy assets (113ms)
+[1] [12:40:28] init: compile svgsprite
+[1] [12:40:29] done: compile svgsprite (1s)
+[1] [12:40:29] init: compile templates
+[1] [12:40:29] done: compile templates (219ms)
+[1] [12:40:29] init: compile polyfills
+[1] [12:40:29] done: compile polyfills (1ms)
+[1] [12:40:29] watch: scss src (~)
+[1] [12:40:29] watch: scss: resources (~)
+[1] [12:40:29] watch: templates (~)
+[1] [12:40:29] watch: translations (~)
+[1] [12:40:29] watch: assets (~)
+[0] │
+[0] ●  Starting...
+[0] │  Vite Re-optimizing dependencies because lockfile has changed
+[0] │ ╭──────────────────────────────────────────────────────╮
+[0] │ │   Storybook ready!                                   │
+[0] │ │                                                      │
+[0] │ │   - Local:                http://127.0.0.1:3451/     │
+[0] │ │   - On your network:      http://172.18.0.7:3451/    │
+[0] │ │   - Other allowed hosts:  all                        │
+[0] │ ╰──────────────────────────────────────────────────────╯
+[0] │
+[0] ●  234 ms for manager and 755 ms for preview
+[0] │  Vite [optimizer] scanning dependencies...
+[0] │  Vite [optimizer] bundling dependencies...
+[0] │  Vite page reload resources/public/index.html
+[0] │  Vite page reload resources/public/challenge.html
+[0] │  Vite page reload .storybook/preview-body.html
+[0] │  Vite page reload .storybook/preview-head.html
+[0] │  Vite page reload resources/public/render.html
+[0] │  Vite page reload resources/public/rasterizer.html
+

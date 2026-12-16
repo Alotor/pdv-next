@@ -1,12 +1,14 @@
 """`pdv ws start`: bring one workspace up."""
 
+import os
 import time
 from pathlib import Path
 
-from .. import agents, config_js, image, infra, remote_backend, services, tmux
+from .. import agents, config_js, image, infra, remote_backend, rootless, services, settings, tmux, workspace
 from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
+NVIDIA_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
 
 # Caller variables that reach the start script, for the heap and cache settings.
 FORWARDED_PREFIXES = ("PENPOT_DEVENV_",)
@@ -15,6 +17,8 @@ FORWARDED_NAMES = ("JAVA_OPTS",)
 
 def arguments(parser):
     add_ws(parser)
+    parser.add_argument("--sync", action="store_true",
+                        help="copy the live repository into wsN before starting; not on ws0")
     parser.add_argument("--attach", action="store_true", help="attach to the tmux session after starting")
     parser.add_argument("--agentic", action="store_true", help="add the mcp and serena services")
     parser.add_argument("--services", metavar="LIST",
@@ -28,6 +32,10 @@ def arguments(parser):
                         help="context passed to Serena (default: desktop-app)")
     parser.add_argument("--opencode-config", metavar="DIR",
                         help="mount DIR as the container's opencode configuration")
+    parser.add_argument("--workdir", metavar="DIR",
+                        help="ws0 only: mount DIR at ~/workdir and use DIR/penpot as the checkout")
+    parser.add_argument("--gpu", action="store_true",
+                        help="give the container the host's NVIDIA GPU; applied when it is created")
     parser.add_argument("--git-user-name", metavar="NAME", help="git author name inside the container")
     parser.add_argument("--git-user-email", metavar="EMAIL", help="git author email inside the container")
     parser.add_argument("-e", dest="env", metavar="KEY=VAL", action="append", default=[],
@@ -41,29 +49,31 @@ def arguments(parser):
                        help="keep the frontend's caches at this start")
 
 
-def resolve_start(args) -> tuple[list[str] | None, str | None]:
-    """The window list (or None for today's start) and a remote backend URI if any."""
+def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
+    """The window list (or None for today's start) and a remote backend URI if any.
+
+    The list comes from --services, or else from the caller's PENPOT_DEVENV_SERVICES.
+    """
     uri = remote_backend.normalize_uri(args.backend_uri) if args.backend_uri else None
-    if args.services is None:
+    raw = args.services if args.services is not None else environ.get(services.VARIABLE)
+    if raw is None:
         if uri:
             raise PdvError("--backend-uri needs --services (e.g. frontend,backend:remote); "
                            "a plain start always uses the local backend", 2)
         return None, None
-    names, remote_flag = services.parse(args.services)
-    names = services.with_agentic(names, args.agentic)
+    names, remote_flag = services.parse(raw)
+    # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
+    names = services.with_needs(services.with_agentic(names, args.agentic))
     if uri and "backend" in names:
         raise PdvError("--backend-uri cannot be combined with a local backend in --services; "
                        "omit backend or use backend:remote", 2)
     if remote_flag and not uri:
         raise PdvError("backend:remote needs --backend-uri URL "
                        "(e.g. --backend-uri https://hourly.penpot.dev)", 2)
-    if uri and not remote_flag:
-        # URI alone is enough; backend:remote is optional documentation in the list.
-        pass
     return names, uri
 
 
-def session_env(args, environ, selected: list[str] | None) -> list[tuple[str, str]]:
+def session_env(args, environ, selected: list[str] | None = None) -> list[tuple[str, str]]:
     """The variables the start script receives, in the order they are passed."""
     env = [("PENPOT_TMUX_ATTACH", "false")]
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
@@ -79,13 +89,15 @@ def session_env(args, environ, selected: list[str] | None) -> list[tuple[str, st
             ("SERENA_CONTEXT", args.serena_context),
         ]
     if selected is not None:
-        env.append(("PENPOT_DEVENV_SERVICES", services.encode(selected)))
+        env.append((services.VARIABLE, services.encode(selected)))
     env += [(k, v) for k, v in environ.items()
-            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES)
-            and not (selected is not None and k == "PENPOT_DEVENV_SERVICES")]
+            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES) and k != services.VARIABLE]
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
-    env += parse_env_args(args.env)
+    given = parse_env_args(args.env)
+    set_here = {k for k, _ in given} | ({"PENPOT_DEVENV_CLEAN_CACHE"} if args.clean else set())
+    env += settings.defaults(environ, set_here)
+    env += given
     return env
 
 
@@ -118,13 +130,15 @@ def wait_until_ready(docker, container: str, timeout: float = 120) -> bool:
     return True
 
 
-def print_info(inst, backend_uri: str | None = None) -> None:
+def print_info(inst, backend_uri: str | None = None, nrepl: bool = False) -> None:
     flag = "" if inst.n == 0 else f" --ws {inst.n}"
     print(f"\n[{inst.name}]")
     for label, url in inst.urls():
         print(f"  {label + ':':<21}{url}")
     if backend_uri:
         print(f"  {'Backend:':<21}{backend_uri} (remote)")
+    if nrepl:
+        print(f"  {'Backend nREPL:':<21}127.0.0.1:{inst.nrepl_port}")
     print(f"  {'Attach:':<21}pdv ws attach{flag}")
     print(f"  {'Coding agent:':<21}pdv agent claude{flag}  (or: opencode, vscode, codex)")
 
@@ -152,11 +166,24 @@ def image_notices(ctx, inst, state: str | None) -> None:
         print(f"note: the registry has a newer {image.name(tag)}; `pdv image pull` fetches it.")
 
 
+def check_gpu(docker) -> None:
+    runtimes = docker.runtimes()
+    if runtimes is None:
+        raise PdvError("--gpu: cannot ask Docker for its runtimes; is the daemon running?")
+    if "nvidia" not in runtimes:
+        raise PdvError("--gpu needs Docker's nvidia runtime; install and configure the NVIDIA Container Toolkit")
+    if not os.access(NVIDIA_ICD, os.R_OK):
+        raise PdvError(f"--gpu needs a readable {NVIDIA_ICD}; install the host's NVIDIA Vulkan driver")
+
+
 def run(ctx, args):
+    if args.workdir is not None and (args.ws is not None or args.sync):
+        raise PdvError("--workdir is for ws0 alone; it cannot go with --ws or --sync", 2)
     n = ctx.ws(args.ws)
     inst = ctx.instance(n)
     docker = ctx.docker
-    selected, backend_uri = resolve_start(args)
+    flag = "" if n == 0 else f" --ws {n}"
+    selected, backend_uri = resolve_start(args, ctx.environ)
     session = session_env(args, ctx.environ, selected)
     # Remote API: no local backend JVM and no shared infra for this start.
     needs_infra = backend_uri is None
@@ -164,9 +191,12 @@ def run(ctx, args):
     if n == 0 and ctx.copy:
         raise PdvError(f"this is ws{ctx.copy}'s copy, and ws0 mounts the checkout pdv runs from; start ws0 "
                        "from the main checkout, or name it with --repo or PENPOT_REPO", 2)
-    if n > 0 and not inst.source_path.is_dir():
-        raise PdvError(f"[{inst.name}] has no copy at {inst.source_path} yet. Creating one is not written "
-                       f"in pdv yet; `./manage.sh run-devenv --ws {n}` creates it.")
+    if n == 0 and args.sync:
+        raise PdvError("--sync copies the live repository into wsN; ws0 is the live repository", 2)
+    workdir = workspace.check_workdir(ctx.run, ctx.checkout, args.workdir) if args.workdir else None
+    copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir())
+    if copy_needed:
+        workspace.check_sync(ctx.checkout, inst)
     opencode = None
     if args.opencode_config:
         opencode = Path(args.opencode_config).expanduser().resolve()
@@ -174,10 +204,16 @@ def run(ctx, args):
             raise PdvError(f"--opencode-config {args.opencode_config} is not a directory", 2)
 
     state = docker.state(inst.container)
+    if state == "running" and args.sync:
+        raise PdvError(f"[{inst.name}] is running; `pdv ws stop{flag}` first, so --sync does not change files "
+                       "under its running services")
     if state == "running" and not args.recreate:
         print(f"[{inst.name}] already running.")
+        if selected is not None:
+            print(f"[{inst.name}] note: the service selection applies when the session starts; "
+                  f"`pdv ws stop{flag}` first, or pass --recreate.")
         image_notices(ctx, inst, state)
-        print_info(inst, backend_uri)
+        print_info(inst, backend_uri, ctx.has_nrepl_file)
         return tmux.attach(docker, inst.container, parse_env_args(args.env)) if args.attach else 0
 
     name, email = host_git_identity(ctx.run, ctx.checkout, args.git_user_name, args.git_user_email)
@@ -186,9 +222,14 @@ def run(ctx, args):
               "commits inside the devenv will fail until you pass --git-user-name and --git-user-email "
               "or set git config user.name and user.email on the host.")
 
+    if args.gpu:
+        check_gpu(docker)
     image_name = image.name(ctx.host.devenv_tag)
     if not docker.image_exists(image_name) and not docker.pull(image_name).ok:
         raise PdvError(f"could not pull {image_name}")
+    # The tree the container will mount: the checkout when a copy is about to be made from it.
+    tree = ctx.checkout if copy_needed or workdir else inst.source_path
+    use_branch = selected is not None and services.branch_start(docker, image_name, tree, selected)
     network_before = docker.network_id()
     docker.ensure_network()
     reason = recreate_reason(args, docker, inst.container, state, network_before)
@@ -197,6 +238,10 @@ def run(ctx, args):
         docker.compose(ctx.compose_instance(n, "down", "-t", "2"))
     else:
         image_notices(ctx, inst, state)
+    if copy_needed:
+        if not inst.source_path.is_dir():
+            print(f"[{inst.name}] has no copy at {inst.source_path} yet; creating it.")
+        workspace.sync(ctx.run, ctx.checkout, inst)
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
     written = config_js.ensure(inst.source_path, ctx.environ.get("PENPOT_FLAGS", ""), want_mcp)
     if written:
@@ -207,11 +252,17 @@ def run(ctx, args):
         agents.write_mcp_configs(ctx, ctx.run, inst)
     if opencode:
         print(f"[{inst.name}] mounting personal opencode config: {opencode} -> ~/.config/opencode")
+    if workdir:
+        print(f"[{inst.name}] mounting workdir: {workdir} -> /home/penpot/workdir")
 
-    print(f"Starting {inst.name}...")
+    rootless.ensure_access(docker, workdir or inst.source_path, image_name, inst.name)
+
+    print(f"Starting {inst.name}" + (f" ({', '.join(selected) or 'no service'})" if selected is not None else "")
+          + "...")
     if needs_infra:
         infra.ensure_test_database(ctx, docker, inst)
-    if not docker.compose(ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode)).ok:
+    up = ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode, workdir=workdir, gpu=args.gpu)
+    if not docker.compose(up).ok:
         raise PdvError(f"[{inst.name}] the container did not start; see the compose output above")
     if not wait_until_ready(docker, inst.container):
         raise PdvError(f"[{inst.name}] the container's setup did not finish within 120 s; "
@@ -225,8 +276,8 @@ def run(ctx, args):
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
-    services.start_session(docker, inst.container, session, selected)
-    print_info(inst, backend_uri)
+    services.start_session(docker, inst.container, session, selected, use_branch)
+    print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:
         print(f"[{inst.name}] waiting for the tmux session...")
@@ -243,7 +294,8 @@ COMMAND = Command(
                 "With --services LIST, only those services start (item 1.8); an empty LIST starts none.\n"
                 "With --backend-uri URL and --services (e.g. frontend,backend:remote), nginx proxies\n"
                 "API traffic to that deployed backend and no local backend window starts.\n"
-                "A plain start uses the image's start script; --services uses pdv's selective one.\n"
+                "A plain start uses the image's start script. --services uses the branch's start-workspace.sh\n"
+                "through the image when both support it, and pdv's own selective script otherwise.\n"
                 "Returns once the session is started, and prints the workspace's URLs.",
     run=run,
     arguments=arguments,

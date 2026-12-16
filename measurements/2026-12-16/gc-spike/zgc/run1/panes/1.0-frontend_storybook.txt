@@ -1,0 +1,63 @@
+cd penpot/frontend
+^L./scripts/watch storybook
+penpot@2989ee40cb55:~$ cd penpot/frontend
+penpot@2989ee40cb55:~/penpot/frontend$ 
+penpot@2989ee40cb55:~/penpot/frontend$ ./scripts/watch storybook
++ PENPOT_FRONTEND_WATCH_BUILDS='main worker'
++ '[' -z '' ']'
++ PENPOT_FRONTEND_WATCH_BUILDS+=' storybook'
++ export PENPOT_FRONTEND_WATCH_BUILDS
++ '[' -n 1152m ']'
++ export 'JAVA_OPTS=-Xmx1152m -Djava.net.preferIPv4Stack=true'
++ JAVA_OPTS='-Xmx1152m -Djava.net.preferIPv4Stack=true'
++ '[' -n '-XX:+UseZGC -XX:ZUncommitDelay=60' ']'
++ export 'JAVA_OPTS=-Xmx1152m -Djava.net.preferIPv4Stack=true -XX:+UseZGC -XX:ZUncommitDelay=60'
++ JAVA_OPTS='-Xmx1152m -Djava.net.preferIPv4Stack=true -XX:+UseZGC -XX:ZUncommitDelay=60'
++ pnpm run watch:storybook
+$ pnpm run build:storybook:assets && concurrently --kill-others-on-fail "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+$ node ./scripts/build-storybook-assets.js
+[09:38:29] init: compile storybook styles
+[09:38:30] done: compile storybook styles (1s)
+[09:38:30] init: copy assets
+[09:38:30] done: copy assets (130ms)
+[09:38:30] init: compile svgsprite
+[09:38:32] done: compile svgsprite (2s)
+[09:38:34] init: compile templates
+[09:38:34] done: compile templates (227ms)
+[09:38:34] init: compile polyfills
+[09:38:34] done: compile polyfills (6ms)
+[1] [09:38:35] init: compile storybook styles
+[0] 
+[0] ┌  storybook v10.6.7
+[1] [09:38:36] done: compile storybook styles (1s)
+[1] [09:38:36] init: copy assets
+[1] [09:38:37] done: copy assets (145ms)
+[1] [09:38:37] init: compile svgsprite
+[0] │
+[0] ●  Starting...
+[1] [09:38:39] done: compile svgsprite (2s)
+[1] [09:38:39] init: compile templates
+[1] [09:38:39] done: compile templates (357ms)
+[1] [09:38:39] init: compile polyfills
+[1] [09:38:39] done: compile polyfills (3ms)
+[1] [09:38:39] watch: scss src (~)
+[1] [09:38:39] watch: scss: resources (~)
+[1] [09:38:39] watch: templates (~)
+[1] [09:38:39] watch: translations (~)
+[1] [09:38:39] watch: assets (~)
+[0] │ ╭──────────────────────────────────────────────────────╮
+[0] │ │   Storybook ready!                                   │
+[0] │ │                                                      │
+[0] │ │   - Local:                http://127.0.0.1:3451/     │
+[0] │ │   - On your network:      http://172.18.0.7:3451/    │
+[0] │ │   - Other allowed hosts:  all                        │
+[0] │ ╰──────────────────────────────────────────────────────╯
+[0] │
+[0] ●  310 ms for manager and 1.09 s for preview
+[0] │  Vite page reload resources/public/index.html
+[0] │  Vite page reload resources/public/challenge.html
+[0] │  Vite page reload .storybook/preview-body.html
+[0] │  Vite page reload .storybook/preview-head.html
+[0] │  Vite page reload resources/public/render.html
+[0] │  Vite page reload resources/public/rasterizer.html
+

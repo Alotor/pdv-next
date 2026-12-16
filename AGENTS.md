@@ -1,9 +1,9 @@
 # pdv-next
 
-The working repository for the new Penpot devenv, a command called
-**pdv**, written in Python. It holds the plans and the code while it is
-being written. It is temporary: the result goes into Penpot as pull
-requests, and this repository is left behind once they land.
+The repository of the new Penpot devenv, a command called **pdv**,
+written in Python. It holds the plans and pdv's code, which stays here
+(D39). Penpot gets pull requests only for its own files: the image, the
+start path, the watch scripts and what they read.
 
 The name tells it apart from the reference repository it builds on,
 [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper
@@ -15,17 +15,19 @@ around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
 | Path | What it is | Rules |
 |---|---|---|
 | `ref/pdv/` | Submodule: the colleague's tool, `ref/pdv` in the plans | Reference only. Read it, do not edit or commit in it. |
-| `ref/penpot/` | Submodule: Penpot, on `develop` | Reference for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). Do not edit it here. |
+| `ref/penpot/` | Submodule: Penpot | Reference for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`), on `develop`. The Penpot-side changes are made in it, on the branch `alotor-pdv-changes`, and only there; while it is checked out, the submodule shows as modified and its commit is not recorded here. |
 | `plans/` | The research, design and execution plans | See below. |
-| top level, or a subfolder | The new code | Where the work happens until it moves into Penpot. |
-| `devenv/` | pdv's code, tests and launcher; becomes `devenv/` at Penpot's root | See `devenv/README.md`. `python3 -m unittest discover -s devenv` passes before each commit. |
-| `pdv` | Runs `devenv/`'s code without installing, against the checkout it finds (`./pdv --repo PATH …`) | Stays here; in Penpot, `./pdv` is a link to `devenv/launcher` (D31). |
-| `scripts/` | Scripts for Penpot's `scripts/`: `devenv-baseline` (item 1.1) and `devenv-parity` with its recordings in `devenv-parity.d/` (item 1.14) | `scripts/devenv-parity check --cmd pdv --ws N` passes before a change to `ws start` is committed. |
+| top level, or a subfolder | The new code | pdv's code lives here, not in Penpot (D39). |
+| `devenv/` | pdv's code, tests and launcher | See `devenv/README.md`. `python3 -m unittest discover -s devenv` passes before each commit. |
+| `pdv` | Runs `devenv/`'s code without installing, against the checkout it finds (`./pdv --repo PATH …`) | The way in without installing; Penpot has no `./pdv` (D39). |
+| `scripts/` | pdv's scripts: `devenv-baseline` (item 1.1) and `devenv-parity` with its recordings in `devenv-parity.d/` (item 1.14) | `scripts/devenv-parity check --cmd pdv --ws N` passes before a change to `ws start` is committed. |
 | `measurements/` | Baseline runs, one folder per date, each with a README | Raw data stays; the plans quote it. |
 
 To read a different version of a submodule, update it on purpose and record
 the new commit: `git -C ref/penpot pull`, then `git add ref/penpot` and
-commit. Do not leave a submodule moved without committing it.
+commit. Do not leave a submodule moved without committing it. The one
+exception is `ref/penpot` on `alotor-pdv-changes`, whose commits exist
+only locally until that branch is pushed: record `develop` only.
 
 ## Plans
 
@@ -63,6 +65,10 @@ How the plans work:
 - **`manage.sh` is frozen** (D22). New work goes into pdv; a change to a
   file both share must not break `./manage.sh run-devenv` while it
   exists.
+- **Penpot's scripts change behind a variable** (D43). A change to a
+  script in Penpot is selected by a variable whose default is today's
+  behaviour; pdv sets the value. A plain bug fix in Penpot's own code
+  needs none.
 
 Terms the plans use:
 

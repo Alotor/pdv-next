@@ -1,0 +1,14 @@
+{
+  "export": {
+    "status": "skipped",
+    "detail": "needs PENPOT_BASELINE_EMAIL, PENPOT_BASELINE_PASSWORD and --file-url"
+  },
+  "import": {
+    "status": "skipped",
+    "detail": "needs the credentials and --import FILE"
+  },
+  "tests": {
+    "status": "skipped"
+  },
+  "memory_errors": []
+}

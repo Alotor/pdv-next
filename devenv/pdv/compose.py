@@ -21,6 +21,7 @@ MAIN_FILE = "docker/devenv/docker-compose.main.yml"
 OPENCODE_FILE = "docker/devenv/docker-compose.opencode.yml"
 WORKDIR_FILE = "docker/devenv/docker-compose.workdir.yml"
 GPU_FILE = "docker/devenv/docker-compose.gpu.yml"
+NREPL_FILE = "docker/devenv/docker-compose.nrepl.yml"
 
 # The caller's variables that choose the daemon and how to reach it.
 DAEMON_VARS = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
@@ -60,8 +61,13 @@ def infra(checkout: Path, host: Host, *args: str) -> ComposeCall:
 
 
 def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | None = None,
-             workdir: Path | None = None, source_path: Path | None = None, gpu: bool = False) -> ComposeCall:
-    """A compose call for one instance; `source_path` replaces ws0's in workdir mode."""
+             workdir: Path | None = None, source_path: Path | None = None, gpu: bool = False,
+             nrepl: bool = False) -> ComposeCall:
+    """A compose call for one instance; `source_path` replaces ws0's in workdir mode.
+
+    `nrepl` publishes the backend's nREPL on loopback, with a file manage.sh
+    never adds, so its calls stay as they are.
+    """
     files = ["-f", MAIN_FILE]
     extra = {}
     if opencode_config is not None:
@@ -72,6 +78,9 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
         extra["PENPOT_WORKDIR"] = str(workdir)
     if gpu:
         files += ["-f", GPU_FILE]
+    if nrepl:
+        files += ["-f", NREPL_FILE]
+        extra["PENPOT_NREPL_PORT"] = str(inst.nrepl_port)
     env = {
         "HOME": host.home,
         "PATH": host.path,

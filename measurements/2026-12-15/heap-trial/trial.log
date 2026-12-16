@@ -1,0 +1,75 @@
+[22:18:32] control run1: rest 60 s
+[22:19:32] control run1: start, no limits
+[22:34:35] control run1: measured (exit 0)
+[22:34:35] load: export
+[22:34:41] load: export ok
+[22:34:41] load: import
+[22:35:55] load: import ok
+[22:35:55] load: tests
+[22:46:08] load: tests ok
+[22:46:09] control: 0 memory errors
+[22:46:12] control run2: rest 60 s
+[22:47:12] control run2: start, no limits
+[23:02:14] control run2: measured (exit 0)
+[23:02:17] control run3: rest 60 s
+[23:03:17] control run3: start, no limits
+[23:18:19] control run3: measured (exit 0)
+[23:18:22] 768m run1: rest 60 s
+[23:19:22] 768m run1: start, PENPOT_DEVENV_BACKEND_HEAP=768m PENPOT_DEVENV_FRONTEND_HEAP=768m PENPOT_DEVENV_EXPORTER_HEAP=768m
+[23:34:24] 768m run1: measured (exit 0)
+[23:34:24] load: export
+[23:34:30] load: export ok
+[23:34:30] load: import
+[23:36:35] load: import failed
+[23:36:35] load: tests
+[23:46:30] load: tests ok
+[23:46:31] 768m: 2 memory errors
+[23:46:34] 768m run2: rest 60 s
+[23:47:34] 768m run2: start, PENPOT_DEVENV_BACKEND_HEAP=768m PENPOT_DEVENV_FRONTEND_HEAP=768m PENPOT_DEVENV_EXPORTER_HEAP=768m
+[00:02:36] 768m run2: measured (exit 0)
+[00:02:39] 768m run3: rest 60 s
+[00:03:39] 768m run3: start, PENPOT_DEVENV_BACKEND_HEAP=768m PENPOT_DEVENV_FRONTEND_HEAP=768m PENPOT_DEVENV_EXPORTER_HEAP=768m
+[00:18:41] 768m run3: measured (exit 0)
+[00:18:44] low run1: rest 60 s
+[00:19:44] low run1: start, PENPOT_DEVENV_BACKEND_HEAP=1g PENPOT_DEVENV_FRONTEND_HEAP=2g PENPOT_DEVENV_EXPORTER_HEAP=1536m
+[00:34:46] low run1: measured (exit 0)
+[00:34:46] load: export
+[00:34:53] load: export ok
+[00:34:53] load: import
+[00:36:24] load: import failed
+[00:36:24] load: tests
+[00:47:29] load: tests ok
+[00:47:30] low: 2 memory errors
+[00:47:34] low run2: rest 60 s
+[00:48:34] low run2: start, PENPOT_DEVENV_BACKEND_HEAP=1g PENPOT_DEVENV_FRONTEND_HEAP=2g PENPOT_DEVENV_EXPORTER_HEAP=1536m
+[01:03:36] low run2: measured (exit 0)
+[01:03:39] low run3: rest 60 s
+[01:04:39] low run3: start, PENPOT_DEVENV_BACKEND_HEAP=1g PENPOT_DEVENV_FRONTEND_HEAP=2g PENPOT_DEVENV_EXPORTER_HEAP=1536m
+[01:19:41] low run3: measured (exit 0)
+[01:19:44] high run1: rest 60 s
+[01:20:44] high run1: start, PENPOT_DEVENV_BACKEND_HEAP=1536m PENPOT_DEVENV_FRONTEND_HEAP=3g PENPOT_DEVENV_EXPORTER_HEAP=2g
+[01:35:46] high run1: measured (exit 0)
+[01:35:46] load: export
+[01:35:53] load: export ok
+[01:35:53] load: import
+[01:37:17] load: import failed
+[01:37:17] load: tests
+[01:48:26] load: tests ok
+[01:48:28] high: 2 memory errors
+[01:48:31] high run2: rest 60 s
+[01:49:31] high run2: start, PENPOT_DEVENV_BACKEND_HEAP=1536m PENPOT_DEVENV_FRONTEND_HEAP=3g PENPOT_DEVENV_EXPORTER_HEAP=2g
+[02:04:33] high run2: measured (exit 0)
+[02:04:36] high run3: rest 60 s
+[02:05:36] high run3: start, PENPOT_DEVENV_BACKEND_HEAP=1536m PENPOT_DEVENV_FRONTEND_HEAP=3g PENPOT_DEVENV_EXPORTER_HEAP=2g
+[02:20:38] high run3: measured (exit 0)
+# Heap trial
+
+Means over each set's runs. RSS in MiB: peak / mean over 600–900 s. D37: editor by 212 s, backend by 79 s, builds by 191 s, each limit saving at least 0.5 GiB, no memory errors.
+
+| Set | Runs | Editor | Backend | Builds | Frontend RSS | Exporter RSS | Backend RSS | MaxHeapSize (MiB) | Export | Import | Tests | Memory errors |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| control | 3 | 180 s | 63 s | 163 s | 3969 / 3934 | 2879 / 2857 | 3290 / 1374 | 7950, 7952 | ok 6 s | ok 74 s | ok 613 s | 0 |
+| 768m | 3 | 189 s | 65 s | 172 s | 1414 / 1354 | 1174 / 1174 | 1437 / 1156 | 768 | ok 6 s | failed 125 s | ok 594 s | 2 |
+| low | 3 | 179 s | 63 s | 161 s | 2654 / 2654 | 1281 / 1281 | 1679 / 1211 | 1024, 1536, 2048 | ok 6 s | failed 91 s | ok 666 s | 2 |
+| high | 3 | 180 s | 64 s | 163 s | 2948 / 2947 | 1350 / 1350 | 2151 / 1121 | 1536, 2048, 3072 | ok 6 s | failed 84 s | ok 669 s | 2 |
+[02:20:41] report: measurements/2026-12-15/heap-trial/report.md

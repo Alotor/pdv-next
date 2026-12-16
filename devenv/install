@@ -1,16 +1,15 @@
 #!/bin/sh
-# Installs pdv's launcher as ~/.local/bin/pdv, or as $PDV_BIN_DIR/pdv.
+# Installs pdv as ~/.local/bin/pdv, or as $PDV_BIN_DIR/pdv: a link to this
+# folder's launcher, which runs the pdv code beside it. Changes to this
+# repository apply with no reinstall; moving it needs one.
 set -eu
 
-src="$(cd "$(dirname "$0")" && pwd)/launcher"
+src="$(cd "$(dirname "$0")" && pwd -P)/launcher"
 bin_dir="${PDV_BIN_DIR:-$HOME/.local/bin}"
 
 mkdir -p "$bin_dir"
-tmp="$bin_dir/.pdv.$$"
-cp "$src" "$tmp"
-chmod 0755 "$tmp"
-mv -f "$tmp" "$bin_dir/pdv"
-echo "Installed $bin_dir/pdv"
+ln -sfn "$src" "$bin_dir/pdv"
+echo "Installed $bin_dir/pdv -> $src"
 
 case ":$PATH:" in
     *":$bin_dir:"*) ;;

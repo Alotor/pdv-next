@@ -1,9 +1,1 @@
-#!/bin/sh
-# pdv without installing, for developing it here: runs this repository's
-# devenv/ code against the checkout the launcher finds (--repo, PENPOT_REPO,
-# the current directory, or `repo` in ~/.config/pdv/config.toml). In Penpot,
-# ./pdv is a link to devenv/launcher and needs none of this.
-#
-# To have it on the PATH while developing: ln -sf "$PWD/pdv" ~/.local/bin/pdv
-here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-PDV_DEVENV_DIR="${PDV_DEVENV_DIR:-$here/devenv}" exec python3 "$here/devenv/launcher" "$@"
+devenv/launcher

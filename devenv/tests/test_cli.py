@@ -95,6 +95,12 @@ class CliTest(unittest.TestCase):
         status, _, _ = self.run_cli("debug", "secret")
         self.assertEqual(status, 0)
 
+    def test_without_the_launcher_there_is_no_checkout(self):
+        del self.env["PDV_CHECKOUT"]
+        status, _, err = self.run_cli("ws", "stop")
+        self.assertEqual(status, 2)
+        self.assertIn("launcher", err)
+
     def test_repo_reaching_pdv_means_the_launcher_was_skipped(self):
         status, _, err = self.run_cli("--repo", "/x", "ws", "stop")
         self.assertEqual(status, 2)
@@ -112,3 +118,18 @@ class RealCommandsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OldCheckoutTest(unittest.TestCase):
+    def test_a_defaults_env_older_than_pdv_is_one_line(self):
+        from .fake import Sandbox
+        from .test_more_commands import running
+        box = Sandbox()
+        env_file = box.checkout / "docker" / "devenv" / "defaults.env"
+        env_file.write_text("".join(line + "\n" for line in env_file.read_text().splitlines()
+                                    if not line.startswith("OPENCODE_SERVICE_EXTERNAL_PORT=")))
+        status, _, err = box.run(running(), "ws", "stop", "--ws", "1")
+        self.assertEqual(status, 1)
+        self.assertIn("has no OPENCODE_SERVICE_EXTERNAL_PORT", err)
+        self.assertIn("older than pdv", err)
+        self.assertNotIn("Traceback", err)

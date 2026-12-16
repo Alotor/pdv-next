@@ -1,0 +1,21 @@
+{
+  "export": {
+    "status": "ok",
+    "seconds": 6,
+    "boards": 10
+  },
+  "import": {
+    "status": "failed",
+    "seconds": 84,
+    "detail": "no end event, or an error event"
+  },
+  "tests": {
+    "status": "ok",
+    "seconds": 669,
+    "exit": 0
+  },
+  "memory_errors": [
+    "panes/3.0 backend.txt: \u2192  java.lang.OutOfMemoryError: Java heap space (Arrays.java:3537)",
+    "panes/3.0 backend.txt: \u2192  java.lang.OutOfMemoryError: Java heap space (Arrays.java:3537)"
+  ]
+}

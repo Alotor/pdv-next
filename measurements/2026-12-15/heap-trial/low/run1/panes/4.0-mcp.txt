@@ -1,0 +1,98 @@
+cd penpot/mcp
+^L./scripts/start-mcp-devenv
+penpot@2ffc81a69884:~$ cd penpot/mcp
+penpot@2ffc81a69884:~/penpot/mcp$ 
+penpot@2ffc81a69884:~/penpot/mcp$ ./scripts/start-mcp-devenv
+$ pnpm -r install && pnpm run build && pnpm run start
+Scope: all 5 workspace projects
+Already up to date
+Done in 19ms using pnpm v12.23.0
+$ pnpm -r run build
+Scope: 4 of 5 workspace projects
+packages/common build$ tsc --build --clean && tsc --build
+└─ Done in 601ms
+packages/plugin build$ tsc && vite build --config vite.release.config.ts
+[3 lines collapsed]                                
+│ transforming...                                                
+│ ✓ 16 modules transformed.                                      
+│ rendering chunks...                                                         
+│ computing gzip size...                                                      
+│ dist/index.html                  4.70 kB │ gzip: 1.26 kB                    
+│ dist/assets/index-Bjc5nHZc.css  22.47 kB │ gzip: 3.68 kB                    
+│ dist/assets/index-DsZhquQY.js    6.94 kB │ gzip: 2.81 kB                    
+│ dist/plugin.js                  14.60 kB │ gzip: 5.46 kB                    
+│                                                                             
+│ ✓ built in 206ms                                                            
+└─ Done in 2s                                                                 
+packages/browser-extension build$ tsc && node ./scripts/build.mjs             
+[14 lines collapsed]                                                          
+│                                                                             
+│ ⚡ Done in 13ms                                                             
+│                                                                             
+│   dist/firefox/popup.js  759b                                               
+│                                                                             
+│ ⚡ Done in 2ms                                                              
+│                                                                             
+│   dist/firefox/content.js  1.9kb                                            
+│                                                                             
+│ ⚡ Done in 3ms                                                              
+└─ Done in 1.6s                                                               
+packages/server build$ pnpm run build:server && node ./scripts/copy-resources…
+│ $ pnpm exec esbuild ./src/index.ts --bundle --platform=node --target=node20…
+│                         
+│   dist/index.js  882.2kb
+│                
+│ ⚡ Done in 60ms
+└─ Done in 347ms
+$ pnpm -r --parallel run start
+Scope: 4 of 5 workspace projects
+packages/plugin start$ vite build --watch --config vite.config.ts
+packages/server start$ node dist/index.js
+packages/plugin start: PENPOT_MCP_WEBSOCKET_URL: "http://localhost:4402"
+packages/plugin start: PENPOT_MCP_VERSION: "2.20.0"
+packages/plugin start: vite v8.3.8 building client environment for production...
+packages/plugin start: 
+packages/plugin start: watching for file changes...
+packages/plugin start: 
+packages/plugin start: build started...
+packages/plugin start: transforming...
+packages/plugin start: ✓ 16 modules transformed.
+packages/plugin start: rendering chunks...
+packages/plugin start: computing gzip size...
+packages/plugin start: dist/index.html                  4.70 kB │ gzip: 1.26 kB
+packages/plugin start: dist/assets/index-Bjc5nHZc.css  22.47 kB │ gzip: 3.68 kB
+packages/plugin start: dist/assets/index-DsZhquQY.js    6.94 kB │ gzip: 2.81 kB
+packages/plugin start: dist/plugin.js                  14.60 kB │ gzip: 5.46 kB
+packages/plugin start: 
+packages/plugin start: built in 304ms.
+packages/plugin start: 11:19:54 PM [vite-live-preview] started
+packages/plugin start: 
+packages/plugin start:   ➜  Local:   http://localhost:4400/
+packages/plugin start:   ➜  Network: http://172.18.0.7:4400/  eth0
+packages/plugin start:   ➜  press h + enter to show help
+packages/plugin start: 
+packages/server start: INFO [2026-12-15 23:19:54.941] (ExportShapeTool): Max parallel exports (multi-user mode): 0 (0 = unbounded)
+packages/server start: INFO [2026-12-15 23:19:54.946] (main): Logging to console
+packages/server start: INFO [2026-12-15 23:19:55.104] (PenpotMcpServer): Registering tool: execute_code
+packages/server start: INFO [2026-12-15 23:19:55.104] (PenpotMcpServer): Registering tool: high_level_overview
+packages/server start: INFO [2026-12-15 23:19:55.104] (PenpotMcpServer): Registering tool: penpot_api_info
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: export_shape
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: cljs_repl
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: import_penpot_file
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: cljs_compiler_output
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: clj_check_parentheses
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: clj_test
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: clj_eval
+packages/server start: INFO [2026-12-15 23:19:55.105] (PenpotMcpServer): Registering tool: read_taiga_issue
+packages/server start: INFO [2026-12-15 23:19:55.109] (PluginBridge): WebSocket mcpServer started on port 4402
+packages/server start: INFO [2026-12-15 23:19:55.124] (PenpotMcpServer): Multi-user mode: false
+packages/server start: INFO [2026-12-15 23:19:55.124] (PenpotMcpServer): OAuth enabled: false
+packages/server start: INFO [2026-12-15 23:19:55.124] (PenpotMcpServer): Multi-instance mode with Redis-backed transport: false
+packages/server start: INFO [2026-12-15 23:19:55.124] (PenpotMcpServer): Remote mode: true
+packages/server start: INFO [2026-12-15 23:19:55.125] (PenpotMcpServer): DevEnv mode: true
+packages/server start: INFO [2026-12-15 23:19:55.125] (PenpotMcpServer): Allowed hosts and origins: localhost, 127.0.0.1, [::1]
+packages/server start: INFO [2026-12-15 23:19:55.125] (PenpotMcpServer): Modern Streamable HTTP endpoint: http://0.0.0.0:4401/mcp
+packages/server start: INFO [2026-12-15 23:19:55.125] (PenpotMcpServer): WebSocket server URL: ws://0.0.0.0:4402
+packages/server start: INFO [2026-12-15 23:19:55.125] (ReplServer): REPL server started on port 4403
+packages/server start: INFO [2026-12-15 23:19:55.125] (ReplServer): REPL interface URL: http://0.0.0.0:4403
+

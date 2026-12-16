@@ -17,8 +17,8 @@ from .runner import Runner
 
 DESCRIPTION = """\
 The Penpot devenv. pdv acts on the Penpot checkout named by --repo or
-PENPOT_REPO, or else the one of the current directory, the one ./pdv lives
-in, or the `repo` key of ~/.config/pdv/config.toml.
+PENPOT_REPO, or else the one of the current directory, or the `repo` key
+of ~/.config/pdv/config.toml.
 
 `pdv help COMMAND` shows the help of any command."""
 
@@ -159,6 +159,9 @@ def main(argv: list[str], environ: Mapping[str, str], code_dir: Path | None = No
     if cmd is None:
         leaf.print_help()
         return 0
+
+    if not environ.get("PDV_CHECKOUT"):
+        top.error("no checkout: run pdv through its launcher (devenv/launcher)")
 
     ctx = from_environ(environ, code_dir)
     if runner is not None:

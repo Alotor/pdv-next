@@ -48,6 +48,9 @@ review.
 **Left out.** Mirroring Penpot's paths (`scripts/devenv/`, `manage.sh`)
 so the move is a copy: not needed yet.
 
+Partly superseded by D39: pdv itself stays in this repository; only the
+changes to Penpot's own files go into Penpot.
+
 ## D2. The project is called pdv; the repository pdv-next
 
 Date: 2026-11-19. Where: the repository folder, `AGENTS.md`.
@@ -408,6 +411,9 @@ checkout, and missing in a workspace copied before it existed. A pdv
 installed on its own, outside Penpot: it would drift from the branch
 whose scripts it starts.
 
+Partly superseded by D39: the launcher runs pdv's own code, not the
+code of the checkout it found.
+
 ## D24. Several checkouts share one container, with `pdv serve`
 
 Date: 2026-12-11. Where: `new-devenv.md`, sections 5.10, 5.11, 5.15, 6
@@ -494,6 +500,8 @@ matches what it is.
 their tests, and `pdv` is a package with a launcher. `docker/devenv/`:
 it is the image's build context, and its files are copied into the
 image, while `pdv` runs on the host from the checkout.
+
+Superseded by D39.
 
 ## D28. Workspace commands under `pdv ws`, and help on every path
 
@@ -610,6 +618,8 @@ rather than on whatever the configuration names.
 subdirectory or from outside the checkout, which the launcher on the
 `PATH` does. A `./pdv` that ignores `--repo` and `PENPOT_REPO`: one
 lookup order for every way in is easier to explain.
+
+Superseded by D39.
 
 ## D32. The workspace default follows the checkout, however it was found
 
@@ -769,3 +779,367 @@ noise, so a good limit could fail by chance. 25% headroom: a larger
 saving, but less room before an out-of-memory error. A GC-time
 threshold: the memory errors and the start time already show a heap
 that is too small.
+
+
+## D38. The harness expects pdv's published nREPL on top of the recording
+
+Date: 2026-12-15. Where: `scripts/devenv-parity`; items 1.14 and 1.32,
+task P2 of `new-devenv-release-1.md`.
+
+`pdv ws start` adds `docker/devenv/docker-compose.nrepl.yml` to its
+compose calls when the checkout has it, which `./manage.sh run-devenv`
+never does (item 1.32's host side). So pdv's workspace has one port and
+one variable that the recording, made from `manage.sh`, has not:
+`6064/tcp -> 127.0.0.1:6064` and `PENPOT_NREPL_HOST`. `devenv-parity
+check --cmd pdv` adds those two lines to the recording before comparing,
+when the checkout has the file; `--cmd manage` compares with the
+recording as it is.
+
+**Why.** Both commands stay judged against one recording, which keeps
+`manage.sh`'s workspace as the reference, and the only difference
+allowed is written in the harness, next to the reason. Every other line
+still has to match, so a port or variable pdv added or lost by mistake
+still fails.
+
+**Left out.** A second recording for pdv: two files to keep in step, and
+a pdv-only drift would be recorded instead of caught. Leaving the nREPL
+out of `ws start` until `manage.sh` is gone: item 1.32 is the editor
+access the plan gives in phase 2 (D18).
+
+## D39. pdv stays in its own repository; Penpot gets only its own files
+
+Date: 2026-12-15. Where: `new-devenv.md`, sections 5.2, 6.1, 7 and 8;
+`new-devenv-release-1.md`; `AGENTS.md`, `README.md`,
+`devenv/README.md`.
+
+pdv's code, its tests, its launcher and install script stay in this
+repository, and so do the parity harness and the baseline script that
+judge it. Penpot gets pull requests only for its own files: the image
+and its start stub, the branch's `start-workspace.sh`, the watch
+scripts, `_env`, `scripts/ci`, and the documentation of what those read.
+The first of them are on the branch `alotor-pdv-changes` of
+`ref/penpot`: items 1.26a, 1.2a, 1.8's container half, 1.4 and 1.25.
+
+What follows from it:
+
+- One pdv serves every checkout and every branch. A branch no longer
+  carries the pdv that matches its scripts, so pdv checks for what it
+  needs from the checkout and the image (the nREPL file, the start
+  version of task P3) and names what is missing; a branch without them
+  gets today's start.
+- The launcher runs the code of the pdv repository it belongs to, against
+  the checkout it finds (task P6). `./pdv` at this repository's root is
+  the uninstalled way in, with `--repo`; Penpot gets no `./pdv`, and the
+  lookup loses the step "the checkout the launcher lives in".
+- Item 1.36, `bashrc` putting the branch's `pdv` on the container's
+  `PATH`, is dropped: no branch has it. How pdv runs inside the
+  container, which `pdv svc` needs from phase 3, is open (section 8).
+- pdv's documentation lives here. Penpot's documents describe the
+  variables its scripts read, and may point to pdv.
+
+**Why.** Penpot reviews changes to its own files, each small and of use
+to `manage.sh` and `ref/pdv` as well. pdv changes, and is tried, without
+a Penpot pull request for each change, and it works on any branch,
+older review branches included, as far as their scripts allow. The drift
+D23 feared, between pdv and the branch whose scripts it starts, is
+caught by those checks instead of avoided by shipping both together.
+Moving pdv into Penpot later would be a new decision.
+
+**Left out.** pdv in Penpot under `devenv/` (D27), with `./pdv` at each
+checkout's root (D31): each branch would carry a pdv matching its
+scripts, but every pdv change would be a Penpot pull request, and a
+branch older than pdv would have none.
+
+## D40. The rootless checks move to phase 3
+
+Date: 2026-12-15. Where: `new-devenv.md`, sections 5.16, 7 and 8;
+`new-devenv-release-1.md`; `README.md`.
+
+Phase 2 is checked on rootful Docker only. The rootless runs it asked
+for go to phase 3: the live harness of every *live* task, `pdv ws
+start` with and without `--services` in ws0, in a copied wsN and in a
+worktree slot, and P4's acceptance on a rootless daemon. From phase 3
+on, every phase is checked on both again.
+
+What follows from it:
+
+- P4's code ships in the first release as written: the grant of
+  `ref/pdv`'s `acl`, which spike 0.12 found to be all rootless Docker
+  needs. Of its acceptance, phase 2 checks the rootful half, that no
+  ACL is written.
+- A rootless user may hit a failure in the first release that a check
+  would have caught. pdv's README says the rootless path is not yet
+  checked, and `manage.sh` with `ref/pdv` keeps working for them.
+
+**Why.** Setting up a rootless daemon beside the rootful one is slow,
+and every *live* task would run on it twice. The grant has spike 0.12
+behind it, and a failure there is fixed without touching anything
+else.
+
+**Left out.** Checking rootless in phase 2 as planned: it holds the
+release for a path that already has evidence it works.
+
+## D41. The heap defaults: 1152m for the shadow-cljs JVMs, none for the backend
+
+Partly superseded by D42: the values stand, and pdv sets them; Penpot's
+scripts have no defaults.
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.9, 7, 8 and 9;
+`new-devenv-release-1.md`, B1; `README.md`. Measured in
+`measurements/2026-12-15/heap-trial/`.
+
+Spike 0.2's trial ran cold starts and the agreed work under three sets
+of limits and none, judged by D37. The frontend's and the exporter's
+shadow-cljs JVMs passed everything at 768m, the lowest limit tried, so
+both default to 1152m, 50% above it. An empty variable removes the
+limit, and an `-Xmx` in `JAVA_OPTS` still wins.
+
+The backend gets no default. It ran out of heap importing a 214 MB file
+at 768m, 1g and 1536m, and at rest no limit saved the 0.5 GiB D37 asks
+for: it holds about 1.3 GiB unlimited. `PENPOT_DEVENV_BACKEND_HEAP`
+stays for anyone who wants one. Phase 2's "every JVM has an explicit
+heap limit" no longer covers the backend.
+
+**Why.** A backend limit that lets a large import through would be 2g
+or more, with a default of 3g or more, above what the backend holds
+without one; it would save nothing and fail the imports it was tuned
+below.
+
+**Left out.**
+- A backend default from more sets at 2g and above: by the at-rest
+  figures it would not save enough to pass D37 at any size.
+- Judging the backend with a smaller import: the hub's large files are
+  the case `ref/pdv`'s author raised the limit for.
+
+## D42. The heap defaults live in pdv; Penpot's scripts have none
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.9, 7 and 8;
+`new-devenv-release-1.md`, task 0's variables and B1; `README.md`;
+`devenv/pdv/heap.py`.
+
+Penpot's scripts cap a JVM only when its variable is set:
+`PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP`,
+`PENPOT_DEVENV_BACKEND_HEAP` and `PENPOT_DEVENV_TEST_HEAP`. Unset, the
+JVM runs as on `develop`. pdv sets D41's values on every `ws start` and
+`ws exec` unless the caller set the variable, to any value; an empty
+one means no limit. The test limit is 1536m, the value task 0 proposed:
+the frontend, common and backend tests passed with it in 679 s, against
+594–669 s unlimited, with no memory error.
+
+What follows from it:
+
+- `./manage.sh run-devenv`, and `ref/pdv` through it, start exactly as
+  before: no limits, nothing to opt out of.
+- A value changes in pdv, without a Penpot pull request.
+- Phase 2's "every JVM has an explicit heap limit" holds for starts by
+  pdv; a start by `manage.sh` keeps today's sizes.
+
+**Why.** The old devenv keeps working as it does today while pdv is
+new, and the values can be tuned where they are used. Task 0's contract
+already said an unset variable means today's behaviour.
+
+**Left out.** Defaults in Penpot's scripts (D41 as first written): every
+start, `manage.sh`'s included, would change at once, and each new value
+would need a Penpot pull request.
+
+## D43. A change to Penpot's scripts sits behind a variable whose default is today's value
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.1, 7 and 8;
+`new-devenv-release-1.md`; `AGENTS.md`.
+
+Every change the devenv work makes to a script in Penpot (the start
+script, the watch scripts, `_env`, `scripts/ci`, the image's files)
+is parametrized: a variable selects the new behaviour, and unset it
+keeps what the script does today. pdv sets the variables to the values
+it wants. A fix to a plain bug in Penpot's own code, such as the
+render page's parameters, is not a devenv change and needs no variable.
+
+What follows from it:
+
+- `./manage.sh run-devenv`, `ref/pdv` and anyone who starts the devenv
+  by hand get today's devenv, unchanged, until they set a variable.
+- Section 5.1's principle 2 holds for starts by pdv: the cheaper
+  defaults are pdv's values (D42), not the scripts'.
+- A4's commit, which takes `pnpm install` out of the frontend watch
+  unconditionally, does not follow it yet and is changed to follow it.
+- B2's collector, and C1's cache handling, come with a variable each.
+
+**Why.** The old devenv keeps working exactly as it does while pdv is
+new, every change can be tried by setting one variable and undone by
+unsetting it, and values change in pdv without a Penpot pull request.
+D42 applied the same idea to the heap limits.
+
+**Left out.** Changing a script's default when the new behaviour is
+clearly better: it would change `manage.sh`'s starts with no way back
+short of editing the script.
+
+## D44. The exporter's shadow-cljs JVM runs on Shenandoah; the frontend's stays on G1
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.9, 7, 8 and 9;
+`new-devenv-release-1.md`, B2 and the variables; `README.md`;
+`devenv/pdv/jvm.py`, which `heap.py` became. Measured in
+`measurements/2026-12-16/gc-spike/`.
+
+Spike 0.3 tried four collectors on both shadow-cljs JVMs, at pdv's
+1152m limits. G1's periodic collection empties the exporter's heap but
+keeps it committed. ZGC and Shenandoah give it back, to within 1.1
+times the used heap, but slow the frontend's cold compile by 21% and
+25%, past D37's 15%.
+
+The two JVMs differ. The exporter's is idle once compiled, and most of
+its heap is garbage: Shenandoah takes its RSS at rest from 1325 to
+634 MiB, for a compile 9 s slower that nothing waits for. The
+frontend's keeps its compiled builds live, about 950 MiB of its 1152m:
+Shenandoah saves 162 MiB there and costs 42 s on every cold start.
+
+So pdv gives the exporter's JVM Shenandoah, through
+`PENPOT_DEVENV_EXPORTER_JVM_OPTS`, and leaves the frontend's on G1,
+bounded by its heap limit. Following D43, `frontend/scripts/watch` and
+`exporter/scripts/watch` read `PENPOT_DEVENV_FRONTEND_JVM_OPTS` and
+`PENPOT_DEVENV_EXPORTER_JVM_OPTS` only when set. The backend already
+runs on Shenandoah and gives its heap back (D34): at rest it commits
+about 430 MiB of heap.
+
+**Why.** It takes about 0.7 GiB per workspace where memory is held for
+nothing, without delaying the editor.
+
+**Left out.**
+- Shenandoah or ZGC for the frontend too: 0.16 GiB at most, for 21–25%
+  on every cold compile.
+- G1's periodic collection: it does not uncommit here.
+
+## D45. The shared cache volume holds every download cache but rustup; cargo's home goes in whole
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.11, 7 (item 1.6) and
+9. Measured in `measurements/2026-12-16/cache-spike/`.
+
+Spike 0.8 ran two devenv containers on one cache volume, installing and
+building from empty at the same moment, then checked the cache offline.
+Playwright, the pnpm and npm caches and emscripten passed every race;
+emscripten's own lock makes one container wait while the other builds its
+libraries. Maven and gitlibs never damaged the cache, but 3 of 48
+resolutions failed on a library's first download, in 2 of 8 races: two
+gitlibs clones and one transfer cut short. Cargo failed every race with
+only `registry/` and `git/` shared, because its lock is at the root of
+the cargo home; with the whole cargo home shared it passed every race.
+Two installs of one rust toolchain at once failed every time: rustup has
+no lock.
+
+So `penpotdev_cache` holds Maven, gitlibs, Playwright, the pnpm and npm
+caches, the emscripten cache, and the whole cargo home, which item 1.19
+makes one per container. rustup stays in the image. The start resolves
+the Clojure dependencies again when a resolution fails.
+
+**Why.** Every cache shared is one download fewer per workspace (3.0 GB
+in all), and none of the failures left a damaged cache. The cargo home
+and rustup are the two that need a change or stay out.
+
+**Left out.**
+- Sharing only cargo's `registry/` and `git/`: two fetches collide.
+- Sharing rustup behind a lock around `render-wasm/_build_env`'s rustup
+  calls: the toolchain comes with the image and changes only with it.
+
+## D46. A kept cache gives no stale output; `clean_cache` goes ahead, opt-in
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.10, 8 and 9;
+`new-devenv-release-1.md`, track C. Measured in
+`measurements/2026-12-16/warm-spike/`.
+
+Spike 0.5 started ws2 ten times with the caches cleared or kept. Kept,
+a restart with nothing changed compiles 5 of the frontend's 1293 files
+and opens the editor in 74 s against 157–168 s; a switch between
+branches with the same dependencies compiles about 740 and opens it in
+121–134 s against 178–180 s. A pull across a shadow-cljs update
+recompiled everything, since shadow-cljs drops its cache when its
+version changes. No warm start left stale output: compared with a cold
+build of the same commit, its output had the same tokens in every file
+but one, where a number is written `(20)` instead of `20`.
+
+C1 goes ahead as designed: `PENPOT_DEVENV_CLEAN_CACHE` with `auto` and
+`never`, Penpot's default today's clear (D43).
+
+**Why.** The spike's condition for C1 was a safe kept cache, and it was
+safe in every case tried, the largest pull included.
+
+**Left out.**
+- Building the renderer only when its file is missing, as `ref/pdv`
+  does: a switch that changes Rust keeps the old renderer. Cargo runs
+  at every start and costs little when nothing changed.
+
+## D47. pdv keeps the compile caches unless the dependencies changed
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.2, 5.3, 5.10, 7
+(item 1.7) and 8; `new-devenv-release-1.md`, the variables and track C.
+
+pdv sets `PENPOT_DEVENV_CLEAN_CACHE=auto` on its starts, unless the
+caller set it: a start keeps the shadow-cljs caches and the renderer's
+build, and clears them when the stamp of C1 says a dependency changed.
+Penpot's scripts still clear when the variable is unset, so
+`./manage.sh run-devenv` clears on every start (D43). `--clean`, or the
+variable set to `always`, clears for one start.
+
+**Why.** Spike 0.5 found no stale output after a restart, a large pull or
+a branch switch, and a restart with nothing changed opens the editor in
+74 s instead of about 165 s (D46). `auto` keeps the clear for the case
+the spike did not try, a dependency change.
+
+**Left out.**
+- `always` for pdv too, with `auto` as each developer's opt-in: every pdv
+  start would pay the cold compile for a risk the spike did not find.
+- `never`, `ref/pdv`'s default: a dependency change would need a
+  `--clean` the developer has to remember.
+
+## D48. One image release, at the end of the plan
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 7 and 8;
+`new-devenv-release-1.md`, the prerequisites and the image note.
+
+The image changes of every phase accumulate on the Penpot branch, and one
+image is built and released when the plan's last phase that changes the
+image is done. Phase 2's image items (1.6, 1.19, 1.9, 1.33, with spike
+0.9 for 1.9) wait for that release, with the image items of phases 3
+and 4.
+
+**Why.** Phases 3 and 4 change the image again (`init.sh`, the nginx
+template, 4E.1). An image released after phase 2 would be built,
+checked and published twice, and its users would migrate twice.
+
+**What waits.** Until the release, `pdv ws start --services` runs pdv's
+own start script (D49), and a plain `pdv ws start` runs the image's own start
+script, as `manage.sh` does. The checks that need the new image (the
+lean start, the shared cache, the release builds) run on a locally
+built image, and again on the released one.
+
+**Left out.**
+- An image after phase 2, as section 7 had it: a second build and
+  migration for the changes of phases 3 and 4.
+
+## D49. A selection runs the branch's start script when it can, pdv's own otherwise
+
+Date: 2026-12-16. Where: `new-devenv.md`, items 1.26b and the phase 3
+first cuts, the done-when table, section 8; `new-devenv-release-1.md`,
+the image note; the README.
+
+`pdv ws start --services LIST` (or `PENPOT_DEVENV_SERVICES`) runs the
+branch's `docker/devenv/files/start-workspace.sh` through the image's
+stub when the image's `penpot.devenv.start-version` label and the
+branch's version line name the same supported version and the branch's
+script knows every selected service. Otherwise pdv copies its own
+`start-workspace.sh` into the container and runs it, as pdv-next #8 does.
+Both read `PENPOT_DEVENV_SERVICES`. Storybook and frontend-tests bring
+the frontend on either path, from pdv's `NEEDS`.
+
+**Why.** Two designs met when phase 2 was rebased onto main: phase 2's
+refused a selection until the image release (D48), while pdv-next #8 to
+#21 built `pdv svc` on pdv's own script, which works with today's image.
+Refusing would break `svc` until the end of the plan; copying alone
+would leave the branch's script, which follows the checked-out code,
+unused after the release.
+
+**Left out.**
+- Refusing a selection until the image release: `--services` and the
+  `svc` commands would wait for the end of the plan.
+- pdv's script alone: the start would not follow the branch once the
+  image runs it.
+- A message when pdv falls back to its own script: the two scripts open
+  the same windows, so the choice is not the user's to act on.

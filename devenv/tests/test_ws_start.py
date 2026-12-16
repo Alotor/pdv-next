@@ -1,5 +1,6 @@
 import unittest
 
+from pdv import settings
 from pdv.runner import Result
 from pdv import services
 
@@ -42,7 +43,13 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(up.env["PENPOT_SOURCE_PATH"], str(self.box.workspaces / "ws1"))
         [start] = detached_execs(r)
         self.assertEqual(start[-5:], ["sudo", "-EH", "-u", "penpot", "/home/start-tmux.sh"])
-        self.assertEqual(env_of(start), {"PENPOT_TMUX_ATTACH": "false"})
+        self.assertEqual(env_of(start), {"PENPOT_TMUX_ATTACH": "false",
+                                         "PENPOT_DEVENV_FRONTEND_HEAP": "1152m",
+                                         "PENPOT_DEVENV_EXPORTER_HEAP": "1152m",
+                                         "PENPOT_DEVENV_TEST_HEAP": "1536m",
+                                         "PENPOT_DEVENV_EXPORTER_JVM_OPTS": settings.EXPORTER_GC,
+                                         "PENPOT_DEVENV_WATCH_INSTALL": "false",
+                                         "PENPOT_DEVENV_CLEAN_CACHE": "auto"})
         self.assertIn("https://localhost:13449", out)
 
     def test_the_test_database_is_created_when_missing(self):
@@ -95,13 +102,6 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("already running", out)
         self.assertFalse([a for a in r.argvs() if compose_project(a) and "up" in a])
-
-    def test_a_missing_copy_creates_nothing(self):
-        r = fresh_runner()
-        status, _, err = self.box.run(r, "ws", "start", "--ws", "2")
-        self.assertEqual(status, 1)
-        self.assertIn("manage.sh run-devenv --ws 2", err)
-        self.assertFalse([a for a in r.argvs() if compose_project(a)])
 
     def test_from_a_copy_the_default_is_that_copy(self):
         copy = self.box.workspaces / "ws1"

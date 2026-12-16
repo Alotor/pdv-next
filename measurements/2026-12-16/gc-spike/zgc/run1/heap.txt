@@ -1,0 +1,35 @@
+=== pid 12029: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Xmx1152m -Djava.net.preferIPv4Stack=true -XX:+UseZGC -XX:ZUncommitDelay=60 --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow -Dpenpot.wasm.profile-marks=true -XX:+UnlockExperimentalVMOption
+MaxHeapSize=1207959552
+GC=-XX:+UseZGC
+12029:
+ZHeap            used 966M, capacity 1064M, max capacity 1152M
+ Cache           98M (7)
+  size classes   2M (3), 8M (1), 16M (1), 32M (2)
+
+=== pid 886: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Djava.util.logging.manager=org.apache.logging.log4j.jul.LogManager -Djdk.attach.allowAttachSelf -Dlog4j2.configurationFile=log4j2-devenv.xml -Djdk.tracePinnedThreads=full -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:+UseCompactObjectHead
+MaxHeapSize=8336179200
+GC=-XX:+UseShenandoahGC
+886:
+Generational Shenandoah Heap
+ Young:
+  7736M max, 185M used
+ Old:
+  214M max, 194M used
+ Entire heap:
+  7950M soft max, 434M committed
+  3975 x 2048K regions
+Status: not cancelled
+Reserved region:
+ - [0x000000060f200000, 0x0000000800000000) 
+Collection set:
+ - map (vanilla): 0x0000000000013079
+ - map (biased):  0x0000000000010000
+
+
+=== pid 2184: /opt/jdk/bin/java -XX:-OmitStackTraceInFastThrow -Xmx1152m -Djava.net.preferIPv4Stack=true -XX:+UseZGC -XX:ZUncommitDelay=60 --sun-misc-unsafe-memory-access=allow -Dclojure.basis=.cpcache/2351284174.basis -classpath src:vendor:resources:test:/home/penpot/.m2/repository/binaryage/devtools/1.0.7/devto
+MaxHeapSize=1207959552
+GC=-XX:+UseZGC
+2184:
+ZHeap            used 228M, capacity 244M, max capacity 1152M
+ Cache           16M (2)
+  size classes   4M (1), 8M (1)

@@ -1,14 +1,16 @@
 """Service names for `--services`, and `pdv svc` start / stop / status / ensure.
 
-Until the image stub and the branch's start-workspace.sh land in Penpot
-(items 1.26a / A1), a selection runs pdv's own start script inside the
-container. A plain start still uses the image's `/home/start-tmux.sh`.
+A selection runs the branch's start-workspace.sh through the image's stub
+when both support the same start version and the branch script knows every
+selected service; otherwise it runs pdv's own start script inside the
+container. A plain start uses the image's `/home/start-tmux.sh`.
 
 Status: a missing window is `stopped`. A live window is `starting` /
 `ready` / `failed` (pane dead or idle shell) via readiness probes.
 Ensure waits on readiness for every known service.
 """
 
+import re
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -80,7 +82,18 @@ START_LINES = {
 }
 EXPORTER_SECOND_PANE = ("cd ~/penpot/exporter", "./scripts/wait-and-start.sh")
 
-# Copied into the container when `--services` is used.
+VARIABLE = "PENPOT_DEVENV_SERVICES"
+
+# The branch's start script, its version line, and the image label that names the version it runs.
+BRANCH_START = "docker/devenv/files/start-workspace.sh"
+VERSION_LABEL = "penpot.devenv.start-version"
+VERSION_LINE = re.compile(r"^# devenv-start-version: (\d+)$", re.M)
+# The start versions whose variables this pdv sets.
+SUPPORTED = {1}
+# The services the branch's start script (version 1) can open.
+BRANCH_KNOWN = frozenset(("frontend", "storybook", "exporter", "backend", "mcp", "serena"))
+
+# Copied into the container when a selection cannot use the branch's script.
 BUNDLED_START = Path(__file__).resolve().parent / "files" / "start-workspace.sh"
 CONTAINER_START = "/tmp/pdv-start-workspace.sh"
 IMAGE_START = "/home/start-tmux.sh"
@@ -180,10 +193,36 @@ def encode(names: list[str]) -> str:
     return ",".join(names)
 
 
+def branch_version(tree: Path) -> int | None:
+    """The start version the branch's start-workspace.sh declares, or None."""
+    try:
+        match = VERSION_LINE.search((tree / BRANCH_START).read_text())
+    except OSError:
+        return None
+    return int(match.group(1)) if match else None
+
+
+def image_version(docker: Docker, image: str) -> int | None:
+    label = docker.image_label(image, VERSION_LABEL)
+    return int(label) if label and label.isdigit() else None
+
+
+def branch_start(docker: Docker, image: str, tree: Path, selected: list[str]) -> bool:
+    """Whether the image's stub can run the branch's start script for this selection.
+
+    True when the image and the branch declare the same supported start version and
+    the branch script knows every selected service.
+    """
+    if not set(selected) <= BRANCH_KNOWN:
+        return False
+    version = branch_version(tree)
+    return version in SUPPORTED and image_version(docker, image) == version
+
+
 def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
-                  selected: list[str] | None) -> None:
-    """Run the image start, or pdv's selective script when a list was given."""
-    if selected is None:
+                  selected: list[str] | None, use_branch: bool = False) -> None:
+    """Run the image start, or pdv's selective script for a selection the branch's cannot run."""
+    if selected is None or use_branch:
         docker.exec(container, "sudo", "-EH", "-u", "penpot", IMAGE_START, env=env, detach=True)
         return
     if not BUNDLED_START.is_file():
