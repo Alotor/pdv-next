@@ -58,7 +58,12 @@ class Context:
 
     @cached_property
     def bases(self) -> Ports:
-        return bases_from_defaults(self.defaults)
+        from .command import PdvError  # command imports this module
+        try:
+            return bases_from_defaults(self.defaults)
+        except KeyError as e:
+            raise PdvError(f"{self.checkout}/docker/devenv/{e.args[0]}: the checkout is older than pdv; "
+                           "run pdv from a newer one (pdv --repo PATH)") from None
 
     @cached_property
     def workspaces_dir(self) -> Path:
