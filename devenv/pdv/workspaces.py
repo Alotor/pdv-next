@@ -1,6 +1,6 @@
 """Gather rows for `pdv ws list` across containers."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import services
 from .context import Context
@@ -21,6 +21,8 @@ class WorkspaceRow:
     log_tail: str | None = None
     failed: bool = False
     hint: str | None = None
+    # The checkout a linked slot points to.
+    link: str | None = None
 
     def as_dict(self) -> dict:
         row: dict = {
@@ -37,6 +39,8 @@ class WorkspaceRow:
             row["log_tail"] = self.log_tail
         if self.hint is not None:
             row["hint"] = self.hint
+        if self.link is not None:
+            row["link"] = self.link
         return row
 
 
@@ -90,21 +94,12 @@ def row(ctx: Context, n: int) -> WorkspaceRow | None:
     state = ctx.docker.state(inst.container)
     if state is None:
         return None
-    return _running_row(inst, ctx.docker) if state == "running" else _down_row(inst, ctx.docker, state)
+    out = _running_row(inst, ctx.docker) if state == "running" else _down_row(inst, ctx.docker, state)
+    slot = inst.source_path
+    return replace(out, link=str(slot.resolve())) if n and slot.is_symlink() else out
 
 
 def list_rows(ctx: Context) -> list[WorkspaceRow]:
     """One row per workspace that has a container, highest number last."""
-    docker = ctx.docker
-    numbers = sorted(docker.workspaces(running_only=False))
-    out: list[WorkspaceRow] = []
-    for n in numbers:
-        inst = ctx.instance(n)
-        state = docker.state(inst.container)
-        if state is None:
-            continue
-        if state == "running":
-            out.append(_running_row(inst, docker))
-        else:
-            out.append(_down_row(inst, docker, state))
-    return out
+    rows = (row(ctx, n) for n in sorted(ctx.docker.workspaces(running_only=False)))
+    return [r for r in rows if r is not None]

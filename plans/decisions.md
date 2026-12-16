@@ -1168,4 +1168,30 @@ read. The two services named most often get short names.
   it, and the two would look for the copies in different places.
   `PENPOT_WORKSPACES_DIR` is read by both.
 - A fork as ws0: ws0 is the main checkout; a fork gets a wsN slot that
-  links to it, which pdv already supports.
+  links to it (D51).
+
+## D51. `pdv ws link` gives a fork a workspace of its own
+
+Date: 2026-12-16. Where: the README; `devenv/pdv/commands/ws_link.py`,
+`ws_unlink.py`, `devenv/pdv/workspaces.py`.
+
+Every checkout that is not a copy is ws0, so two forks, or a fork and
+the main checkout, share one container and its ports. `pdv ws link [N]`,
+run in the fork, links the first free slot (or wsN) to it: a slot is
+free when it has no copy, no link and no container. pdv already maps a
+checkout to wsN when a slot links to it (`copy_number`), so `ws start`,
+`attach` and the rest act on wsN from inside the fork, and `--sync`
+refuses a linked slot. `pdv ws unlink` removes the link once the
+workspace has no container; `pdv ws list` names a linked workspace's
+checkout.
+
+**Why.** The link was possible by hand (`ln -s`), but nothing said so,
+nothing chose a free slot, and nothing showed which checkout a
+workspace runs. One command, run where the fork is, is what a person
+reaches for.
+
+**Left out.**
+- Giving every checkout but the configured `repo` a slot on its first
+  start: a checkout started by mistake would take a slot silently.
+- `--ws N` mounting the checkout pdv runs from: `--ws N` would then mean
+  a different tree depending on the directory.

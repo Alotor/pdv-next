@@ -120,13 +120,17 @@ pdv ws start            # ws2
 pdv ws attach           # ws2
 ```
 
-Another checkout, such as a fork, gets a workspace of its own when a
-`wsN` slot links to it; pdv then picks wsN from inside it, and never
-syncs over it:
+Another checkout, such as a fork or a second clone, is ws0 too until
+it gets a workspace of its own. `pdv ws link` gives it one: it links the
+first free slot (or `N`) to the checkout, and pdv run there then acts on
+that workspace, with its own container, ports and volumes. The checkout
+is mounted as it is; pdv never copies or syncs over it.
 
 ```
-ln -s ~/src/penpot-fork ~/.penpot/penpot_workspaces/ws3
-cd ~/src/penpot-fork && pdv ws start     # ws3
+cd ~/src/penpot-fork
+pdv ws link             # [ws2] linked to ~/src/penpot-fork
+pdv ws start            # ws2, on the fork
+pdv ws unlink           # once stopped: the slot is free, the fork untouched
 ```
 
 The copies live in `PENPOT_WORKSPACES_DIR`, the variable `manage.sh`
@@ -141,6 +145,8 @@ reads too, so both find the same copies. Unset, it is
 | `pdv ws start [--ws N]` | Brings a workspace up: the image if missing, the shared infra, the test database, the container and its tmux session. Returns once the session starts, and prints the URLs. A running workspace is left as it is. |
 | `pdv ws list [--json]` | Every workspace that has a container, running or not, with the service rows of `pdv svc status` for the running ones. A container that exited with an error is `failed` and shows the tail of its log. |
 | `pdv ws status [--ws N] [--json]` | One workspace as `ws list` shows each: the container's state and its services. Exit 0 when it runs with no failed service, 1 otherwise. |
+| `pdv ws link [N]` | Gives the checkout pdv runs from (a fork, another clone) a workspace of its own: links the first free slot, or wsN. `ws list` shows the checkout of a linked workspace. |
+| `pdv ws unlink [--ws N]` | Removes that link once the workspace is stopped; the checkout is untouched. |
 | `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
