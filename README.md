@@ -171,6 +171,7 @@ the session too. On a branch that has them, the start-up variables are:
 | `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; empty, no limit. pdv sets `1152m` when your shell does not set them |
 | `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets none |
 | `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of the JVMs of `scripts/ci --test`; pdv sets `1536m` |
+| `PENPOT_DEVENV_WATCH_INSTALL` | `false` makes the frontend watch skip its `pnpm install`; pdv sets `false`, since the start has just installed. After a dependency change, run `./scripts/setup` in `frontend/` |
 | `PENPOT_DEVENV_FRONTEND_JVM_OPTS`, `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | more options for the two shadow-cljs JVMs, such as a collector; pdv sets Shenandoah on the exporter's, which then gives its idle heap back |
 
 pdv passes these to `ws start` and `ws exec`. An `-Xmx` in `JAVA_OPTS`

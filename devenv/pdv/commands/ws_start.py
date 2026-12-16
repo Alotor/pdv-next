@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from .. import agents, config_js, image, infra, jvm, remote_backend, rootless, services, tmux, workspace
+from .. import agents, config_js, image, infra, remote_backend, rootless, services, settings, tmux, workspace
 from ..command import Command, PdvError, add_ws
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
@@ -94,7 +94,7 @@ def session_env(args, environ, selected: list[str] | None = None) -> list[tuple[
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
     given = parse_env_args(args.env)
-    env += jvm.defaults(environ, {k for k, _ in given})
+    env += settings.defaults(environ, {k for k, _ in given})
     env += given
     return env
 

@@ -1,6 +1,6 @@
 import unittest
 
-from pdv import jvm
+from pdv import settings
 
 from .fake import Sandbox, has
 from .test_more_commands import running
@@ -9,6 +9,7 @@ from .test_ws_start import detached_execs, env_of, fresh_runner
 FRONTEND, EXPORTER, BACKEND, TEST = ("PENPOT_DEVENV_FRONTEND_HEAP", "PENPOT_DEVENV_EXPORTER_HEAP",
                                      "PENPOT_DEVENV_BACKEND_HEAP", "PENPOT_DEVENV_TEST_HEAP")
 EXPORTER_OPTS = "PENPOT_DEVENV_EXPORTER_JVM_OPTS"
+INSTALL = "PENPOT_DEVENV_WATCH_INSTALL"
 
 
 def exec_env(argv):
@@ -18,23 +19,23 @@ def exec_env(argv):
 
 class DefaultsTest(unittest.TestCase):
     def test_the_shadow_cljs_jvms_get_a_limit_and_the_backend_none(self):
-        self.assertEqual(dict(jvm.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m",
-                                                  EXPORTER_OPTS: jvm.EXPORTER_GC})
+        self.assertEqual(dict(settings.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m",
+                                                  EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false"})
 
     def test_the_exporter_alone_gets_shenandoah(self):
-        self.assertIn("-XX:+UseShenandoahGC", jvm.EXPORTER_GC)
-        self.assertNotIn("PENPOT_DEVENV_FRONTEND_JVM_OPTS", jvm.DEFAULTS)
+        self.assertIn("-XX:+UseShenandoahGC", settings.EXPORTER_GC)
+        self.assertNotIn("PENPOT_DEVENV_FRONTEND_JVM_OPTS", settings.DEFAULTS)
 
-    def test_the_variables_penpots_scripts_read(self):
-        self.assertTrue(jvm.is_setting(BACKEND))
-        self.assertTrue(jvm.is_setting("PENPOT_DEVENV_FRONTEND_JVM_OPTS"))
-        self.assertFalse(jvm.is_setting("PENPOT_DEVENV_SERVICES"))
+    def test_the_start_installs_so_the_watch_does_not(self):
+        self.assertEqual(settings.DEFAULTS[INSTALL], "false")
 
     def test_a_variable_the_caller_set_is_left_alone_even_empty(self):
-        self.assertEqual(jvm.defaults({FRONTEND: "2g", EXPORTER: "", TEST: "2g", EXPORTER_OPTS: ""}), [])
+        self.assertEqual(settings.defaults({FRONTEND: "2g", EXPORTER: "", TEST: "2g", EXPORTER_OPTS: "",
+                                            INSTALL: "true"}), [])
 
     def test_a_given_key_is_left_alone(self):
-        self.assertEqual(jvm.defaults({}, {FRONTEND, EXPORTER_OPTS}), [(EXPORTER, "1152m"), (TEST, "1536m")])
+        self.assertEqual(settings.defaults({}, {FRONTEND, EXPORTER_OPTS, INSTALL}),
+                         [(EXPORTER, "1152m"), (TEST, "1536m")])
 
 
 class WsStartHeapTest(unittest.TestCase):
@@ -71,7 +72,12 @@ class WsExecHeapTest(unittest.TestCase):
         box.run(r, "ws", "exec", "--ws", "1", "--", "true", env={BACKEND: "2g", FRONTEND: "3g"})
         env = exec_env(r.find(has("bash", "-c"))[0].argv)
         self.assertEqual(env, {BACKEND: "2g", FRONTEND: "3g", EXPORTER: "1152m", TEST: "1536m",
-                               EXPORTER_OPTS: jvm.EXPORTER_GC})
+                               EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false"})
+
+    def test_exec_leaves_the_service_selection_out(self):
+        box, r = Sandbox(), running()
+        box.run(r, "ws", "exec", "--ws", "1", "--", "true", env={"PENPOT_DEVENV_SERVICES": "backend"})
+        self.assertNotIn("PENPOT_DEVENV_SERVICES", exec_env(r.find(has("bash", "-c"))[0].argv))
 
 
 if __name__ == "__main__":

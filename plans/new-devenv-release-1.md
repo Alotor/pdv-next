@@ -69,6 +69,7 @@ today's behaviour.
 | `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
 | `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
 | `PENPOT_DEVENV_TEST_HEAP` | `scripts/ci` | a JVM size | no limit; pdv sets `1536m` (D42) |
+| `PENPOT_DEVENV_WATCH_INSTALL` | `frontend/scripts/watch` | `false` | the watch installs; pdv sets `false` (A4, D43) |
 | `PENPOT_DEVENV_FRONTEND_JVM_OPTS` | `frontend/scripts/watch` | more JVM options | none; pdv sets none (D44) |
 | `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | `exporter/scripts/watch` | more JVM options | none; pdv sets Shenandoah (D44) |
 | `PENPOT_DEVENV_CLEAN_CACHE` | the frontend and exporter watch scripts | `always`, `auto`, `never` | `always` |
@@ -366,18 +367,17 @@ in each window that uses it.
 
 - **Files**: `frontend/scripts/watch`,
   `docker/devenv/files/start-workspace.sh`.
-- **To do (D43)**: the commit on `alotor-pdv-changes` removes the
-  install unconditionally; it moves behind a variable that pdv sets,
-  so the watch still installs when the variable is unset.
-- **Does**: removes `pnpm install` from `frontend/scripts/watch`. The
-  start script runs each module's setup only when a selected service
-  needs it: `frontend/scripts/setup` for `frontend` or `storybook`,
+- **Does**: `frontend/scripts/watch` skips its `pnpm install` when
+  `PENPOT_DEVENV_WATCH_INSTALL` is `false`, which pdv sets; unset, it
+  installs as today (D43). The start script runs each module's setup
+  only when a selected service needs it: `frontend/scripts/setup` for `frontend` or `storybook`,
   `exporter/scripts/setup` for `exporter`, `mcp/scripts/setup` for
-  `mcp`.
+  `mcp`. Done on `alotor-pdv-changes` and in `devenv/pdv/settings.py`.
 - **Acceptance**
   - A default start runs `pnpm install` once per module.
   - Restarting the frontend window by hand (`C-c`, then
     `./scripts/watch app`) runs no install.
+  - A start by `./manage.sh run-devenv` still installs in the watch.
   - `--services backend` runs no frontend or exporter setup.
 - **Verify**
   ```bash
@@ -395,7 +395,7 @@ test JVM options. Can ship before or after tracks A and P.
 
 Item 1.2b. Values from spike 0.2 (D41): 1152m for both shadow-cljs
 JVMs, none for the backend, set by pdv (D42). Done: the scripts on
-`alotor-pdv-changes`, the values in `devenv/pdv/jvm.py`.
+`alotor-pdv-changes`, the values in `devenv/pdv/settings.py`.
 
 - **Files**: `backend/scripts/_env` (line 86), `frontend/scripts/watch`,
   `exporter/scripts/watch`, `scripts/ci`.
@@ -436,7 +436,7 @@ JVMs, none for the backend, set by pdv (D42). Done: the scripts on
 Item 1.3. The collector and flags from spike 0.3 (D44): Shenandoah for
 the exporter's shadow-cljs JVM, set by pdv through
 `PENPOT_DEVENV_EXPORTER_JVM_OPTS`; the frontend's stays on G1. Done on
-`alotor-pdv-changes` and in `devenv/pdv/jvm.py`.
+`alotor-pdv-changes` and in `devenv/pdv/settings.py`.
 
 - **Files**: `frontend/scripts/watch`, `exporter/scripts/watch`, each
   reading its `*_JVM_OPTS` variable only when set (D43).
