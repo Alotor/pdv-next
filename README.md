@@ -170,6 +170,7 @@ the session too. On a branch that has them, the start-up variables are:
 | `PENPOT_DEVENV_SERVICES` | the services, as `--services` does |
 | `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; empty, no limit. pdv sets `1152m` when your shell does not set them |
 | `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets none |
+| `PENPOT_DEVENV_BACKEND_JVM_OPTS` | more options for the backend JVM, after its own; the backend does not read `JAVA_OPTS`. pdv sets none |
 | `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of the JVMs of `scripts/ci --test`; pdv sets `1536m` |
 | `PENPOT_DEVENV_CLEAN_CACHE` | `always`, `auto` or `never`: whether the watches clear their compile caches at start. pdv sets `auto`: kept unless a dependency file changed since the last clear (stamps in `.devenv/run/`); `./manage.sh run-devenv` clears every time |
 | `PENPOT_DEVENV_WATCH_INSTALL` | `false` makes the frontend watch skip its `pnpm install`; pdv sets `false`, since the start has just installed. After a dependency change, run `./scripts/setup` in `frontend/` |

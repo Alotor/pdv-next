@@ -66,6 +66,7 @@ today's behaviour.
 |---|---|---|---|
 | `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`; empty for no service at all; `storybook` brings `frontend` | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
 | `PENPOT_DEVENV_BACKEND_HEAP` | `backend/scripts/_env` | a JVM size | no limit; pdv sets none (D41) |
+| `PENPOT_DEVENV_BACKEND_JVM_OPTS` | `backend/scripts/_env` | more JVM options, after the backend's own | none; pdv sets none |
 | `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
 | `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
 | `PENPOT_DEVENV_TEST_HEAP` | `scripts/ci` | a JVM size | no limit; pdv sets `1536m` (D42) |
@@ -411,8 +412,9 @@ JVMs, none for the backend, set by pdv (D42). Done: the scripts on
     own only when `PENPOT_DEVENV_BACKEND_HEAP` sets one (D41). This holds
     for a start by `pdv ws start`; a start by `./manage.sh run-devenv`
     shows today's sizes on every JVM (D42).
-  - With `JAVA_OPTS="-Xmx2g"` set for the session, the backend and both
-    shadow-cljs JVMs show 2 GiB.
+  - With `JAVA_OPTS="-Xmx2g"` set for the session, both shadow-cljs JVMs
+    show 2 GiB; the backend, whose `_env` replaces `JAVA_OPTS` as on
+    develop, shows it with `PENPOT_DEVENV_BACKEND_JVM_OPTS=-Xmx2g`.
   - The agreed thresholds (D37, section 9 of `new-devenv.md`) hold on
     the reference machine: a cold start at most 15% slower (editor with
     a file open by 212 s), each limit saving at least 0.5 GiB of its
