@@ -81,8 +81,9 @@ COMMAND = Command(
     path=("svc", "ensure"),
     summary="start a service if needed and wait until it is ready",
     description="Start each named service when it is stopped (or restart it when its pane is\n"
-                "dead or idle), then wait until it answers. Every known service has a readiness\n"
-                "probe (ports and, for frontend/storybook, shadow builds). Failed starts include\n"
+                "dead or idle), then wait until it answers. Needs are ensured first\n"
+                "(storybook / frontend-tests → frontend). Every known service has a readiness\n"
+                "probe. Exporter fails when either of its two panes ends. Failed starts include\n"
                 "a log tail. Ctrl-C stops the service window. Exit 0 ready, 2 unknown, 3 build\n"
                 "failed, 4 failed, 5 timeout, 130 interrupted.",
     run=run,

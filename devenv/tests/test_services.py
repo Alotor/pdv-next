@@ -49,6 +49,14 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(services.DEPENDENTS["frontend"],
                          ("storybook", "frontend-tests"))
 
+    def test_with_needs_puts_frontend_first(self):
+        self.assertEqual(services.with_needs(["storybook"]),
+                         ["frontend", "storybook"])
+        self.assertEqual(services.with_needs(["frontend-tests", "storybook"]),
+                         ["frontend", "frontend-tests", "storybook"])
+        self.assertEqual(services.with_needs(["frontend", "storybook"]),
+                         ["frontend", "storybook"])
+
     def test_bundled_start_script_exists(self):
         self.assertTrue(services.BUNDLED_START.is_file(), services.BUNDLED_START)
 
