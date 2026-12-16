@@ -72,6 +72,19 @@ class Docker:
         r = self._capture("inspect", "-f", "{{.State.Status}}", container)
         return r.stdout.strip() if r.ok else None
 
+    def exit_code(self, container: str) -> int | None:
+        """The container's last exit code, or None when it does not exist."""
+        r = self._capture("inspect", "-f", "{{.State.ExitCode}}", container)
+        if not r.ok:
+            return None
+        text = r.stdout.strip()
+        return int(text) if text.isdigit() else None
+
+    def logs_tail(self, container: str, lines: int = 40) -> str:
+        """The last lines of the container's docker logs (empty when missing)."""
+        r = self._capture("logs", "--tail", str(lines), container)
+        return r.stdout if r.ok else ""
+
     def workspaces(self, running_only: bool) -> set[int]:
         """The numbers of the workspaces that have a container, or a running one."""
         args = ["ps", "--filter", f"label={PROJECT_LABEL}", "--format", f'{{{{.Label "{PROJECT_LABEL}"}}}}']
