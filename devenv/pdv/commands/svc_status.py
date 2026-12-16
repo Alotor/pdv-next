@@ -1,4 +1,4 @@
-"""`pdv svc status`: which services have a tmux window in the workspace."""
+"""`pdv svc status`: which services have a tmux window, and backend readiness."""
 
 import json
 
@@ -36,15 +36,17 @@ def run(ctx, args):
         print(json.dumps([r.as_dict() for r in rows], indent=2))
     else:
         print(format_text(inst.name, rows), end="")
-    return 0
+    return 1 if any(r.state == "failed" for r in rows) else 0
 
 
 COMMAND = Command(
     path=("svc", "status"),
-    summary="list services and whether their tmux window is up",
-    description="List the known devenv services for one workspace and whether each has a\n"
-                "tmux window. This first cut only looks at windows (running vs stopped);\n"
-                "readiness checks come later. Exit 1 when the workspace or session is down.",
+    summary="list services and their state (tmux + backend readiness)",
+    description="List the known devenv services for one workspace. A missing window is\n"
+                "stopped. For the backend, a live window is starting, ready (/readyz on\n"
+                "6060) or failed (pane dead); other services still report running when\n"
+                "their window is up. Exit 1 when the workspace or session is down, or a\n"
+                "service has failed.",
     run=run,
     arguments=arguments,
     order=1,

@@ -88,3 +88,14 @@ def split_window(docker: Docker, container: str, window: str) -> bool:
 def send_line(docker: Docker, container: str, window: str, line: str) -> bool:
     """Type one shell line into the window and press Enter."""
     return _tmux(docker, container, "send-keys", "-t", target(window), line, "Enter").ok
+
+
+def pane_dead(docker: Docker, container: str, window: str) -> bool | None:
+    """True when any pane in the window is dead; None when the window is missing."""
+    r = _tmux(docker, container, "list-panes", "-t", target(window), "-F", "#{pane_dead}")
+    if not r.ok:
+        return None
+    values = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    if not values:
+        return None
+    return any(v == "1" for v in values)

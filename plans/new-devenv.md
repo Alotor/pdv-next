@@ -3539,9 +3539,10 @@ re-opened from zero.
 | What shipped | Where | Still open for the full item |
 |---|---|---|
 | `--services LIST` on `pdv ws start`; pdv copies its own `start-workspace.sh` into the container when a list is given (item 1.8 host side) | pdv-next #8 | image label + branch script (1.26a / A1); storybook build follows the list (A3); install once (A4) |
-| `pdv svc status [--json]`: known services as `running` / `stopped` from tmux window presence | pdv-next #9 | readiness ports, builds, RSS, `failed` / `starting` / `ready` (5.5); remote URI beside backend |
+| `pdv svc status [--json]`: known services as `running` / `stopped` from tmux window presence | pdv-next #9 | readiness ports, builds, RSS for every service; remote URI beside backend |
 | `--backend-uri` + `backend:remote`: rewrite container nginx (6060/6061 → URI), skip infra and backend window; spike 0.15 mechanism + live against hourly | pdv-next #10 | image/template path; switch remote↔local without `--recreate`; session/cookie decision (5.15); infra stop when last local backend goes |
-| `pdv svc start` / `stop`: open or kill tmux windows; `~/penpot/…` paths; stop frontend also stops storybook | pdv-next #11 | `ensure`, locks, logs under `.devenv/logs/`; pane-dead → `failed`; start from inside the container |
+| `pdv svc start` / `stop`: open or kill tmux windows; `~/penpot/…` paths; stop frontend also stops storybook | pdv-next #11 | locks, logs under `.devenv/logs/`; start from inside the container |
+| `pdv svc ensure backend`: start/restart if needed, wait for `/readyz` on 6060; exit 0/2/4/5; `status` reports backend as `starting` / `ready` / `failed` (pane dead) | this branch | ensure for other services; per-service locks; log tail on failure; exit 3 (build failed) |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without

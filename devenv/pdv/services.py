@@ -1,22 +1,32 @@
-"""Service names for `--services`, and a first cut of `pdv svc status`.
+"""Service names for `--services`, and `pdv svc` start / stop / status / ensure.
 
 Until the image stub and the branch's start-workspace.sh land in Penpot
 (items 1.26a / A1), a selection runs pdv's own start script inside the
 container. A plain start still uses the image's `/home/start-tmux.sh`.
 
-`status_rows` only looks at tmux windows: a present window is `running`,
-an absent one is `stopped`. Readiness (ports, compiles) comes later.
+Status: a missing window is `stopped`. For the backend, a live window is
+`starting`, `ready` (port 6060 `/readyz`) or `failed` (pane dead). Other
+services still report `running` when their window is present. Ensure waits
+on readiness for the backend only.
 """
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import tmux
+from . import readiness, tmux
 from .command import PdvError
 from .docker import Docker
 
 # Names `--services` accepts in phase 2. Modes (`frontend:static`) come in phase 3.
 KNOWN = ("frontend", "storybook", "exporter", "backend", "mcp", "serena")
+
+# ensure waits for readiness only for these (first cut: backend).
+ENSURE_READY = frozenset({"backend"})
+
+BACKEND_URL = "http://127.0.0.1:6060"
+DEFAULT_ENSURE_TIMEOUT = 120.0
+ENSURE_POLL = 1.0
 
 # tmux window name → service (as start-tmux.sh / start-workspace.sh name them).
 WINDOW_TO_SERVICE = {
@@ -55,7 +65,7 @@ IMAGE_START = "/home/start-tmux.sh"
 @dataclass(frozen=True)
 class StatusRow:
     name: str
-    state: str  # running | stopped
+    state: str  # stopped | running | starting | ready | failed
     window: str | None = None
     panes: int | None = None
 
@@ -65,6 +75,25 @@ class StatusRow:
             row["window"] = self.window
         if self.panes is not None:
             row["panes"] = self.panes
+        return row
+
+
+@dataclass(frozen=True)
+class EnsureResult:
+    name: str
+    state: str
+    exit_status: int
+    url: str | None = None
+    waiting_for: str | None = None
+
+    def as_dict(self) -> dict:
+        row: dict = {"name": self.name, "state": self.state}
+        if self.url is not None:
+            row["url"] = self.url
+        if self.state == "ready":
+            row["build"] = {"status": "ok"}
+        if self.waiting_for is not None:
+            row["waiting_for"] = self.waiting_for
         return row
 
 
@@ -129,6 +158,18 @@ def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
                 env=env, detach=True)
 
 
+def _classify(docker: Docker, container: str, name: str, window: tmux.Window | None) -> StatusRow:
+    if window is None:
+        return StatusRow(name, "stopped")
+    if tmux.pane_dead(docker, container, window.name) is True:
+        return StatusRow(name, "failed", window.name, window.panes)
+    if name == "backend":
+        if readiness.backend_ready(docker, container):
+            return StatusRow(name, "ready", window.name, window.panes)
+        return StatusRow(name, "starting", window.name, window.panes)
+    return StatusRow(name, "running", window.name, window.panes)
+
+
 def status_rows(docker: Docker, container: str) -> list[StatusRow] | None:
     """One row per known service from the tmux session, or None if there is none."""
     windows = tmux.list_windows(docker, container)
@@ -139,14 +180,7 @@ def status_rows(docker: Docker, container: str) -> list[StatusRow] | None:
         name = WINDOW_TO_SERVICE.get(window.name)
         if name and name not in by_service:
             by_service[name] = window
-    rows = []
-    for name in KNOWN:
-        window = by_service.get(name)
-        if window:
-            rows.append(StatusRow(name, "running", window.name, window.panes))
-        else:
-            rows.append(StatusRow(name, "stopped"))
-    return rows
+    return [_classify(docker, container, name, by_service.get(name)) for name in KNOWN]
 
 
 def require_known(names: list[str]) -> list[str]:
@@ -245,3 +279,55 @@ def start(docker: Docker, container: str, names: list[str],
                     raise PdvError("could not start the exporter's second pane")
         started.append(name)
     return started
+
+
+def _backend_row(docker: Docker, container: str) -> StatusRow:
+    by_service = _windows_by_service(docker, container) or {}
+    return _classify(docker, container, "backend", by_service.get("backend"))
+
+
+def _ensure_backend(docker: Docker, container: str, environ: dict[str, str] | None,
+                    timeout: float) -> EnsureResult:
+    row = _backend_row(docker, container)
+    if row.state == "ready":
+        return EnsureResult("backend", "ready", 0, url=BACKEND_URL)
+    if row.state == "failed":
+        stop(docker, container, ["backend"])
+        start(docker, container, ["backend"], environ)
+    elif row.state == "stopped":
+        start(docker, container, ["backend"], environ)
+
+    deadline = time.monotonic() + timeout
+    while True:
+        row = _backend_row(docker, container)
+        if row.state == "ready":
+            return EnsureResult("backend", "ready", 0, url=BACKEND_URL)
+        if row.state == "failed":
+            return EnsureResult("backend", "failed", 4)
+        if row.state == "stopped":
+            return EnsureResult("backend", "failed", 4)
+        if time.monotonic() >= deadline:
+            return EnsureResult(
+                "backend", "starting", 5,
+                waiting_for=f"{BACKEND_URL}/readyz",
+            )
+        time.sleep(ENSURE_POLL)
+
+
+def ensure(docker: Docker, container: str, names: list[str],
+           environ: dict[str, str] | None = None,
+           timeout: float = DEFAULT_ENSURE_TIMEOUT) -> list[EnsureResult]:
+    """Start each service if needed and wait until ready (backend only for now)."""
+    names = require_known(names)
+    unsupported = [n for n in names if n not in ENSURE_READY]
+    if unsupported:
+        raise PdvError(
+            f"ensure readiness is only implemented for backend so far "
+            f"(not yet: {', '.join(unsupported)})",
+            2,
+        )
+    results = []
+    for name in names:
+        if name == "backend":
+            results.append(_ensure_backend(docker, container, environ, timeout))
+    return results
