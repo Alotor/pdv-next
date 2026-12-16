@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from pdv import devenv_dir, logs
@@ -26,6 +27,46 @@ class ParseSinceTest(unittest.TestCase):
         with self.assertRaises(PdvError) as cm:
             logs.parse_since("nope")
         self.assertEqual(cm.exception.status, 2)
+
+
+class TimestampFilterTest(unittest.TestCase):
+    def test_parse_line_time(self):
+        ts = logs.parse_line_time("[2026-12-16T14:07:00+0100] hello")
+        self.assertIsNotNone(ts)
+        self.assertEqual(ts.year, 2026)
+        self.assertEqual(logs.strip_line_timestamp("[2026-12-16T14:07:00+0100] hello"),
+                         "hello")
+        self.assertIsNone(logs.parse_line_time("no stamp"))
+
+    def test_lines_since_filters_by_timestamp(self):
+        now = datetime(2026, 12, 16, 14, 10, 0, tzinfo=timezone(timedelta(hours=1)))
+        lines = [
+            "[2026-12-16T14:00:00+0100] old",
+            "[2026-12-16T14:08:00+0100] recent",
+            "[2026-12-16T14:09:30+0100] newer",
+        ]
+        kept, used = logs.lines_since(lines, timedelta(minutes=5), now=now)
+        self.assertTrue(used)
+        self.assertEqual(kept, lines[1:])
+
+    def test_read_plain_since_with_timestamps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "svc.log"
+            path.write_text(
+                "[2026-12-16T14:00:00+0100] old\n"
+                "[2026-12-16T14:08:00+0100] recent\n"
+            )
+            now = datetime(2026, 12, 16, 14, 10, 0, tzinfo=timezone(timedelta(hours=1)))
+            text = logs.read_plain(path, since=timedelta(minutes=5), now=now)
+            self.assertIn("recent", text)
+            self.assertNotIn("old", text)
+
+    def test_read_plain_since_fallback_without_timestamps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "svc.log"
+            path.write_text("a\nb\nc\nd\ne\n")
+            text = logs.read_plain(path, since=timedelta(minutes=5), since_fallback_tail=2)
+            self.assertEqual(text, "d\ne\n")
 
 
 class DevenvLayoutTest(unittest.TestCase):
@@ -55,6 +96,19 @@ class SvcLogsTest(unittest.TestCase):
         self.assertIn("hello", out)
         self.assertNotIn("\x1b[", out)
         self.assertIn("world", out)
+
+    def test_since_filters_timestamped_lines(self):
+        log = devenv_dir.log_file(self.ws, "backend")
+        now = datetime.now().astimezone()
+        old = (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S%z")
+        recent = (now - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S%z")
+        log.write_text(f"[{old}] old\n[{recent}] recent\n")
+        r = FakeRunner().on(STATE, Result(0, "running\n"))
+        status, out, err = self.box.run(
+            r, "svc", "logs", "--ws", "1", "--since", "5m", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("recent", out)
+        self.assertNotIn("old", out)
 
     def test_missing_log(self):
         r = FakeRunner().on(STATE, Result(0, "running\n"))

@@ -113,6 +113,8 @@ class SvcStartTest(unittest.TestCase):
         self.assertIn("penpot", prep)
         pipe = [a for a in r.argvs() if PIPE(a)][0]
         self.assertTrue(any("stdbuf" in part for part in pipe))
+        self.assertTrue(any("date +" in part or "%Y-%m-%dT" in part for part in pipe),
+                        pipe)
 
     def test_skips_already_running(self):
         wins = windows_text((0, "frontend watch", 1))

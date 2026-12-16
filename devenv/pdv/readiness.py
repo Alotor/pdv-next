@@ -20,6 +20,8 @@ STORYBOOK_BUILDS = ("storybook",)
 # wasm: DONE after each cargo-watch rebuild; "cargo watch" marks the first build done.
 _WASM_READY = re.compile(r"(?m)^DONE$|cargo watch")
 _FRONTEND_TESTS_READY = re.compile(r"Ran \d+ tests")
+# vite build --watch (plugins-runtime): first successful build, then the watcher line.
+_PLUGINS_READY = re.compile(r"built in \d|watching for file changes")
 
 _BUILD_LINE = re.compile(r"^\[:(\w+)\] Build (completed|failure)\.(.*)$")
 
@@ -81,15 +83,21 @@ def last_shadow_builds(text: str) -> dict[str, BuildInfo]:
     return out
 
 
+def _plain_service_log(source: Path, service: str) -> str:
+    path = devenv_dir.log_file(source, service)
+    if not path.is_file():
+        return ""
+    text = logs.strip_ansi(path.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(logs.strip_line_timestamp(line) for line in text.splitlines())
+
+
 def _shadow_log_builds(docker: Docker, container: str, window: str,
                        source: Path | None, service: str) -> dict[str, BuildInfo]:
     if source is not None:
-        path = devenv_dir.log_file(source, service)
-        if path.is_file():
-            text = logs.strip_ansi(path.read_text(encoding="utf-8", errors="replace"))
-            builds = last_shadow_builds(text)
-            if builds:
-                return builds
+        text = _plain_service_log(source, service)
+        builds = last_shadow_builds(text)
+        if builds:
+            return builds
     text = tmux.capture_pane(docker, container, window) or ""
     return last_shadow_builds(text)
 
@@ -143,11 +151,9 @@ def port_probe(docker: Docker, container: str, url: str) -> Probe:
 def _service_text(docker: Docker, container: str, window: str,
                   source: Path | None, service: str) -> str:
     if source is not None:
-        path = devenv_dir.log_file(source, service)
-        if path.is_file():
-            text = logs.strip_ansi(path.read_text(encoding="utf-8", errors="replace"))
-            if text.strip():
-                return text
+        text = _plain_service_log(source, service)
+        if text.strip():
+            return text
     return tmux.capture_pane(docker, container, window) or ""
 
 
@@ -186,5 +192,7 @@ def probe(name: str, docker: Docker, container: str, window: str,
     if name == "frontend-tests":
         return log_probe(docker, container, window, source, name,
                          _FRONTEND_TESTS_READY, "test run")
-    # plugins: no port; the build:watch process staying busy is enough.
+    if name == "plugins":
+        return log_probe(docker, container, window, source, name,
+                         _PLUGINS_READY, "vite build")
     return Probe("ready")
