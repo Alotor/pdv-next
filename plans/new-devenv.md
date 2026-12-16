@@ -3577,7 +3577,7 @@ re-opened from zero.
 | Registry: `media-processor`, `wasm`, `plugins`, `frontend-tests` (start/stop/status/ensure + start-workspace.sh) | pdv-next #19 | frontend-tests `:test` build inside shadow |
 | Ensure needs (storybook / frontend-tests → frontend); exporter both panes piped + failed if either idle | pdv-next #20 | — |
 | Log line timestamps + `--since` filter; plugins ready_log (`built in` / `watching for file changes`) | pdv-next #21 | — |
-| `pdv svc restart [--clean]`; `/opt/cargo` in fix-permissions; `ws list` branch + cgroup `memory_mb` | this branch | warm frontend restart needs Penpot C1 (watch:app still clears); start from inside the container |
+| `pdv svc restart [--clean]`; `/opt/cargo` in fix-permissions; `ws list` branch + cgroup `memory_mb` | pdv-next #22 | warm frontend restart needs Penpot C1 (watch:app still clears); start from inside the container |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without
