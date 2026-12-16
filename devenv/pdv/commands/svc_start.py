@@ -11,18 +11,11 @@ def arguments(parser):
 
 
 def run(ctx, args):
-    n = ctx.ws(args.ws)
-    inst = ctx.instance(n)
-    state = ctx.docker.state(inst.container)
-    if state != "running":
-        raise PdvError(f"[{inst.name}] is not running"
-                       + ("." if state is None else f" (state: {state})."), 1)
-
+    inst, shell = ctx.require_svc(args.ws)
     wanted = services.require_known(args.names)
     expanded = services.with_needs(wanted)
     try:
-        started = services.start(ctx.docker, inst.container, wanted, ctx.environ,
-                                 source=inst.source_path)
+        started = services.start(shell, wanted, ctx.environ, source=inst.source_path)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 

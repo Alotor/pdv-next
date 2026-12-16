@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .. import agents, config_js, image, infra, remote_backend, services, tmux
 from ..command import Command, PdvError, add_ws
+from ..shell import DockerShell
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
 
@@ -174,11 +175,12 @@ def run(ctx, args):
             raise PdvError(f"--opencode-config {args.opencode_config} is not a directory", 2)
 
     state = docker.state(inst.container)
+    shell = DockerShell(docker, inst.container)
     if state == "running" and not args.recreate:
         print(f"[{inst.name}] already running.")
         image_notices(ctx, inst, state)
         print_info(inst, backend_uri)
-        return tmux.attach(docker, inst.container, parse_env_args(args.env)) if args.attach else 0
+        return tmux.attach(shell, parse_env_args(args.env)) if args.attach else 0
 
     name, email = host_git_identity(ctx.run, ctx.checkout, args.git_user_name, args.git_user_email)
     if not (name and email):
@@ -230,9 +232,11 @@ def run(ctx, args):
 
     if args.attach:
         print(f"[{inst.name}] waiting for the tmux session...")
-        if not tmux.wait_session(docker, inst.container):
+        # Container may have been recreated; use a fresh shell handle.
+        shell = DockerShell(docker, inst.container)
+        if not tmux.wait_session(shell):
             raise PdvError(f"[{inst.name}] the tmux session did not appear within 120 s")
-        return tmux.attach(docker, inst.container, parse_env_args(args.env))
+        return tmux.attach(shell, parse_env_args(args.env))
     return 0
 
 

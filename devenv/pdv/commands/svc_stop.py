@@ -11,15 +11,9 @@ def arguments(parser):
 
 
 def run(ctx, args):
-    n = ctx.ws(args.ws)
-    inst = ctx.instance(n)
-    state = ctx.docker.state(inst.container)
-    if state != "running":
-        raise PdvError(f"[{inst.name}] is not running"
-                       + ("." if state is None else f" (state: {state})."), 1)
-
+    inst, shell = ctx.require_svc(args.ws)
     try:
-        stopped = services.stop(ctx.docker, inst.container, args.names)
+        stopped = services.stop(shell, args.names)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 

@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import devenv_dir, logs, tmux
-from .docker import Docker
 from .instance import Ports
+from .shell import Shell
 
 # Inside the container (defaults.env / nginx / shadow-cljs.edn / start scripts).
 BACKEND_READYZ = "http://127.0.0.1:6060/readyz"
@@ -39,21 +39,21 @@ class Probe:
     waiting_for: str | None = None
 
 
-def http_up(docker: Docker, container: str, url: str, *, fail: bool = False) -> bool:
+def http_up(shell: Shell, url: str, *, fail: bool = False) -> bool:
     """True when curl reaches `url` (optionally requiring a 2xx with --fail)."""
     argv = ["curl", "--silent", "--max-time", "2", "--output", "/dev/null"]
     if fail:
         argv.insert(1, "--fail")
     argv.append(url)
-    return docker.exec(container, *argv, capture=True).ok
+    return shell.exec(*argv, capture=True).ok
 
 
-def backend_ready(docker: Docker, container: str) -> bool:
-    return http_up(docker, container, BACKEND_READYZ, fail=True)
+def backend_ready(shell: Shell) -> bool:
+    return http_up(shell, BACKEND_READYZ, fail=True)
 
 
-def shadow_http_up(docker: Docker, container: str) -> bool:
-    return http_up(docker, container, SHADOW_HTTP)
+def shadow_http_up(shell: Shell) -> bool:
+    return http_up(shell, SHADOW_HTTP)
 
 
 def last_shadow_builds(text: str) -> dict[str, BuildInfo]:
@@ -91,22 +91,22 @@ def _plain_service_log(source: Path, service: str) -> str:
     return "\n".join(logs.strip_line_timestamp(line) for line in text.splitlines())
 
 
-def _shadow_log_builds(docker: Docker, container: str, window: str,
+def _shadow_log_builds(shell: Shell, window: str,
                        source: Path | None, service: str) -> dict[str, BuildInfo]:
     if source is not None:
         text = _plain_service_log(source, service)
         builds = last_shadow_builds(text)
         if builds:
             return builds
-    text = tmux.capture_pane(docker, container, window) or ""
+    text = tmux.capture_pane(shell, window) or ""
     return last_shadow_builds(text)
 
 
-def _shadow_probe(docker: Docker, container: str, window: str, source: Path | None,
+def _shadow_probe(shell: Shell, window: str, source: Path | None,
                   service: str, builds_needed: tuple[str, ...], http_url: str) -> Probe:
-    if not http_up(docker, container, http_url):
+    if not http_up(shell, http_url):
         return Probe("starting", waiting_for=http_url)
-    builds = _shadow_log_builds(docker, container, window, source, service)
+    builds = _shadow_log_builds(shell, window, source, service)
     missing = [name for name in builds_needed if name not in builds]
     if missing:
         return Probe("starting", waiting_for="shadow builds " + ", ".join(f":{n}" for n in missing))
@@ -118,19 +118,19 @@ def _shadow_probe(docker: Docker, container: str, window: str, source: Path | No
     return Probe("ready", build={"status": "ok"})
 
 
-def frontend_probe(docker: Docker, container: str, window: str,
+def frontend_probe(shell: Shell, window: str,
                    source: Path | None = None) -> Probe:
-    return _shadow_probe(docker, container, window, source, "frontend",
+    return _shadow_probe(shell, window, source, "frontend",
                          FRONTEND_BUILDS, SHADOW_HTTP)
 
 
-def storybook_probe(docker: Docker, container: str, window: str,
+def storybook_probe(shell: Shell, window: str,
                     source: Path | None, storybook_port: int) -> Probe:
     # Storybook UI on 3451 (+ offset); cljs may still log [:storybook] Build….
     url = f"http://127.0.0.1:{storybook_port}"
-    if not http_up(docker, container, url):
+    if not http_up(shell, url):
         return Probe("starting", waiting_for=url)
-    builds = _shadow_log_builds(docker, container, window, source, "storybook")
+    builds = _shadow_log_builds(shell, window, source, "storybook")
     # UI up is enough when the cljs build lines are not in this log yet.
     if not any(name in builds for name in STORYBOOK_BUILDS):
         return Probe("ready", build={"status": "ok"})
@@ -142,57 +142,57 @@ def storybook_probe(docker: Docker, container: str, window: str,
     return Probe("ready", build={"status": "ok"})
 
 
-def port_probe(docker: Docker, container: str, url: str) -> Probe:
-    if http_up(docker, container, url):
+def port_probe(shell: Shell, url: str) -> Probe:
+    if http_up(shell, url):
         return Probe("ready")
     return Probe("starting", waiting_for=url)
 
 
-def _service_text(docker: Docker, container: str, window: str,
+def _service_text(shell: Shell, window: str,
                   source: Path | None, service: str) -> str:
     if source is not None:
         text = _plain_service_log(source, service)
         if text.strip():
             return text
-    return tmux.capture_pane(docker, container, window) or ""
+    return tmux.capture_pane(shell, window) or ""
 
 
-def log_probe(docker: Docker, container: str, window: str, source: Path | None,
+def log_probe(shell: Shell, window: str, source: Path | None,
               service: str, pattern: re.Pattern[str], waiting_for: str) -> Probe:
-    text = _service_text(docker, container, window, source, service)
+    text = _service_text(shell, window, source, service)
     if pattern.search(text):
         return Probe("ready")
     return Probe("starting", waiting_for=waiting_for)
 
 
-def probe(name: str, docker: Docker, container: str, window: str,
+def probe(name: str, shell: Shell, window: str,
           source: Path | None = None, ports: Ports | None = None) -> Probe:
     """Classify a live (busy) service window."""
     if name == "backend":
-        if backend_ready(docker, container):
+        if backend_ready(shell):
             return Probe("ready")
         return Probe("starting", waiting_for=f"{BACKEND_READYZ}")
     if name == "frontend":
-        return frontend_probe(docker, container, window, source=source)
+        return frontend_probe(shell, window, source=source)
     if name == "storybook":
         port = ports.storybook if ports is not None else 3451
-        return storybook_probe(docker, container, window, source, port)
+        return storybook_probe(shell, window, source, port)
     if name == "exporter":
-        return port_probe(docker, container, EXPORTER_HTTP)
+        return port_probe(shell, EXPORTER_HTTP)
     if name == "mcp":
         port = ports.mcp if ports is not None else 4401
-        return port_probe(docker, container, f"http://127.0.0.1:{port}/mcp")
+        return port_probe(shell, f"http://127.0.0.1:{port}/mcp")
     if name == "serena":
-        return port_probe(docker, container, SERENA_HTTP)
+        return port_probe(shell, SERENA_HTTP)
     if name == "media-processor":
-        return port_probe(docker, container, MEDIA_PROCESSOR_HTTP)
+        return port_probe(shell, MEDIA_PROCESSOR_HTTP)
     if name == "wasm":
-        return log_probe(docker, container, window, source, name,
+        return log_probe(shell, window, source, name,
                          _WASM_READY, "wasm build / cargo watch")
     if name == "frontend-tests":
-        return log_probe(docker, container, window, source, name,
+        return log_probe(shell, window, source, name,
                          _FRONTEND_TESTS_READY, "test run")
     if name == "plugins":
-        return log_probe(docker, container, window, source, name,
+        return log_probe(shell, window, source, name,
                          _PLUGINS_READY, "vite build")
     return Probe("ready")

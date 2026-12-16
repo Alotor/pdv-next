@@ -47,19 +47,14 @@ def ensure_urls(inst) -> dict[str, str]:
 
 
 def run(ctx, args):
-    n = ctx.ws(args.ws)
-    inst = ctx.instance(n)
-    state = ctx.docker.state(inst.container)
-    if state != "running":
-        raise PdvError(f"[{inst.name}] is not running"
-                       + ("." if state is None else f" (state: {state})."), 1)
+    inst, shell = ctx.require_svc(args.ws)
 
     if args.timeout <= 0:
         raise PdvError("--timeout must be positive", 2)
 
     wanted = services.require_known(args.names)
     try:
-        results = services.ensure(ctx.docker, inst.container, wanted, ctx.environ,
+        results = services.ensure(shell, wanted, ctx.environ,
                                   timeout=args.timeout, urls=ensure_urls(inst),
                                   source=inst.source_path, ports=inst.ports)
     except KeyboardInterrupt:

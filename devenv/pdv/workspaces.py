@@ -116,8 +116,9 @@ def _down_row(inst: Instance, docker: Docker, state: str,
 
 
 def _running_row(inst: Instance, docker: Docker, branch: str | None) -> WorkspaceRow:
+    from .shell import DockerShell
     mem_mb, lim_mb = _memory(docker, inst.container)
-    rows = services.status_rows(docker, inst.container,
+    rows = services.status_rows(DockerShell(docker, inst.container),
                                 source=inst.source_path, ports=inst.ports)
     if rows is None:
         return WorkspaceRow(
