@@ -1,5 +1,6 @@
 import unittest
 
+from pdv import jvm
 from pdv.runner import Result
 from pdv import services
 
@@ -45,7 +46,8 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(env_of(start), {"PENPOT_TMUX_ATTACH": "false",
                                          "PENPOT_DEVENV_FRONTEND_HEAP": "1152m",
                                          "PENPOT_DEVENV_EXPORTER_HEAP": "1152m",
-                                         "PENPOT_DEVENV_TEST_HEAP": "1536m"})
+                                         "PENPOT_DEVENV_TEST_HEAP": "1536m",
+                                         "PENPOT_DEVENV_EXPORTER_JVM_OPTS": jvm.EXPORTER_GC})
         self.assertIn("https://localhost:13449", out)
 
     def test_the_test_database_is_created_when_missing(self):

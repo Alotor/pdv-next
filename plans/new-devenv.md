@@ -3521,7 +3521,7 @@ and A, each when its checks pass. No track edits `manage.sh`.
 | Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory. The backend has none by default (D41). This holds for starts by pdv; `manage.sh` keeps today's sizes (D42) |
 | A limit from outside wins (track B) | with `JAVA_OPTS="-Xmx2g"` set before the start, `jcmd <pid> VM.flags` shows `MaxHeapSize` of 2 GiB on the backend and on the shadow-cljs JVMs |
 | The limits pass the agreed thresholds (track B) | the thresholds of phase 1, measured on the reference machine: peak memory, cold start time to an editor with a file open, a real export, the frontend, backend and common tests, with no `OutOfMemoryError` in any log |
-| The shadow-cljs JVMs give memory back (track B) | `jcmd <pid> GC.heap_info` ten minutes after the cold compile: committed heap within 1.5 times the used heap (today about 2.5 times) |
+| The exporter's shadow-cljs JVM gives memory back (track B) | `jcmd <pid> GC.heap_info` ten minutes after the cold compile: the exporter's committed heap within 1.5 times the used heap (on G1 about 2.3 times). The frontend's keeps its compiled builds live and stays on G1, bounded by its limit (D44) |
 | The cache setting works (track C) | default: a restart recompiles everything, as today. With `auto`: a second start with the same dependencies compiles a handful of files and is usable in under a minute, also after a branch switch that changes none of them; after a change to `deps.edn` or the lockfile it is cold again |
 | Andrey's setup works | `pdv ws start --workdir <his folder> --opencode-config <his directory> --services ''` gives him a shell with his projects and his opencode configuration, as `manage.sh` does today; he tries it before the release |
 
@@ -3857,7 +3857,7 @@ devenv image, and stays on the reference and rootless machines.
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
 | Changes to Penpot's scripts | Each sits behind a variable whose default is today's behaviour; pdv sets the variables (D43). |
-| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). |
+| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
@@ -4154,6 +4154,23 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   768m, the lowest limit tried, so pdv gives them 1152m (D42). The backend
   failed the import at 768m, 1g and 1536m, and saved at most 253 MiB at
   rest under any limit, so it has no default.
+
+- **0.3, the collectors: answered** (2026-12-16, D44;
+  `measurements/2026-12-16/gc-spike/`). One cold start per collector on
+  both shadow-cljs JVMs, with pdv's 1152m limits; the heap read about 12
+  minutes after the compile.
+
+  | Collector | Exporter: committed / used; RSS at rest | Frontend: committed / used; RSS at rest | Frontend builds done |
+  |---|---|---|---|
+  | G1 | 799 / 342 MiB; 1325 MiB | 1140 / 889 MiB; 1779 MiB | 171 s |
+  | G1, periodic collection every 60 s | 808 / 170 MiB; 1322 MiB | 1124 / 1025 MiB; 1748 MiB | 181 s |
+  | ZGC, uncommit after 60 s | 244 / 228 MiB; 882 MiB | 1064 / 966 MiB; 1880 MiB | 207 s |
+  | Shenandoah, uncommit after 60 s | 155 / 153 MiB; 634 MiB | 982 / 961 MiB; 1617 MiB | 213 s |
+
+  G1's periodic collection does not uncommit. ZGC and Shenandoah do,
+  and slow the frontend's compile past D37's 15%. The exporter's JVM,
+  idle after its compile, goes on Shenandoah; the frontend's, whose
+  heap stays live, stays on G1.
 
 **Before phase 3**
 

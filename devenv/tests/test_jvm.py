@@ -1,6 +1,6 @@
 import unittest
 
-from pdv import heap
+from pdv import jvm
 
 from .fake import Sandbox, has
 from .test_more_commands import running
@@ -8,6 +8,7 @@ from .test_ws_start import detached_execs, env_of, fresh_runner
 
 FRONTEND, EXPORTER, BACKEND, TEST = ("PENPOT_DEVENV_FRONTEND_HEAP", "PENPOT_DEVENV_EXPORTER_HEAP",
                                      "PENPOT_DEVENV_BACKEND_HEAP", "PENPOT_DEVENV_TEST_HEAP")
+EXPORTER_OPTS = "PENPOT_DEVENV_EXPORTER_JVM_OPTS"
 
 
 def exec_env(argv):
@@ -17,13 +18,23 @@ def exec_env(argv):
 
 class DefaultsTest(unittest.TestCase):
     def test_the_shadow_cljs_jvms_get_a_limit_and_the_backend_none(self):
-        self.assertEqual(dict(heap.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m"})
+        self.assertEqual(dict(jvm.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m",
+                                                  EXPORTER_OPTS: jvm.EXPORTER_GC})
+
+    def test_the_exporter_alone_gets_shenandoah(self):
+        self.assertIn("-XX:+UseShenandoahGC", jvm.EXPORTER_GC)
+        self.assertNotIn("PENPOT_DEVENV_FRONTEND_JVM_OPTS", jvm.DEFAULTS)
+
+    def test_the_variables_penpots_scripts_read(self):
+        self.assertTrue(jvm.is_setting(BACKEND))
+        self.assertTrue(jvm.is_setting("PENPOT_DEVENV_FRONTEND_JVM_OPTS"))
+        self.assertFalse(jvm.is_setting("PENPOT_DEVENV_SERVICES"))
 
     def test_a_variable_the_caller_set_is_left_alone_even_empty(self):
-        self.assertEqual(heap.defaults({FRONTEND: "2g", EXPORTER: "", TEST: "2g"}), [])
+        self.assertEqual(jvm.defaults({FRONTEND: "2g", EXPORTER: "", TEST: "2g", EXPORTER_OPTS: ""}), [])
 
     def test_a_given_key_is_left_alone(self):
-        self.assertEqual(heap.defaults({}, {FRONTEND}), [(EXPORTER, "1152m"), (TEST, "1536m")])
+        self.assertEqual(jvm.defaults({}, {FRONTEND, EXPORTER_OPTS}), [(EXPORTER, "1152m"), (TEST, "1536m")])
 
 
 class WsStartHeapTest(unittest.TestCase):
@@ -59,7 +70,8 @@ class WsExecHeapTest(unittest.TestCase):
         box, r = Sandbox(), running()
         box.run(r, "ws", "exec", "--ws", "1", "--", "true", env={BACKEND: "2g", FRONTEND: "3g"})
         env = exec_env(r.find(has("bash", "-c"))[0].argv)
-        self.assertEqual(env, {BACKEND: "2g", FRONTEND: "3g", EXPORTER: "1152m", TEST: "1536m"})
+        self.assertEqual(env, {BACKEND: "2g", FRONTEND: "3g", EXPORTER: "1152m", TEST: "1536m",
+                               EXPORTER_OPTS: jvm.EXPORTER_GC})
 
 
 if __name__ == "__main__":

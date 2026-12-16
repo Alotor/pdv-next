@@ -1,0 +1,12 @@
+{
+  "g1": {},
+  "g1-periodic": {
+    "PENPOT_DEVENV_SPIKE_SHADOW_OPTS": "-XX:G1PeriodicGCInterval=60000"
+  },
+  "zgc": {
+    "PENPOT_DEVENV_SPIKE_SHADOW_OPTS": "-XX:+UseZGC -XX:ZUncommitDelay=60"
+  },
+  "shenandoah": {
+    "PENPOT_DEVENV_SPIKE_SHADOW_OPTS": "-XX:+UseShenandoahGC -XX:+UnlockExperimentalVMOptions -XX:ShenandoahUncommitDelay=60000 -XX:ShenandoahGuaranteedGCInterval=60000"
+  }
+}

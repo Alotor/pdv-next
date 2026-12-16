@@ -972,3 +972,38 @@ D42 applied the same idea to the heap limits.
 **Left out.** Changing a script's default when the new behaviour is
 clearly better: it would change `manage.sh`'s starts with no way back
 short of editing the script.
+
+## D44. The exporter's shadow-cljs JVM runs on Shenandoah; the frontend's stays on G1
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.9, 7, 8 and 9;
+`new-devenv-release-1.md`, B2 and the variables; `README.md`;
+`devenv/pdv/jvm.py`, which `heap.py` became. Measured in
+`measurements/2026-12-16/gc-spike/`.
+
+Spike 0.3 tried four collectors on both shadow-cljs JVMs, at pdv's
+1152m limits. G1's periodic collection empties the exporter's heap but
+keeps it committed. ZGC and Shenandoah give it back, to within 1.1
+times the used heap, but slow the frontend's cold compile by 21% and
+25%, past D37's 15%.
+
+The two JVMs differ. The exporter's is idle once compiled, and most of
+its heap is garbage: Shenandoah takes its RSS at rest from 1325 to
+634 MiB, for a compile 9 s slower that nothing waits for. The
+frontend's keeps its compiled builds live, about 950 MiB of its 1152m:
+Shenandoah saves 162 MiB there and costs 42 s on every cold start.
+
+So pdv gives the exporter's JVM Shenandoah, through
+`PENPOT_DEVENV_EXPORTER_JVM_OPTS`, and leaves the frontend's on G1,
+bounded by its heap limit. Following D43, `frontend/scripts/watch` and
+`exporter/scripts/watch` read `PENPOT_DEVENV_FRONTEND_JVM_OPTS` and
+`PENPOT_DEVENV_EXPORTER_JVM_OPTS` only when set. The backend already
+runs on Shenandoah and gives its heap back (D34): at rest it commits
+about 430 MiB of heap.
+
+**Why.** It takes about 0.7 GiB per workspace where memory is held for
+nothing, without delaying the editor.
+
+**Left out.**
+- Shenandoah or ZGC for the frontend too: 0.16 GiB at most, for 21–25%
+  on every cold compile.
+- G1's periodic collection: it does not uncommit here.
