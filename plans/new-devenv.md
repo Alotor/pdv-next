@@ -3578,7 +3578,7 @@ re-opened from zero.
 | Ensure needs (storybook / frontend-tests → frontend); exporter both panes piped + failed if either idle | pdv-next #20 | — |
 | Log line timestamps + `--since` filter; plugins ready_log (`built in` / `watching for file changes`) | pdv-next #21 | — |
 | `pdv svc restart [--clean]`; `/opt/cargo` in fix-permissions; `ws list` branch + cgroup `memory_mb` | pdv-next #22 | warm frontend restart needs Penpot C1 (watch:app still clears) |
-| `pdv svc` from inside the container (local exec via `/.dockerenv`; refuse `ws` / `image`) | this branch | Penpot bashrc PATH (1.36) so `pdv` is on PATH in the image |
+| `pdv svc` from inside the container (local exec via `/.dockerenv`; refuse `ws` / `image`) | pdv-next #23 | Penpot bashrc PATH (1.36) so `pdv` is on PATH in the image |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without
