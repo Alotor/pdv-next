@@ -45,6 +45,7 @@ this repository, not in Penpot (D39).
 |---|---|
 | `pdv/commands/ws_start.py` | `pdv ws start`: image, network, copy, infra, test database, container, remote backend, tmux session, URLs |
 | `pdv/commands/ws_list.py` | `pdv ws list` |
+| `pdv/commands/ws_status.py` | `pdv ws status` |
 | `pdv/commands/ws_stop.py` | `pdv ws stop`, `pdv ws stop --all` |
 | `pdv/commands/ws_attach.py` | `pdv ws attach` |
 | `pdv/commands/ws_logs.py` | `pdv ws logs` |

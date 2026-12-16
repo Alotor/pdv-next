@@ -84,6 +84,15 @@ def _running_row(inst: Instance, docker: Docker) -> WorkspaceRow:
     )
 
 
+def row(ctx: Context, n: int) -> WorkspaceRow | None:
+    """The row of wsN, or None when it has no container."""
+    inst = ctx.instance(n)
+    state = ctx.docker.state(inst.container)
+    if state is None:
+        return None
+    return _running_row(inst, ctx.docker) if state == "running" else _down_row(inst, ctx.docker, state)
+
+
 def list_rows(ctx: Context) -> list[WorkspaceRow]:
     """One row per workspace that has a container, highest number last."""
     docker = ctx.docker

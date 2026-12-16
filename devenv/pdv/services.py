@@ -27,6 +27,9 @@ KNOWN = (
     "media-processor", "wasm", "plugins", "frontend-tests",
 )
 
+# Short names accepted wherever a service is named.
+ALIASES = {"front": "frontend", "back": "backend"}
+
 ENSURE_READY = frozenset(KNOWN)
 
 BACKEND_URL = "http://127.0.0.1:6060"
@@ -158,6 +161,7 @@ def parse(raw: str) -> tuple[list[str], bool]:
     unknown: set[str] = set()
     for part in (p.strip() for p in raw.split(",") if p.strip()):
         name, sep, mode = part.partition(":")
+        name = ALIASES.get(name, name)
         if sep:
             if name == "backend" and mode == "remote":
                 remote_backend = True
@@ -264,7 +268,8 @@ def status_rows(docker: Docker, container: str,
 
 
 def require_known(names: list[str]) -> list[str]:
-    """Deduped known service names, or raise on an unknown one."""
+    """Deduped known service names, aliases resolved, or raise on an unknown one."""
+    names = [ALIASES.get(n, n) for n in names]
     unknown = sorted({n for n in names if n not in KNOWN})
     if unknown:
         raise PdvError(f"unknown service{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)} "

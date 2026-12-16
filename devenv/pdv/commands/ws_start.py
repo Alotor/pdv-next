@@ -24,7 +24,10 @@ def arguments(parser):
     parser.add_argument("--services", metavar="LIST",
                         help="start exactly these services (comma-separated); "
                              "an empty LIST starts none. Known: "
-                             + ", ".join(services.KNOWN) + ", backend:remote")
+                             + ", ".join(services.KNOWN) + ", backend:remote; "
+                             + ", ".join(f"{a} for {n}" for a, n in services.ALIASES.items()))
+    parser.add_argument("--no-services", action="store_true",
+                        help="start no service: the container and a shell, as --services ''")
     parser.add_argument("--backend-uri", metavar="URL",
                         help="use a deployed backend at URL instead of a local one "
                              "(implies no backend window; use with --services)")
@@ -55,7 +58,12 @@ def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
     The list comes from --services, or else from the caller's PENPOT_DEVENV_SERVICES.
     """
     uri = remote_backend.normalize_uri(args.backend_uri) if args.backend_uri else None
-    raw = args.services if args.services is not None else environ.get(services.VARIABLE)
+    if args.no_services:
+        if args.services is not None:
+            raise PdvError("--no-services and --services cannot be used together", 2)
+        raw = ""
+    else:
+        raw = args.services if args.services is not None else environ.get(services.VARIABLE)
     if raw is None:
         if uri:
             raise PdvError("--backend-uri needs --services (e.g. frontend,backend:remote); "

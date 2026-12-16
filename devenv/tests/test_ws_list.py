@@ -111,3 +111,35 @@ class WsListTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WsStatusTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def test_a_running_workspace_shows_its_services(self):
+        r = (FakeRunner()
+             .on(STATE, Result(0, "running\n"))
+             .on(HAS, returncode=0)
+             .on(LIST, stdout="0\tbackend\t1\n")
+             .on(PANES_DEAD, stdout="0\n")
+             .on(PANES_PID, stdout="4242\n")
+             .on(BUSY, Result(0))
+             .on(READYZ, Result(0)))
+        status, out, err = self.box.run(r, "ws", "status", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws1]  running", out)
+        self.assertRegex(out, r"backend\s+ready")
+
+    def test_a_stopped_workspace_exits_1(self):
+        r = FakeRunner().on(STATE, Result(0, "exited\n")).on(EXIT, Result(0, "0\n"))
+        status, out, _ = self.box.run(r, "ws", "status", "--ws", "1")
+        self.assertEqual(status, 1)
+        self.assertIn("[ws1]  exited (exit 0)", out)
+
+    def test_no_container(self):
+        r = FakeRunner().on(STATE, Result(1))
+        status, out, _ = self.box.run(r, "ws", "status", "--ws", "1", "--json")
+        self.assertEqual(status, 1)
+        self.assertEqual(json.loads(out)["state"], "absent")

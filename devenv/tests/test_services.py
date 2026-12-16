@@ -18,6 +18,10 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(services.parse("backend, frontend, backend"),
                          (["backend", "frontend"], False))
 
+    def test_aliases_name_the_frontend_and_the_backend(self):
+        self.assertEqual(services.parse("front,back")[0], ["frontend", "backend"])
+        self.assertEqual(services.require_known(["front", "frontend"]), ["frontend"])
+
     def test_unknown_names(self):
         with self.assertRaises(PdvError) as cm:
             services.parse("frontend,nope")
@@ -181,6 +185,18 @@ class SelectionTest(unittest.TestCase):
         status, _, err = self.start(r, "--services", "storybook,backend")
         self.assertEqual(status, 0, err)
         self.assertEqual(env_of(detached_execs(r)[0])["PENPOT_DEVENV_SERVICES"], "frontend,storybook,backend")
+
+    def test_no_services_starts_none(self):
+        self.branch()
+        r = self.runner()
+        status, _, err = self.start(r, "--no-services")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(env_of(detached_execs(r)[0])["PENPOT_DEVENV_SERVICES"], "")
+
+    def test_no_services_and_services_together_is_a_usage_error(self):
+        status, _, err = self.start(self.runner(), "--no-services", "--services", "frontend")
+        self.assertEqual(status, 2)
+        self.assertIn("cannot be used together", err)
 
     def test_a_running_workspace_says_the_selection_waits_for_the_next_start(self):
         r = fresh_runner(state="running")

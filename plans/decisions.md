@@ -1143,3 +1143,29 @@ unused after the release.
   image runs it.
 - A message when pdv falls back to its own script: the two scripts open
   the same windows, so the choice is not the user's to act on.
+
+## D50. `pdv ws status`, `--no-services` and the aliases `front` and `back`
+
+Date: 2026-12-16. Where: the README; `devenv/pdv/services.py`,
+`devenv/pdv/commands/ws_start.py`, `devenv/pdv/commands/ws_status.py`.
+
+From a read of the walkthrough. `pdv ws status` shows one workspace as
+`pdv ws list` shows each: the container's state and, when it runs, the
+service rows of `pdv svc status`; `pdv svc status` stays, for the
+services alone. `pdv ws start --no-services` starts none, as
+`--services ''` does. `front` and `back` stand for `frontend` and
+`backend` wherever a service is named.
+
+**Why.** A workspace's state is asked for by workspace, and `ws list`
+gave it only for all of them. `--services ''` is hard to type and to
+read. The two services named most often get short names.
+
+**Left out.**
+- Renaming `pdv svc status` to `pdv ws status`: the plan names `svc`
+  for the service commands (section 5.4), and the two answer different
+  questions.
+- A `workspaces` key in pdv's config file: `manage.sh` would not read
+  it, and the two would look for the copies in different places.
+  `PENPOT_WORKSPACES_DIR` is read by both.
+- A fork as ws0: ws0 is the main checkout; a fork gets a wsN slot that
+  links to it, which pdv already supports.
