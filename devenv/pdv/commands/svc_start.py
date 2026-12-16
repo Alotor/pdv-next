@@ -20,7 +20,8 @@ def run(ctx, args):
 
     wanted = services.require_known(args.names)
     try:
-        started = services.start(ctx.docker, inst.container, wanted, ctx.environ)
+        started = services.start(ctx.docker, inst.container, wanted, ctx.environ,
+                                 source=inst.source_path)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 

@@ -17,6 +17,9 @@ PANES_DEAD = lambda a: (a[:2] == ["docker", "exec"] and "list-panes" in a
 PANES_PID = lambda a: (a[:2] == ["docker", "exec"] and "list-panes" in a
                        and "#{pane_pid}" in a)  # noqa: E731
 BUSY = lambda a: a[:2] == ["docker", "exec"] and "pane-busy" in a  # noqa: E731
+PIPE = lambda a: a[:2] == ["docker", "exec"] and "pipe-pane" in a  # noqa: E731
+LOG_PREP = lambda a: (a[:2] == ["docker", "exec"] and "bash" in a
+                      and ".devenv/logs" in " ".join(a))  # noqa: E731
 
 
 def windows_text(*pairs):
@@ -30,7 +33,8 @@ def base_runner(state="running", windows=None):
         r.on(HAS, returncode=1)
     else:
         r.on(HAS, returncode=0).on(LIST, stdout=windows)
-    # start() waits until the pane looks busy after send-keys.
+    # start() prepares the log, pipes the pane, then waits until busy.
+    r.on(LOG_PREP, Result(0)).on(PIPE, Result(0))
     r.on(PANES_DEAD, stdout="0\n").on(PANES_PID, stdout="4242\n").on(BUSY, Result(0))
     return r
 
@@ -140,11 +144,13 @@ class SvcStartTest(unittest.TestCase):
             return Result(0, windows_text((0, "shell", 1)) if created["done"] else "")
 
         r.on(has, on_has).on(new_session, on_new_session).on(list_w, on_list)
+        r.on(LOG_PREP, Result(0)).on(PIPE, Result(0))
         r.on(PANES_DEAD, stdout="0\n").on(PANES_PID, stdout="4242\n").on(BUSY, Result(0))
         status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "backend")
         self.assertEqual(status, 0, err)
         self.assertIn("started backend", out)
         self.assertTrue([a for a in r.argvs() if new_session(a)])
+        self.assertTrue([a for a in r.argvs() if PIPE(a)])
 
 
 class RequireKnownTest(unittest.TestCase):

@@ -1,0 +1,87 @@
+"""Service log files under `.devenv/logs/` (tmux pipe-pane)."""
+
+import re
+import time
+from datetime import timedelta
+from pathlib import Path
+
+from . import devenv_dir, tmux
+from .command import PdvError
+from .docker import Docker
+
+# CSI / OSC / CR — enough to make shadow-cljs / clojure lines readable.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r")
+
+_DURATION = re.compile(r"^(\d+)([smhd])$")
+_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+
+# No per-line timestamps yet; --since keeps a size-scaled tail.
+_SINCE_TAIL = {
+    "s": 80,
+    "m": 200,
+    "h": 800,
+    "d": 2000,
+}
+
+
+def strip_ansi(text: str) -> str:
+    return _ANSI.sub("", text)
+
+
+def parse_since(raw: str) -> tuple[timedelta, int]:
+    """Duration and a suggested tail line count until logs carry timestamps."""
+    m = _DURATION.fullmatch(raw.strip())
+    if not m:
+        raise PdvError(f"invalid --since value: '{raw}' (expected e.g. 5m, 2h, 30s)", 2)
+    n, unit = int(m.group(1)), m.group(2)
+    return timedelta(seconds=n * _UNITS[unit]), max(_SINCE_TAIL[unit], n * 4)
+
+
+def rotate_and_pipe(docker: Docker, container: str, name: str, window: str) -> None:
+    """Start a fresh log file in the container and attach pipe-pane to it."""
+    log = devenv_dir.container_log(name)
+    prev = f"{log}.1"
+    script = (
+        f'mkdir -p "{devenv_dir.CONTAINER_LOG_DIR}" && '
+        f'if [ -f "{log}" ]; then mv -f "{log}" "{prev}"; fi && '
+        f': > "{log}"'
+    )
+    r = docker.exec(container, "bash", "-c", script, capture=True)
+    if not r.ok:
+        raise PdvError(f"could not prepare the log for {name}: {r.stderr or r.stdout}")
+    if not tmux.pipe_pane(docker, container, window, log):
+        raise PdvError(f"could not attach pipe-pane for {name}")
+
+
+def read_plain(path: Path, *, tail: int | None = None) -> str:
+    """Log text with escapes stripped; optional last-N-lines tail."""
+    if not path.is_file():
+        return ""
+    text = strip_ansi(path.read_text(encoding="utf-8", errors="replace"))
+    lines = text.splitlines()
+    if tail is not None:
+        lines = lines[-tail:]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def follow(path: Path, *, tail: int | None = None) -> None:
+    """Print existing tail, then new log lines until interrupted."""
+    printed = read_plain(path, tail=tail)
+    if printed:
+        print(printed, end="" if printed.endswith("\n") else "\n")
+    offset = path.stat().st_size if path.is_file() else 0
+    while True:
+        time.sleep(0.4)
+        if not path.is_file():
+            continue
+        size = path.stat().st_size
+        if size < offset:
+            offset = 0
+        if size == offset:
+            continue
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            fh.seek(offset)
+            chunk = strip_ansi(fh.read())
+            offset = fh.tell()
+        if chunk:
+            print(chunk, end="" if chunk.endswith("\n") else "\n", flush=True)

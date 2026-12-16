@@ -2,8 +2,9 @@
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
-from . import tmux
+from . import devenv_dir, logs, tmux
 from .docker import Docker
 
 # Inside the container (defaults.env / nginx / shadow-cljs.edn).
@@ -67,18 +68,27 @@ def last_shadow_builds(text: str) -> dict[str, BuildInfo]:
     return out
 
 
-def frontend_builds(docker: Docker, container: str, window: str) -> dict[str, BuildInfo]:
-    """Shadow build outcomes from the frontend watcher's tmux pane."""
+def frontend_builds(docker: Docker, container: str, window: str,
+                    source: Path | None = None) -> dict[str, BuildInfo]:
+    """Shadow build outcomes from the log file, or the pane as a fallback."""
+    if source is not None:
+        path = devenv_dir.log_file(source, "frontend")
+        if path.is_file():
+            text = logs.strip_ansi(path.read_text(encoding="utf-8", errors="replace"))
+            builds = last_shadow_builds(text)
+            if builds:
+                return builds
     text = tmux.capture_pane(docker, container, window) or ""
     return last_shadow_builds(text)
 
 
-def frontend_probe(docker: Docker, container: str, window: str
+def frontend_probe(docker: Docker, container: str, window: str,
+                   source: Path | None = None
                    ) -> tuple[str, dict | None, str | None]:
     """Classify a live frontend window: starting | ready, plus build JSON and waiting_for."""
     if not shadow_http_up(docker, container):
         return "starting", None, SHADOW_HTTP
-    builds = frontend_builds(docker, container, window)
+    builds = frontend_builds(docker, container, window, source=source)
     missing = [name for name in FRONTEND_BUILDS if name not in builds]
     if missing:
         return "starting", None, "shadow builds " + ", ".join(f":{n}" for n in missing)

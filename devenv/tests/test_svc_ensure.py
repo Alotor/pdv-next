@@ -20,6 +20,9 @@ CAPTURE = lambda a: a[:2] == ["docker", "exec"] and "capture-pane" in a  # noqa:
 NEW = lambda a: a[:2] == ["docker", "exec"] and "new-window" in a  # noqa: E731
 SEND = lambda a: a[:2] == ["docker", "exec"] and "send-keys" in a  # noqa: E731
 KILL = lambda a: a[:2] == ["docker", "exec"] and "kill-window" in a  # noqa: E731
+PIPE = lambda a: a[:2] == ["docker", "exec"] and "pipe-pane" in a  # noqa: E731
+LOG_PREP = lambda a: (a[:2] == ["docker", "exec"] and "bash" in a
+                      and ".devenv/logs" in " ".join(a))  # noqa: E731
 
 PANE_OK = (
     "[:main] Build completed. (1 files, 0 warnings, 0.1s)\n"
@@ -34,7 +37,9 @@ def windows_text(*pairs):
 def with_panes(r, *, busy=True):
     return (r.on(PANES_DEAD, stdout="0\n")
              .on(PANES_PID, stdout="4242\n")
-             .on(BUSY, Result(0) if busy else Result(1)))
+             .on(BUSY, Result(0) if busy else Result(1))
+             .on(LOG_PREP, Result(0))
+             .on(PIPE, Result(0)))
 
 
 class SvcEnsureTest(unittest.TestCase):
@@ -148,6 +153,8 @@ class SvcEnsureTest(unittest.TestCase):
              .on(PANES_DEAD, stdout="0\n")
              .on(PANES_PID, stdout="4242\n")
              .on(BUSY, on_busy)
+             .on(LOG_PREP, Result(0))
+             .on(PIPE, Result(0))
              .on(KILL, on_kill)
              .on(NEW, on_new)
              .on(SEND, Result(0))
@@ -192,6 +199,8 @@ class SvcEnsureTest(unittest.TestCase):
              .on(PANES_DEAD, on_panes_dead)
              .on(PANES_PID, stdout="4242\n")
              .on(BUSY, Result(0))
+             .on(LOG_PREP, Result(0))
+             .on(PIPE, Result(0))
              .on(KILL, on_kill)
              .on(NEW, on_new)
              .on(SEND, Result(0))
@@ -226,6 +235,8 @@ class SvcEnsureTest(unittest.TestCase):
              .on(PANES_DEAD, stdout="0\n")
              .on(PANES_PID, stdout="4242\n")
              .on(BUSY, on_busy)
+             .on(LOG_PREP, Result(0))
+             .on(PIPE, Result(0))
              .on(READYZ, Result(1)))
         status, out, err = self.box.run(
             r, "svc", "ensure", "--ws", "1", "--timeout", "5", "backend")
@@ -310,7 +321,9 @@ class SvcEnsureTest(unittest.TestCase):
                        .on(LIST, stdout=wins)
                        .on(READYZ, on_readyz)
                        .on(KILL, Result(0))
-                       .on(NEW, Result(0)))  # keep-shell path if last window
+                       .on(NEW, Result(0))
+                       .on(LOG_PREP, Result(0))
+                       .on(PIPE, Result(0)))
         status, out, err = self.box.run(
             r, "svc", "ensure", "--ws", "1", "--timeout", "5", "backend")
         self.assertEqual(status, 130, err)
