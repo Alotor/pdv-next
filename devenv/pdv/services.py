@@ -21,6 +21,7 @@ from . import devenv_dir, locks, logs, readiness, tmux
 from .command import PdvError
 from .docker import Docker
 from .instance import Ports
+from .shell import DockerShell, Shell
 
 # Names `--services` accepts. Modes (`frontend:static`) come later in phase 3.
 KNOWN = (
@@ -244,10 +245,11 @@ def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
     if selected is None or use_branch:
         docker.exec(container, "sudo", "-EH", "-u", "penpot", IMAGE_START, env=env, detach=True)
         return
-    tmux.ensure_session(docker, container, env)
-    started = start(docker, container, selected, dict(env), source=source)
+    shell = DockerShell(docker, container)
+    tmux.ensure_session(shell, env)
+    started = start(shell, selected, dict(env), source=source)
     if started:
-        tmux.select_window(docker, container, SERVICE_TO_WINDOW[started[0]])
+        tmux.select_window(shell, SERVICE_TO_WINDOW[started[0]])
 
 
 def start_lines(name: str, environ: Mapping[str, str]) -> list[str]:
@@ -263,25 +265,25 @@ def start_lines(name: str, environ: Mapping[str, str]) -> list[str]:
     return lines
 
 
-def _classify(docker: Docker, container: str, name: str, window: tmux.Window | None,
+def _classify(shell: Shell, name: str, window: tmux.Window | None,
               source: Path | None = None, ports: Ports | None = None) -> StatusRow:
     if window is None:
         return StatusRow(name, "stopped")
-    if tmux.pane_dead(docker, container, window.name) is True:
+    if tmux.pane_dead(shell, window.name) is True:
         return StatusRow(name, "failed", window.name, window.panes)
     # Typed start leaves a shell in the window; Ctrl-C / crash leaves it idle.
-    if tmux.pane_busy(docker, container, window.name) is False:
+    if tmux.pane_busy(shell, window.name) is False:
         return StatusRow(name, "failed", window.name, window.panes)
-    probe = readiness.probe(name, docker, container, window.name, source=source, ports=ports)
+    probe = readiness.probe(name, shell, window.name, source=source, ports=ports)
     return StatusRow(name, probe.state, window.name, window.panes,
                      build=probe.build, waiting_for=probe.waiting_for)
 
 
-def status_rows(docker: Docker, container: str,
+def status_rows(shell: Shell,
                 source: Path | None = None,
                 ports: Ports | None = None) -> list[StatusRow] | None:
     """One row per known service from the tmux session, or None if there is none."""
-    windows = tmux.list_windows(docker, container)
+    windows = tmux.list_windows(shell)
     if windows is None:
         return None
     by_service: dict[str, tmux.Window] = {}
@@ -289,7 +291,7 @@ def status_rows(docker: Docker, container: str,
         name = WINDOW_TO_SERVICE.get(window.name)
         if name and name not in by_service:
             by_service[name] = window
-    return [_classify(docker, container, name, by_service.get(name), source, ports)
+    return [_classify(shell, name, by_service.get(name), source, ports)
             for name in KNOWN]
 
 
@@ -328,8 +330,8 @@ def with_needs(names: list[str]) -> list[str]:
     return out
 
 
-def _windows_by_service(docker: Docker, container: str) -> dict[str, tmux.Window] | None:
-    windows = tmux.list_windows(docker, container)
+def _windows_by_service(shell: Shell) -> dict[str, tmux.Window] | None:
+    windows = tmux.list_windows(shell)
     if windows is None:
         return None
     by_service = {}
@@ -340,10 +342,10 @@ def _windows_by_service(docker: Docker, container: str) -> dict[str, tmux.Window
     return by_service
 
 
-def stop(docker: Docker, container: str, names: list[str]) -> list[str]:
+def stop(shell: Shell, names: list[str]) -> list[str]:
     """Kill the tmux windows for `names` (and dependents). Returns what was stopped."""
     names = require_known(names)
-    by_service = _windows_by_service(docker, container)
+    by_service = _windows_by_service(shell)
     if by_service is None:
         raise PdvError("no tmux session yet.", 1)
 
@@ -359,24 +361,24 @@ def stop(docker: Docker, container: str, names: list[str]) -> list[str]:
     if not to_kill:
         return []
 
-    windows = tmux.list_windows(docker, container) or []
+    windows = tmux.list_windows(shell) or []
     kill_names = {SERVICE_TO_WINDOW[n] for n in to_kill}
     remaining = [w for w in windows if w.name not in kill_names]
     if not remaining:
         # Killing the last window would end the session; keep a shell.
-        tmux.new_window(docker, container, "shell")
+        tmux.new_window(shell, "shell")
 
     stopped = []
     for name in to_kill:
         window = SERVICE_TO_WINDOW[name]
-        if tmux.kill_window(docker, container, window):
+        if tmux.kill_window(shell, window):
             stopped.append(name)
         else:
             raise PdvError(f"could not stop {name} (tmux window {window!r})")
     return stopped
 
 
-def start(docker: Docker, container: str, names: list[str],
+def start(shell: Shell, names: list[str],
           environ: dict[str, str] | None = None,
           source: Path | None = None,
           locked: bool = False) -> list[str]:
@@ -389,8 +391,8 @@ def start(docker: Docker, container: str, names: list[str],
     environ = environ or {}
     if source is not None:
         devenv_dir.ensure_layout(source)
-    tmux.ensure_session(docker, container)
-    by_service = _windows_by_service(docker, container) or {}
+    tmux.ensure_session(shell)
+    by_service = _windows_by_service(shell) or {}
 
     started = []
     for name in names:
@@ -399,35 +401,35 @@ def start(docker: Docker, container: str, names: list[str],
         hold = nullcontext() if locked or source is None else locks.service_lock(source, name)
         with hold:
             window = SERVICE_TO_WINDOW[name]
-            if not tmux.new_window(docker, container, window):
+            if not tmux.new_window(shell, window):
                 raise PdvError(f"could not create the tmux window for {name}")
-            logs.rotate_and_pipe(docker, container, name, window, pane=0)
+            logs.rotate_and_pipe(shell, name, window, pane=0)
             for line in start_lines(name, environ):
-                if not tmux.send_line(docker, container, window, line):
+                if not tmux.send_line(shell, window, line):
                     raise PdvError(f"could not send start commands to {name}")
             if name == "exporter":
-                if not tmux.split_window(docker, container, window):
+                if not tmux.split_window(shell, window):
                     raise PdvError("could not split the exporter window")
                 for line in EXPORTER_SECOND_PANE:
-                    if not tmux.send_line(docker, container, window, line):
+                    if not tmux.send_line(shell, window, line):
                         raise PdvError("could not start the exporter's second pane")
                 # Second pane is new; pipe it into the same log as the first.
-                if not tmux.pipe_pane(docker, container, window,
+                if not tmux.pipe_pane(shell, window,
                                       devenv_dir.container_log(name), pane=1):
                     raise PdvError("could not attach pipe-pane for the exporter's second pane")
             # Avoid a false "failed" (idle shell) while bashrc settles and the
             # command has not forked yet; ensure's wait loop classifies next.
-            tmux.wait_pane_busy(docker, container, window, timeout=30)
+            tmux.wait_pane_busy(shell, window, timeout=30)
             started.append(name)
             by_service[name] = tmux.Window(0, window, 2 if name == "exporter" else 1)
     return started
 
 
-def _service_row(docker: Docker, container: str, name: str,
+def _service_row(shell: Shell, name: str,
                  source: Path | None = None,
                  ports: Ports | None = None) -> StatusRow:
-    by_service = _windows_by_service(docker, container) or {}
-    return _classify(docker, container, name, by_service.get(name), source, ports)
+    by_service = _windows_by_service(shell) or {}
+    return _classify(shell, name, by_service.get(name), source, ports)
 
 
 def _log_tail(source: Path | None, name: str) -> str | None:
@@ -449,25 +451,25 @@ def _ensure_failed(name: str, source: Path | None) -> EnsureResult:
     return EnsureResult(name, "failed", 4, log_tail=_log_tail(source, name))
 
 
-def _ensure_one(docker: Docker, container: str, name: str,
+def _ensure_one(shell: Shell, name: str,
                 environ: dict[str, str] | None, timeout: float,
                 url: str | None, source: Path | None,
                 ports: Ports | None) -> EnsureResult:
     hold = locks.service_lock(source, name) if source is not None else nullcontext()
     with hold:
-        row = _service_row(docker, container, name, source, ports)
+        row = _service_row(shell, name, source, ports)
         if row.state == "ready":
             return _ensure_exit_for_ready(row, url)
         if row.state == "failed":
-            stop(docker, container, [name])
-            start(docker, container, [name], environ, source=source, locked=True)
+            stop(shell, [name])
+            start(shell, [name], environ, source=source, locked=True)
         elif row.state == "stopped":
-            start(docker, container, [name], environ, source=source, locked=True)
+            start(shell, [name], environ, source=source, locked=True)
 
         deadline = time.monotonic() + timeout
         try:
             while True:
-                row = _service_row(docker, container, name, source, ports)
+                row = _service_row(shell, name, source, ports)
                 if row.state == "ready":
                     return _ensure_exit_for_ready(row, url)
                 if row.state in ("failed", "stopped"):
@@ -483,13 +485,13 @@ def _ensure_one(docker: Docker, container: str, name: str,
             # Ctrl-C on the host only killed the waiter before; the pane kept
             # starting. Stop the window so a later ensure starts clean.
             try:
-                stop(docker, container, [name])
+                stop(shell, [name])
             except PdvError:
                 pass
             raise
 
 
-def ensure(docker: Docker, container: str, names: list[str],
+def ensure(shell: Shell, names: list[str],
            environ: dict[str, str] | None = None,
            timeout: float = DEFAULT_ENSURE_TIMEOUT,
            urls: dict[str, str] | None = None,
@@ -503,5 +505,5 @@ def ensure(docker: Docker, container: str, names: list[str],
     results = []
     for name in names:
         url = urls.get(name)
-        results.append(_ensure_one(docker, container, name, environ, timeout, url, source, ports))
+        results.append(_ensure_one(shell, name, environ, timeout, url, source, ports))
     return results

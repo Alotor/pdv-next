@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .docker import Docker
+from .shell import Shell
 
 SESSION = "penpot"
 _WINDOW_LINE = re.compile(r"^(\d+)\t(.*)\t(\d+)$")
@@ -19,17 +19,17 @@ class Window:
     panes: int
 
 
-def has_session(docker: Docker, container: str) -> bool:
-    return docker.exec(container, "sudo", "-EH", "-u", "penpot", "tmux", "has-session", "-t", SESSION,
-                       capture=True).ok
+def has_session(shell: Shell) -> bool:
+    return shell.exec("sudo", "-EH", "-u", "penpot", "tmux", "has-session", "-t", SESSION,
+                      capture=True).ok
 
 
-def list_windows(docker: Docker, container: str) -> list[Window] | None:
+def list_windows(shell: Shell) -> list[Window] | None:
     """The session's windows, or None when there is no session."""
-    if not has_session(docker, container):
+    if not has_session(shell):
         return None
-    r = docker.exec(container, "sudo", "-EH", "-u", "penpot", "tmux", "list-windows", "-t", SESSION,
-                    "-F", "#{window_index}\t#{window_name}\t#{window_panes}", capture=True)
+    r = shell.exec("sudo", "-EH", "-u", "penpot", "tmux", "list-windows", "-t", SESSION,
+                   "-F", "#{window_index}\t#{window_name}\t#{window_panes}", capture=True)
     if not r.ok:
         return None
     windows = []
@@ -41,22 +41,22 @@ def list_windows(docker: Docker, container: str) -> list[Window] | None:
     return windows
 
 
-def wait_session(docker: Docker, container: str, timeout: float = 120) -> bool:
+def wait_session(shell: Shell, timeout: float = 120) -> bool:
     deadline = time.monotonic() + timeout
-    while not has_session(docker, container):
+    while not has_session(shell):
         if time.monotonic() >= deadline:
             return False
         time.sleep(2)
     return True
 
 
-def attach(docker: Docker, container: str, env: Iterable[tuple[str, str]] = ()) -> int:
-    return docker.exec(container, "sudo", "-EH", "-u", "penpot", "tmux", "attach", "-t", SESSION,
-                       env=env, tty=True).returncode
+def attach(shell: Shell, env: Iterable[tuple[str, str]] = ()) -> int:
+    return shell.exec("sudo", "-EH", "-u", "penpot", "tmux", "attach", "-t", SESSION,
+                      env=env, tty=True).returncode
 
 
-def _tmux(docker: Docker, container: str, *args: str, capture: bool = True):
-    return docker.exec(container, "sudo", "-EH", "-u", "penpot", "tmux", *args, capture=capture)
+def _tmux(shell: Shell, *args: str, capture: bool = True):
+    return shell.exec("sudo", "-EH", "-u", "penpot", "tmux", *args, capture=capture)
 
 
 def target(window: str) -> str:
@@ -64,45 +64,45 @@ def target(window: str) -> str:
     return f"{SESSION}:{window}"
 
 
-def ensure_session(docker: Docker, container: str, env: Iterable[tuple[str, str]] = ()) -> bool:
+def ensure_session(shell: Shell, env: Iterable[tuple[str, str]] = ()) -> bool:
     """Create a detached session with a shell window when none exists; True when it created one.
 
     `env` becomes the tmux server's environment, which every window inherits.
     """
-    if has_session(docker, container):
+    if has_session(shell):
         return False
-    r = docker.exec(container, "sudo", "-EH", "-u", "penpot", "tmux", "new-session", "-d",
-                    "-s", SESSION, "-n", "shell", env=env, capture=True)
+    r = shell.exec("sudo", "-EH", "-u", "penpot", "tmux", "new-session", "-d",
+                   "-s", SESSION, "-n", "shell", env=env, capture=True)
     if not r.ok:
         from .command import PdvError
         raise PdvError(f"could not create the tmux session: {r.stderr or r.stdout}")
     return True
 
 
-def select_window(docker: Docker, container: str, window: str) -> bool:
-    return _tmux(docker, container, "select-window", "-t", target(window)).ok
+def select_window(shell: Shell, window: str) -> bool:
+    return _tmux(shell, "select-window", "-t", target(window)).ok
 
 
-def kill_window(docker: Docker, container: str, window: str) -> bool:
-    return _tmux(docker, container, "kill-window", "-t", target(window)).ok
+def kill_window(shell: Shell, window: str) -> bool:
+    return _tmux(shell, "kill-window", "-t", target(window)).ok
 
 
-def new_window(docker: Docker, container: str, window: str) -> bool:
-    return _tmux(docker, container, "new-window", "-t", SESSION, "-n", window).ok
+def new_window(shell: Shell, window: str) -> bool:
+    return _tmux(shell, "new-window", "-t", SESSION, "-n", window).ok
 
 
-def split_window(docker: Docker, container: str, window: str) -> bool:
-    return _tmux(docker, container, "split-window", "-v", "-t", target(window)).ok
+def split_window(shell: Shell, window: str) -> bool:
+    return _tmux(shell, "split-window", "-v", "-t", target(window)).ok
 
 
-def send_line(docker: Docker, container: str, window: str, line: str) -> bool:
+def send_line(shell: Shell, window: str, line: str) -> bool:
     """Type one shell line into the window and press Enter."""
-    return _tmux(docker, container, "send-keys", "-t", target(window), line, "Enter").ok
+    return _tmux(shell, "send-keys", "-t", target(window), line, "Enter").ok
 
 
-def pane_dead(docker: Docker, container: str, window: str) -> bool | None:
+def pane_dead(shell: Shell, window: str) -> bool | None:
     """True when any pane in the window is dead; None when the window is missing."""
-    r = _tmux(docker, container, "list-panes", "-t", target(window), "-F", "#{pane_dead}")
+    r = _tmux(shell, "list-panes", "-t", target(window), "-F", "#{pane_dead}")
     if not r.ok:
         return None
     values = [line.strip() for line in r.stdout.splitlines() if line.strip()]
@@ -128,33 +128,33 @@ exit 0
 """
 
 
-def pane_busy(docker: Docker, container: str, window: str) -> bool | None:
+def pane_busy(shell: Shell, window: str) -> bool | None:
     """True when every pane runs work; False if any is an idle shell (or gone)."""
-    r = _tmux(docker, container, "list-panes", "-t", target(window), "-F", "#{pane_pid}")
+    r = _tmux(shell, "list-panes", "-t", target(window), "-F", "#{pane_pid}")
     if not r.ok:
         return None
     pids = [line.strip() for line in r.stdout.splitlines() if line.strip()]
     if not pids:
         return None
-    check = docker.exec(container, "bash", "-c", _PANE_BUSY_SCRIPT, "pane-busy", *pids, capture=True)
+    check = shell.exec("bash", "-c", _PANE_BUSY_SCRIPT, "pane-busy", *pids, capture=True)
     return check.ok
 
 
-def wait_pane_busy(docker: Docker, container: str, window: str, timeout: float = 30) -> bool:
+def wait_pane_busy(shell: Shell, window: str, timeout: float = 30) -> bool:
     """True once every pane shows work after typing a start command (bashrc settle)."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if pane_dead(docker, container, window) is True:
+        if pane_dead(shell, window) is True:
             return False
-        if pane_busy(docker, container, window) is True:
+        if pane_busy(shell, window) is True:
             return True
         time.sleep(0.2)
-    return pane_busy(docker, container, window) is True
+    return pane_busy(shell, window) is True
 
 
-def capture_pane(docker: Docker, container: str, window: str, start: int = -400) -> str | None:
+def capture_pane(shell: Shell, window: str, start: int = -400) -> str | None:
     """Recent pane text, or None when the window is missing."""
-    r = _tmux(docker, container, "capture-pane", "-p", "-t", target(window), "-S", str(start))
+    r = _tmux(shell, "capture-pane", "-p", "-t", target(window), "-S", str(start))
     return r.stdout if r.ok else None
 
 
@@ -174,10 +174,10 @@ _PIPE_STAMP = (
 )
 
 
-def pipe_pane(docker: Docker, container: str, window: str, log_path: str,
+def pipe_pane(shell: Shell, window: str, log_path: str,
               pane: int | None = None) -> bool:
     """Append a pane's output to `log_path` inside the container (timestamped)."""
     # -o keeps the pipe when the pane command exits (idle shell after crash).
     # tmux passes the command through strftime, so each % is doubled to reach the shell.
     cmd = f"{_PIPE_STAMP} >> {shlex.quote(log_path)}".replace("%", "%%")
-    return _tmux(docker, container, "pipe-pane", "-o", "-t", pane_target(window, pane), cmd).ok
+    return _tmux(shell, "pipe-pane", "-o", "-t", pane_target(window, pane), cmd).ok

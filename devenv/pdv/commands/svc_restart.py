@@ -13,23 +13,16 @@ def arguments(parser):
 
 
 def run(ctx, args):
-    n = ctx.ws(args.ws)
-    inst = ctx.instance(n)
-    state = ctx.docker.state(inst.container)
-    if state != "running":
-        raise PdvError(f"[{inst.name}] is not running"
-                       + ("." if state is None else f" (state: {state})."), 1)
-
+    inst, shell = ctx.require_svc(args.ws)
     wanted = services.require_known(args.names)
     try:
-        stopped = services.stop(ctx.docker, inst.container, wanted)
+        stopped = services.stop(shell, wanted)
         cleared: list[str] = []
         if args.clean:
             # Clear for the services the caller named (and their needs' caches
             # when those services are in the restart set).
-            cleared = clean.clear_for(ctx.docker, inst.container, wanted)
-        started = services.start(ctx.docker, inst.container, wanted, ctx.environ,
-                                 source=inst.source_path)
+            cleared = clean.clear_for(shell, wanted)
+        started = services.start(shell, wanted, ctx.environ, source=inst.source_path)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 

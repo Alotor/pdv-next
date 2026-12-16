@@ -2,7 +2,7 @@
 
 from . import devenv_dir
 from .command import PdvError
-from .docker import Docker
+from .shell import Shell
 
 # Which named services trigger which clear steps (section 5.10).
 _FRONTEND_SHADOW = frozenset({"frontend", "storybook", "frontend-tests"})
@@ -10,15 +10,15 @@ _FRONTEND_WASM = frozenset({"frontend", "wasm"})
 _EXPORTER = frozenset({"exporter"})
 
 
-def clear_for(docker: Docker, container: str, names: list[str]) -> list[str]:
+def clear_for(shell: Shell, names: list[str]) -> list[str]:
     """Run the cache clears needed by `names`. Returns labels of what was cleared."""
     wanted = set(names)
     done: list[str] = []
     repo = devenv_dir.CONTAINER_PENPOT
 
     if wanted & _FRONTEND_SHADOW:
-        r = docker.exec(
-            container, "sudo", "-EH", "-u", "penpot", "bash", "-c",
+        r = shell.exec(
+            "sudo", "-EH", "-u", "penpot", "bash", "-c",
             f'cd "{repo}/frontend" && rm -rf .shadow-cljs',
             capture=True,
         )
@@ -29,8 +29,8 @@ def clear_for(docker: Docker, container: str, names: list[str]) -> list[str]:
 
     if wanted & _FRONTEND_WASM:
         # Same entry as frontend's clear:wasm (render-wasm/clean frontend).
-        r = docker.exec(
-            container, "sudo", "-EH", "-u", "penpot", "bash", "-c",
+        r = shell.exec(
+            "sudo", "-EH", "-u", "penpot", "bash", "-c",
             f'cd "{repo}/render-wasm" && ./clean frontend',
             capture=True,
         )
@@ -40,8 +40,8 @@ def clear_for(docker: Docker, container: str, names: list[str]) -> list[str]:
         done.append("render-wasm (frontend)")
 
     if wanted & _EXPORTER:
-        r = docker.exec(
-            container, "sudo", "-EH", "-u", "penpot", "bash", "-c",
+        r = shell.exec(
+            "sudo", "-EH", "-u", "penpot", "bash", "-c",
             f'cd "{repo}/exporter" && rm -rf .shadow-cljs target',
             capture=True,
         )

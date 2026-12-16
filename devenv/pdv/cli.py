@@ -167,6 +167,12 @@ def main(argv: list[str], environ: Mapping[str, str], code_dir: Path | None = No
     if runner is not None:
         ctx.run = runner
     try:
+        if ctx.in_container and cmd.path[0] in ("ws", "image"):
+            raise PdvError(
+                f"`pdv {' '.join(cmd.path)}` only runs on the host "
+                "(no Docker CLI inside the container)",
+                1,
+            )
         return cmd.run(ctx, args) or 0
     except InvalidWorkspace as e:
         leaf.error(str(e))
