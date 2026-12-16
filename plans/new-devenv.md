@@ -1994,8 +1994,9 @@ output and in caches that every workspace downloads again.
        the record holds on both, since the checkout and its worktrees
        sit under the one workdir mount (spike 0.34). It needs git 2.48
        or later on both sides: older git refuses the whole repository
-       once one relative worktree exists, and the image has 2.47
-       (image release). And `~/penpot` becomes a symbolic link to
+       once one relative worktree exists. The released image has 2.47;
+       the Penpot branch installs 2.53 from trixie-backports, so a
+       locally built image has it until the image release. And `~/penpot` becomes a symbolic link to
        `~/workdir/penpot`: from a second mount of the checkout, the
        relative paths lead nowhere, git lists the worktrees as stale,
        and `git worktree prune` removes them.
@@ -3366,7 +3367,7 @@ phase 4  chosen by need, each with its own plan; 4E first:
          4E browser and agent tests   4A agent tooling
          4B configuration and profiles
          4C own databases     4D disk and git
-         4G worktrees beside ws0 ── after the image release
+         4G worktrees beside ws0 ── on a local image until the image release
          4F deeper frontend work (spikes) ── any time after phase 1
 ```
 
@@ -3810,14 +3811,17 @@ feature:
 
 #### 4G — Worktrees beside ws0
 
-Needs item 3.10 and the image release: one relative worktree locks
-git 2.47, the image's, out of the whole repository (spike 0.34, D53).
+Needs item 3.10 and git 2.48 in the image: one relative worktree locks
+git 2.47, the released image's, out of the whole repository (spike
+0.34, D53). The newer git is on the Penpot branch, so 4G is built and
+checked on a locally built image (`pdv image build`), and reaches
+everyone with the image release (D48).
 
 | # | Change |
 |---|---|
 | 4G.1 | `pdv wt new NAME [REF \| -b BRANCH \| --pr N]`, `pdv wt list`, `pdv wt rm NAME`, from either side: `git worktree add --relative-paths` under `<workdir>/worktrees/`, refused when the host's or the image's git is older than 2.48; dependencies from one store under the workdir (`pnpm_config_store_dir`, set in workdir mode's session); the shadow-cljs cache copied from the main checkout; the renderer's output copied when `render-wasm/` matches, built otherwise. `list` shows each worktree's branch, size and whether it is served; `rm` refuses uncommitted changes without `--force` and keeps the branch |
 | 4G.2 | `~/penpot` a symbolic link to `~/workdir/penpot` in workdir mode, not a second mount (section 8, Open) |
-| 4G.3 | git 2.48 or later in the image (image release, D48) |
+| 4G.3 | git 2.48 or later in the image, from trixie-backports (2.53); on the Penpot branch, released with the image (D48) |
 | 4G.4 | The agents' skill (4A.4): in workdir mode, a task goes in a `pdv wt` worktree; a task that changes the backend, the schema or the API asks for a workspace |
 
 **Done when**

@@ -1264,7 +1264,8 @@ testing in browsers at once, a fork (`pdv ws link`).
   so one frontend watcher runs at a time; `pdv serve penpot` brings it
   back.
 - Git on both sides needs git 2.48 or later on the host and in the
-  image (image release), and `~/penpot` a symbolic link to
+  image (trixie-backports' 2.53, on the Penpot branch: a local image until
+  the image release), and `~/penpot` a symbolic link to
   `~/workdir/penpot` in workdir mode, not a second mount. `pdv wt new`
   refuses an older git rather than make a worktree one side cannot
   read.
