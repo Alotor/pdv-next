@@ -20,13 +20,21 @@ this repository, not in Penpot (D39).
 | `pdv/runner.py` | Runs external commands; every command goes through `ctx.run`, so tests can replace it. |
 | `pdv/docker.py` | Docker calls: container state, image, network, exec, compose (`ctx.docker`). |
 | `pdv/infra.py` | The shared infra, and each workspace's test database on it. |
-| `pdv/tmux.py` | The session inside a container: waiting for it, attaching. |
+| `pdv/tmux.py` | The session inside a container: waiting for it, attaching, its windows and panes, piping a pane to a file. |
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
 | `pdv/config_js.py` | `config.js`, written from `PENPOT_FLAGS` when missing. |
 | `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
-| `pdv/services.py` | The services a start selects, and whether the image and the branch can select them. |
+| `pdv/services.py` | The services: their names, windows, start lines and needs; whether a selection runs the branch's start script or pdv's own (D49); and the start, stop, status and ensure behind `pdv svc`. |
+| `pdv/files/start-workspace.sh` | pdv's own start script, copied into the container for a selection the branch's cannot run. |
+| `pdv/readiness.py` | The readiness probe of each service, for `svc status` and `svc ensure`. |
+| `pdv/logs.py` | The service logs in `.devenv/logs/`: piping a window into them, reading them by time. |
+| `pdv/locks.py` | A `flock` per service in `.devenv/locks/`, so two starts of one service do not race. |
+| `pdv/devenv_dir.py` | The paths under the checkout's `.devenv/`, from the host and from the container. |
+| `pdv/permissions.py` | The build and cache paths `penpot` must be able to write, and their repair. |
+| `pdv/remote_backend.py` | `--backend-uri`: the container's nginx rewritten to send the API to a deployed backend. |
+| `pdv/workspaces.py` | The rows of `pdv ws list`, one per workspace container. |
 | `pdv/settings.py` | The settings pdv gives Penpot's scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D43, D44, D47). |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
@@ -35,12 +43,19 @@ this repository, not in Penpot (D39).
 
 | Module | Command |
 |---|---|
-| `pdv/commands/ws_start.py` | `pdv ws start`: image, network, copy, infra, test database, container, tmux session, URLs |
+| `pdv/commands/ws_start.py` | `pdv ws start`: image, network, copy, infra, test database, container, remote backend, tmux session, URLs |
+| `pdv/commands/ws_list.py` | `pdv ws list` |
 | `pdv/commands/ws_stop.py` | `pdv ws stop`, `pdv ws stop --all` |
 | `pdv/commands/ws_attach.py` | `pdv ws attach` |
 | `pdv/commands/ws_logs.py` | `pdv ws logs` |
 | `pdv/commands/ws_exec.py` | `pdv ws exec` |
 | `pdv/commands/ws_drop.py` | `pdv ws drop`, `pdv ws drop --all` |
+| `pdv/commands/svc_status.py` | `pdv svc status` |
+| `pdv/commands/svc_start.py` | `pdv svc start` |
+| `pdv/commands/svc_ensure.py` | `pdv svc ensure` |
+| `pdv/commands/svc_stop.py` | `pdv svc stop` |
+| `pdv/commands/svc_logs.py` | `pdv svc logs` |
+| `pdv/commands/svc_fix_permissions.py` | `pdv svc fix-permissions` |
 | `pdv/commands/agent.py` | `pdv agent` |
 | `pdv/commands/image_pull.py` | `pdv image pull` |
 | `pdv/commands/image_build.py` | `pdv image build` |

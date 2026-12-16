@@ -23,8 +23,17 @@ pdv ws start --services frontend,backend
 
 starts the frontend and the backend, and the services left out use no
 memory and no CPU. Every devenv command of `manage.sh` has its pdv
-command today. `--services` needs an image and a branch that can select
-services, which are not released yet (see *Using pdv* below).
+command. pdv also sizes the JVMs, installs the frontend's dependencies
+once per start and keeps the compile caches, so a restart with nothing
+changed opens the editor in 74 s instead of about 165 s.
+
+Phase 3 brings services on demand, and its first commands are here:
+
+```
+pdv svc ensure storybook     # starts the frontend and storybook, waits until both answer
+pdv svc status               # every service: stopped, starting, ready or failed
+pdv ws list                  # every workspace, with its services
+```
 
 ## Layout
 
@@ -32,7 +41,7 @@ services, which are not released yet (see *Using pdv* below).
 |---|---|
 | `plans/` | The research, design and execution plans |
 | `ref/pdv/` | Submodule: [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper around `manage.sh`, the starting point of the design; the plans call it `ref/pdv`. Reference only. |
-| `ref/penpot/` | Submodule: Penpot, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). The Penpot-side changes are on its branch `alotor-pdv-changes`. |
+| `ref/penpot/` | Submodule: Penpot, for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`). The Penpot-side changes are on its branch `alotor-pdv-changes`, proposed in [penpot/penpot#13835](https://github.com/penpot/penpot/pull/13835). |
 | `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
 | `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
 | `scripts/` | pdv's scripts: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
@@ -116,12 +125,19 @@ pdv ws attach           # ws2
 | Command | What it does |
 |---|---|
 | `pdv ws start [--ws N]` | Brings a workspace up: the image if missing, the shared infra, the test database, the container and its tmux session. Returns once the session starts, and prints the URLs. A running workspace is left as it is. |
+| `pdv ws list [--json]` | Every workspace that has a container, running or not, with the service rows of `pdv svc status` for the running ones. A container that exited with an error is `failed` and shows the tail of its log. |
 | `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
 | `pdv ws logs [--ws N]` | The container's log: the last 50 lines, then what it writes. `--tail N`, `--no-follow`. |
 | `pdv ws exec [--ws N] -- COMMAND` | Runs a command in the container as `penpot`, with the image's `bashrc` (emsdk, the JDK, cargo, pnpm), in the checkout directory matching the current one. Its exit status is the command's. |
 | `pdv ws drop [--ws N]`, `--all` | `ws stop`; for ws0 or `--all` it also removes the local devenv images. |
+| `pdv svc status [--ws N] [--json]` | The workspace's services: `stopped` (no window), `starting`, `ready` (its readiness probe answers) or `failed` (its pane ended or went back to a shell). |
+| `pdv svc start [--ws N] NAME...` | Opens a window for each service that has none, with the commands the start script uses; returns at once. |
+| `pdv svc ensure [--ws N] [--timeout SEC] NAME...` | Starts each service that is stopped, restarts one that failed, and waits until it is ready (default 300 s). Exit 0 ready, 3 build failed, 4 failed, 5 timeout, 130 Ctrl-C, which also stops the window; a failure prints the tail of the service's log. |
+| `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests. |
+| `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service started by `svc start` or `svc ensure`, from `.devenv/logs/NAME.log` in the checkout, each line with its time. |
+| `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
@@ -151,7 +167,8 @@ builds stay in `manage.sh`:
 |---|---|
 | `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
-| `--services LIST` | starts only these services: a comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`, or `''` for none. `storybook` brings `frontend`, whose watch compiles the storybook build. When the image's `penpot.devenv.start-version` label and the branch's `docker/devenv/files/start-workspace.sh` support the same version, the branch's script runs; otherwise pdv runs its own copy of it (D49). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
+| `--services LIST` | starts only these services: a comma list of the services below, or `''` for none. Storybook and frontend-tests bring the frontend, whose watch compiles their builds. When the image's `penpot.devenv.start-version` label and the branch's `docker/devenv/files/start-workspace.sh` support the same version, the branch's script runs; otherwise pdv runs its own copy of it (D49). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
+| `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Needs `--services`, without `backend`; `backend:remote` in the list says so (`--services frontend,backend:remote`) |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
@@ -161,6 +178,25 @@ builds stay in `manage.sh`:
 | `-e KEY=VAL` | a variable for the session; repeatable |
 | `--recreate` | removes the container first, running or not; volumes are kept |
 | `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, at this start; without either, pdv keeps them unless a dependency file changed |
+
+The services are:
+
+| Service | Window | What runs |
+|---|---|---|
+| `frontend` | `frontend watch` | the shadow-cljs watch of the app, the worker and the storybook build |
+| `storybook` | `frontend storybook` | the storybook server; needs `frontend` |
+| `exporter` | `exporter` | the exporter's watch, and the exporter once compiled |
+| `backend` | `backend` | the backend, through `backend/scripts/start-dev` |
+| `mcp` | `mcp` | Penpot's MCP server |
+| `serena` | `serena` | Serena, with `--serena-context` |
+| `media-processor` | `media-processor` | the media processor in development mode |
+| `wasm` | `wasm` | the renderer's watch, `render-wasm/watch frontend` |
+| `plugins` | `plugins` | the plugins runtime's watch |
+| `frontend-tests` | `frontend-tests` | the frontend's compiled tests, run again whenever `frontend/target/tests` changes; needs `frontend` |
+
+A start without `--services` opens today's windows: the first four,
+and mcp and serena with `--agentic`. The last four start only when
+named, with `--services` or `pdv svc start`.
 
 `JAVA_OPTS` and any `PENPOT_DEVENV_*` variable set in your shell reach
 the session too. On a branch that has them, the start-up variables are:
@@ -215,11 +251,18 @@ attach to what the other started.
 
 ### Not written yet
 
-Inside Penpot, the start path that `--services` needs (the image's
-start stub, `start-workspace.sh`, the watch scripts) and the heap
-variables are on the branch `alotor-pdv-changes`, not yet merged. The
-heap defaults wait for tonight's trial (spike 0.2); the cache work is
-not started. All are listed in `plans/new-devenv-release-1.md`.
+- **Penpot's side.** The start-up variables are read by Penpot's scripts
+  once [penpot/penpot#13835](https://github.com/penpot/penpot/pull/13835)
+  is merged; until then a Penpot checkout ignores them, and its start is
+  today's.
+- **The image.** One image with every phase's changes is built and
+  released at the end of the plan (D48). Until then `--services` runs
+  pdv's own copy of the start script; after it, the branch's (D49).
+  The shared cache volume (D45) waits for that image.
+- **Phase 3.** `pdv svc` runs from the host only; inside the container,
+  static frontend serving (`pdv serve`), the status window and the
+  rootless checks (D40) are still to come. `new-devenv.md`, section 7,
+  has the rest.
 
 ## Contributing
 
