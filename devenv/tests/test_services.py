@@ -34,6 +34,21 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(services.with_agentic(["mcp"], True), ["mcp", "serena"])
         self.assertEqual(services.with_agentic(["frontend"], False), ["frontend"])
 
+    def test_extra_registry_names(self):
+        names, remote = services.parse(
+            "media-processor,wasm,plugins,frontend-tests")
+        self.assertEqual(names,
+                         ["media-processor", "wasm", "plugins", "frontend-tests"])
+        self.assertFalse(remote)
+        for name in names:
+            self.assertIn(name, services.KNOWN)
+            self.assertIn(name, services.SERVICE_TO_WINDOW)
+            self.assertIn(name, services.START_LINES)
+
+    def test_frontend_stop_includes_frontend_tests(self):
+        self.assertEqual(services.DEPENDENTS["frontend"],
+                         ("storybook", "frontend-tests"))
+
     def test_bundled_start_script_exists(self):
         self.assertTrue(services.BUNDLED_START.is_file(), services.BUNDLED_START)
 

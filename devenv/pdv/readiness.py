@@ -12,9 +12,14 @@ from .instance import Ports
 BACKEND_READYZ = "http://127.0.0.1:6060/readyz"
 SHADOW_HTTP = "http://127.0.0.1:3448"
 EXPORTER_HTTP = "http://127.0.0.1:6061"
+MEDIA_PROCESSOR_HTTP = "http://127.0.0.1:6065"
 SERENA_HTTP = "http://127.0.0.1:14281"
 FRONTEND_BUILDS = ("main", "worker")
 STORYBOOK_BUILDS = ("storybook",)
+
+# wasm: DONE after each cargo-watch rebuild; "cargo watch" marks the first build done.
+_WASM_READY = re.compile(r"(?m)^DONE$|cargo watch")
+_FRONTEND_TESTS_READY = re.compile(r"Ran \d+ tests")
 
 _BUILD_LINE = re.compile(r"^\[:(\w+)\] Build (completed|failure)\.(.*)$")
 
@@ -135,6 +140,25 @@ def port_probe(docker: Docker, container: str, url: str) -> Probe:
     return Probe("starting", waiting_for=url)
 
 
+def _service_text(docker: Docker, container: str, window: str,
+                  source: Path | None, service: str) -> str:
+    if source is not None:
+        path = devenv_dir.log_file(source, service)
+        if path.is_file():
+            text = logs.strip_ansi(path.read_text(encoding="utf-8", errors="replace"))
+            if text.strip():
+                return text
+    return tmux.capture_pane(docker, container, window) or ""
+
+
+def log_probe(docker: Docker, container: str, window: str, source: Path | None,
+              service: str, pattern: re.Pattern[str], waiting_for: str) -> Probe:
+    text = _service_text(docker, container, window, source, service)
+    if pattern.search(text):
+        return Probe("ready")
+    return Probe("starting", waiting_for=waiting_for)
+
+
 def probe(name: str, docker: Docker, container: str, window: str,
           source: Path | None = None, ports: Ports | None = None) -> Probe:
     """Classify a live (busy) service window."""
@@ -154,4 +178,13 @@ def probe(name: str, docker: Docker, container: str, window: str,
         return port_probe(docker, container, f"http://127.0.0.1:{port}/mcp")
     if name == "serena":
         return port_probe(docker, container, SERENA_HTTP)
+    if name == "media-processor":
+        return port_probe(docker, container, MEDIA_PROCESSOR_HTTP)
+    if name == "wasm":
+        return log_probe(docker, container, window, source, name,
+                         _WASM_READY, "wasm build / cargo watch")
+    if name == "frontend-tests":
+        return log_probe(docker, container, window, source, name,
+                         _FRONTEND_TESTS_READY, "test run")
+    # plugins: no port; the build:watch process staying busy is enough.
     return Probe("ready")
