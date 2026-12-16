@@ -65,6 +65,10 @@ How the plans work:
 - **`manage.sh` is frozen** (D22). New work goes into pdv; a change to a
   file both share must not break `./manage.sh run-devenv` while it
   exists.
+- **Penpot's scripts change behind a variable** (D43). A change to a
+  script in Penpot is selected by a variable whose default is today's
+  behaviour; pdv sets the value. A plain bug fix in Penpot's own code
+  needs none.
 
 Terms the plans use:
 

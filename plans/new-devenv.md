@@ -695,7 +695,8 @@ Principles:
    workspace. A different default is one line in the developer's own
    file (section 5.3).
 2. **Cheaper for everyone by default.** Memory limits and compile fixes
-   are not behind a flag.
+   are not behind a flag in pdv: pdv sets them on every start (D42,
+   D43).
 3. **One CLI, both sides.** Every command works on the host and inside the
    container with the same output, because agents run in both places.
 4. **The CLI is the API.** The tmux menu, scripts and agents all go
@@ -708,6 +709,10 @@ Principles:
    agent starts only after the developer confirms it.
 8. **Write each feature once.** Nothing is built in bash to be ported
    and then replaced.
+9. **Penpot's scripts change behind a variable** (D43). A change to a
+   script in Penpot is selected by a variable whose default is today's
+   behaviour; pdv sets the variable. `manage.sh` and a start by hand
+   keep today's devenv until they set it.
 
 ### 5.2 The CLI: `pdv`
 
@@ -3818,6 +3823,9 @@ devenv image, and stays on the reference and rootless machines.
 
 **Rules for an agent working on the devenv**
 
+- **A script change comes with its variable** (D43). A change to a
+  script in Penpot is selected by a variable; unset, the script does
+  what it does on `develop`. pdv sets the value.
 - **One slot per agent.** The live harness removes the container of the
   workspace it tests, and two agents in one slot overwrite each other.
 - **Work inside the slot.** Container names are global
@@ -3848,6 +3856,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
+| Changes to Penpot's scripts | Each sits behind a variable whose default is today's behaviour; pdv sets the variables (D43). |
 | Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |

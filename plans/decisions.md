@@ -941,3 +941,34 @@ already said an unset variable means today's behaviour.
 **Left out.** Defaults in Penpot's scripts (D41 as first written): every
 start, `manage.sh`'s included, would change at once, and each new value
 would need a Penpot pull request.
+
+## D43. A change to Penpot's scripts sits behind a variable whose default is today's value
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.1, 7 and 8;
+`new-devenv-release-1.md`; `AGENTS.md`.
+
+Every change the devenv work makes to a script in Penpot (the start
+script, the watch scripts, `_env`, `scripts/ci`, the image's files)
+is parametrized: a variable selects the new behaviour, and unset it
+keeps what the script does today. pdv sets the variables to the values
+it wants. A fix to a plain bug in Penpot's own code, such as the
+render page's parameters, is not a devenv change and needs no variable.
+
+What follows from it:
+
+- `./manage.sh run-devenv`, `ref/pdv` and anyone who starts the devenv
+  by hand get today's devenv, unchanged, until they set a variable.
+- Section 5.1's principle 2 holds for starts by pdv: the cheaper
+  defaults are pdv's values (D42), not the scripts'.
+- A4's commit, which takes `pnpm install` out of the frontend watch
+  unconditionally, does not follow it yet and is changed to follow it.
+- B2's collector, and C1's cache handling, come with a variable each.
+
+**Why.** The old devenv keeps working exactly as it does while pdv is
+new, every change can be tried by setting one variable and undone by
+unsetting it, and values change in pdv without a Penpot pull request.
+D42 applied the same idea to the heap limits.
+
+**Left out.** Changing a script's default when the new behaviour is
+clearly better: it would change `manage.sh`'s starts with no way back
+short of editing the script.

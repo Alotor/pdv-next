@@ -24,7 +24,9 @@ JVM (track B) and an opt-in warm start (track C).
 **Where the work goes** (D39). pdv's tasks (track P) are done in pdv's
 own repository, this one, and pdv is not moved into Penpot. Task 0,
 tracks A, B and C, and the image release are pull requests to Penpot,
-for Penpot's own files. The first of them are on the branch
+for Penpot's own files. Each change to a Penpot script sits behind a
+variable whose default is today's behaviour, and pdv sets it (D43). The
+first of them are on the branch
 `alotor-pdv-changes` of `ref/penpot`, not pushed: items 1.26a, 1.2a and
 1.24 of the image release, task 0 with A1, A3 and A4, and B1: each
 heap variable caps its JVM only when set, and pdv sets the values of
@@ -362,6 +364,9 @@ in each window that uses it.
 
 - **Files**: `frontend/scripts/watch`,
   `docker/devenv/files/start-workspace.sh`.
+- **To do (D43)**: the commit on `alotor-pdv-changes` removes the
+  install unconditionally; it moves behind a variable that pdv sets,
+  so the watch still installs when the variable is unset.
 - **Does**: removes `pnpm install` from `frontend/scripts/watch`. The
   start script runs each module's setup only when a selected service
   needs it: `frontend/scripts/setup` for `frontend` or `storybook`,
