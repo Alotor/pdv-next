@@ -1,4 +1,4 @@
-"""`pdv svc status`: which services have a tmux window in the workspace."""
+"""`pdv svc status`: which services have a tmux window, and backend readiness."""
 
 import json
 
@@ -16,6 +16,10 @@ def format_text(ws_name: str, rows: list[services.StatusRow]) -> str:
     lines = [f"[{ws_name}]"]
     for row in rows:
         extra = f"  {row.window} ({row.panes} pane{'s' if row.panes != 1 else ''})" if row.window else ""
+        if row.build and row.build.get("status") == "failed":
+            extra += f"  build failed: {row.build.get('error') or ''}"
+        elif row.waiting_for:
+            extra += f"  waiting for {row.waiting_for}"
         lines.append(f"  {row.name:<{width}}  {row.state}{extra}")
     return "\n".join(lines) + "\n"
 
@@ -36,15 +40,17 @@ def run(ctx, args):
         print(json.dumps([r.as_dict() for r in rows], indent=2))
     else:
         print(format_text(inst.name, rows), end="")
-    return 0
+    return 1 if any(r.state == "failed" for r in rows) else 0
 
 
 COMMAND = Command(
     path=("svc", "status"),
-    summary="list services and whether their tmux window is up",
-    description="List the known devenv services for one workspace and whether each has a\n"
-                "tmux window. This first cut only looks at windows (running vs stopped);\n"
-                "readiness checks come later. Exit 1 when the workspace or session is down.",
+    summary="list services and their state (tmux + readiness)",
+    description="List the known devenv services for one workspace. A missing window is\n"
+                "stopped. Backend and frontend report starting / ready / failed (pane dead,\n"
+                "/readyz, or shadow-cljs :main/:worker from the pane); other services still\n"
+                "report running when their window is up. Exit 1 when the workspace or\n"
+                "session is down, or a service has failed.",
     run=run,
     arguments=arguments,
     order=1,

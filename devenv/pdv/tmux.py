@@ -88,3 +88,61 @@ def split_window(docker: Docker, container: str, window: str) -> bool:
 def send_line(docker: Docker, container: str, window: str, line: str) -> bool:
     """Type one shell line into the window and press Enter."""
     return _tmux(docker, container, "send-keys", "-t", target(window), line, "Enter").ok
+
+
+def pane_dead(docker: Docker, container: str, window: str) -> bool | None:
+    """True when any pane in the window is dead; None when the window is missing."""
+    r = _tmux(docker, container, "list-panes", "-t", target(window), "-F", "#{pane_dead}")
+    if not r.ok:
+        return None
+    values = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    if not values:
+        return None
+    return any(v == "1" for v in values)
+
+
+# Typed start leaves a shell in the window; idle shell ⇒ service exited (Ctrl-C).
+_PANE_BUSY_SCRIPT = r"""
+for pid; do
+  comm=$(ps -o comm= -p "$pid" 2>/dev/null) || true
+  [ -n "$comm" ] || continue
+  case "$comm" in
+    bash|sh|zsh|dash|fish)
+      kids=$(ps --ppid "$pid" -o pid= 2>/dev/null || true)
+      [ -n "$kids" ] && exit 0
+      ;;
+    *) exit 0 ;;
+  esac
+done
+exit 1
+"""
+
+
+def pane_busy(docker: Docker, container: str, window: str) -> bool | None:
+    """True when a pane runs work (non-shell, or shell with children); False if only idle shells."""
+    r = _tmux(docker, container, "list-panes", "-t", target(window), "-F", "#{pane_pid}")
+    if not r.ok:
+        return None
+    pids = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    if not pids:
+        return None
+    check = docker.exec(container, "bash", "-c", _PANE_BUSY_SCRIPT, "pane-busy", *pids, capture=True)
+    return check.ok
+
+
+def wait_pane_busy(docker: Docker, container: str, window: str, timeout: float = 30) -> bool:
+    """True once the pane shows work after typing a start command (bashrc settle)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if pane_dead(docker, container, window) is True:
+            return False
+        if pane_busy(docker, container, window) is True:
+            return True
+        time.sleep(0.2)
+    return pane_busy(docker, container, window) is True
+
+
+def capture_pane(docker: Docker, container: str, window: str, start: int = -400) -> str | None:
+    """Recent pane text, or None when the window is missing."""
+    r = _tmux(docker, container, "capture-pane", "-p", "-t", target(window), "-S", str(start))
+    return r.stdout if r.ok else None
