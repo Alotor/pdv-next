@@ -105,7 +105,7 @@ class SvcStatusTest(unittest.TestCase):
         windows = "0\texporter\t2\n"
         status, out, err = self.box.run(runner(windows=windows), "svc", "status", "--ws", "1")
         self.assertEqual(status, 0, err)
-        self.assertRegex(out, r"exporter\s+running\s+exporter \(2 panes\)")
+        self.assertRegex(out, r"exporter\s+ready\s+exporter \(2 panes\)")
 
     def test_no_container(self):
         status, _, err = self.box.run(runner(state=None), "svc", "status", "--ws", "1")
@@ -126,7 +126,7 @@ class SvcStatusTest(unittest.TestCase):
         r = runner(windows="0\tfrontend storybook\t1\n")
         status, out, err = self.box.run(r, "svc", "status", "--ws", "1")
         self.assertEqual(status, 0, err)
-        self.assertRegex(out, r"storybook\s+running\s+frontend storybook")
+        self.assertRegex(out, r"storybook\s+ready\s+frontend storybook")
         fmt = [a for a in r.argvs() if "list-windows" in a][0]
         self.assertIn("#{window_index}\t#{window_name}\t#{window_panes}", fmt)
 

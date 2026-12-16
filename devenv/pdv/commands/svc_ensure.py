@@ -14,7 +14,7 @@ def arguments(parser):
                         metavar="SEC",
                         help=f"seconds to wait for readiness (default {services.DEFAULT_ENSURE_TIMEOUT:g})")
     parser.add_argument("names", nargs="+", metavar="NAME",
-                        help="services to ensure (readiness wait: backend, frontend)")
+                        help="services to ensure: " + ", ".join(services.KNOWN))
 
 
 def format_text(ws_name: str, results: list[services.EnsureResult]) -> str:
@@ -27,7 +27,22 @@ def format_text(ws_name: str, results: list[services.EnsureResult]) -> str:
             lines.append(f"  build failed: {row.build.get('error') or ''}")
         if row.waiting_for:
             lines.append(f"  waiting for: {row.waiting_for}")
+        if row.log_tail:
+            lines.append("  --- log ---")
+            lines.extend(f"  {line}" for line in row.log_tail.splitlines())
     return "\n".join(lines) + "\n"
+
+
+def ensure_urls(inst) -> dict[str, str]:
+    p = inst.ports
+    return {
+        "backend": services.BACKEND_URL,
+        "frontend": inst.public_uri,
+        "storybook": f"http://localhost:{p.storybook}",
+        "exporter": services.EXPORTER_URL,
+        "mcp": f"http://localhost:{p.mcp}/mcp",
+        "serena": f"http://localhost:{p.serena}",
+    }
 
 
 def run(ctx, args):
@@ -42,14 +57,10 @@ def run(ctx, args):
         raise PdvError("--timeout must be positive", 2)
 
     wanted = services.require_known(args.names)
-    urls = {
-        "backend": services.BACKEND_URL,
-        "frontend": inst.public_uri,
-    }
     try:
         results = services.ensure(ctx.docker, inst.container, wanted, ctx.environ,
-                                  timeout=args.timeout, urls=urls,
-                                  source=inst.source_path)
+                                  timeout=args.timeout, urls=ensure_urls(inst),
+                                  source=inst.source_path, ports=inst.ports)
     except KeyboardInterrupt:
         print(f"[{inst.name}] interrupted; stopped {', '.join(wanted)}.", flush=True)
         return 130
@@ -69,11 +80,10 @@ COMMAND = Command(
     path=("svc", "ensure"),
     summary="start a service if needed and wait until it is ready",
     description="Start each named service when it is stopped (or restart it when its pane is\n"
-                "dead or idle), then wait until it answers. Readiness: backend (/readyz on\n"
-                "6060), frontend (shadow-cljs on 3448 and first :main/:worker compile).\n"
-                "Ctrl-C stops the service window (not only the waiter). Exit 0 ready, 2\n"
-                "unknown/unsupported, 3 ready with a failed build, 4 failed, 5 timeout, 130\n"
-                "interrupted.",
+                "dead or idle), then wait until it answers. Every known service has a readiness\n"
+                "probe (ports and, for frontend/storybook, shadow builds). Failed starts include\n"
+                "a log tail. Ctrl-C stops the service window. Exit 0 ready, 2 unknown, 3 build\n"
+                "failed, 4 failed, 5 timeout, 130 interrupted.",
     run=run,
     arguments=arguments,
     order=2,

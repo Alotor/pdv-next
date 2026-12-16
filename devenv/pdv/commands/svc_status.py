@@ -32,7 +32,8 @@ def run(ctx, args):
         raise PdvError(f"[{inst.name}] is not running"
                        + ("." if state is None else f" (state: {state})."), 1)
 
-    rows = services.status_rows(ctx.docker, inst.container, source=inst.source_path)
+    rows = services.status_rows(ctx.docker, inst.container,
+                                source=inst.source_path, ports=inst.ports)
     if rows is None:
         raise PdvError(f"[{inst.name}] has no tmux session yet.", 1)
 
@@ -47,10 +48,9 @@ COMMAND = Command(
     path=("svc", "status"),
     summary="list services and their state (tmux + readiness)",
     description="List the known devenv services for one workspace. A missing window is\n"
-                "stopped. Backend and frontend report starting / ready / failed (pane dead,\n"
-                "/readyz, or shadow-cljs :main/:worker from the pane); other services still\n"
-                "report running when their window is up. Exit 1 when the workspace or\n"
-                "session is down, or a service has failed.",
+                "stopped; a live one is starting / ready / failed from pane liveness and\n"
+                "each service's readiness probe. Exit 1 when the workspace or session is\n"
+                "down, or a service has failed.",
     run=run,
     arguments=arguments,
     order=1,

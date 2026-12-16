@@ -3542,8 +3542,9 @@ re-opened from zero.
 | `pdv svc status [--json]`: known services as `running` / `stopped` from tmux window presence | pdv-next #9 | readiness ports, builds, RSS for every service; remote URI beside backend |
 | `--backend-uri` + `backend:remote`: rewrite container nginx (6060/6061 → URI), skip infra and backend window; spike 0.15 mechanism + live against hourly | pdv-next #10 | image/template path; switch remote↔local without `--recreate`; session/cookie decision (5.15); infra stop when last local backend goes |
 | `pdv svc start` / `stop`: open or kill tmux windows; `~/penpot/…` paths; stop frontend also stops storybook | pdv-next #11 | start from inside the container |
-| `pdv svc ensure backend` / `frontend`: `/readyz` and shadow `:main`/`:worker` (pane capture); idle shell or pane dead → `failed`; Ctrl-C on ensure stops the window; exit 0/2/3/4/5/130 | pdv-next #14 | ensure for other services; log tail on failure (exit 4) |
-| `pdv svc logs` + pipe-pane into `.devenv/logs/`; per-service `flock` on start/ensure; `.devenv/.gitignore` | this branch | `--since` with real timestamps; exporter both panes; start from inside the container |
+| `pdv svc ensure backend` / `frontend`: `/readyz` and shadow `:main`/`:worker` (pane capture); idle shell or pane dead → `failed`; Ctrl-C on ensure stops the window; exit 0/2/3/4/5/130 | pdv-next #14 | — |
+| `pdv svc logs` + pipe-pane into `.devenv/logs/`; per-service `flock` on start/ensure; `.devenv/.gitignore` | pdv-next #15 | `--since` with real timestamps; exporter both panes; start from inside the container |
+| `pdv svc ensure` for all known services; exit 4/5 include log tail; status probes for storybook/exporter/mcp/serena | this branch | media-processor/wasm/… registry; ensure needs (storybook→frontend) |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without
