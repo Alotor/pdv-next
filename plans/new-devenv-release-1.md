@@ -460,23 +460,32 @@ stays `always` (D43), and pdv sets `auto` (D47).
 
 Item 1.7.
 
+Done on `alotor-pdv-changes` and in `devenv/pdv/settings.py`, which sets
+`auto` (D47).
+
 - **Files**: `frontend/package.json`, `exporter/package.json`,
-  `frontend/scripts/watch`, `exporter/scripts/watch`, `.gitignore`
-  (`.devenv/run/`).
-- **Does**: `watch:app` no longer clears by itself; the watch script
-  clears or not from `PENPOT_DEVENV_CLEAN_CACHE`. `auto` compares a stamp
-  in `.devenv/run/` (a hash of `frontend/deps.edn`, `common/deps.edn`,
-  `frontend/shadow-cljs.edn`, `pnpm-lock.yaml`; for the renderer
-  `render-wasm/_build_env`, `render-wasm/Cargo.lock`, the Rust version
-  and build mode) and clears when it differs. The stamp is written to a
-  temporary name and renamed.
+  `frontend/scripts/clear-caches`, `exporter/scripts/clear-caches`,
+  `scripts/watch-cache`, `.gitignore` (`.devenv/run/`).
+- **Does**: `watch:app` clears through `./scripts/clear-caches`, which
+  asks `scripts/watch-cache` per cache, so any caller of `watch:app`
+  clears as today when `PENPOT_DEVENV_CLEAN_CACHE` is unset (D43). `auto`
+  compares a stamp in `.devenv/run/` and clears when it differs: for each
+  shadow-cljs cache a hash of its module's `deps.edn` and
+  `shadow-cljs.edn`, `common/deps.edn` and the lockfiles; for the
+  renderer `render-wasm/_build_env` (which holds the Rust version),
+  `render-wasm/Cargo.lock` and the build mode. A stamp is written, to a
+  temporary name and renamed, only after its clear; `never` writes none.
 - **Acceptance**
   - Default: a restart recompiles everything, as today, by `pdv ws start`
     and by `./manage.sh run-devenv`.
   - `auto`, nothing changed: a second start compiles a handful of files
-    and the editor opens a file in under a minute; also after a branch
-    switch that changes none of the stamped files.
+    (5 of the frontend's 1293, 4 of the exporter's 374), and the editor
+    opens a file in 74 s against about 165 s cold (spike 0.5; the
+    backend's start, about 55 s, is most of it); a branch switch that
+    changes none of the stamped files recompiles only what changed.
   - `auto`, after a change to `deps.edn` or the lockfile: cold again.
+  - `--clean` clears for one start; a `./manage.sh run-devenv` start
+    clears, and the harness passes for both.
 - **Verify**
   ```bash
   PENPOT_DEVENV_CLEAN_CACHE=auto pdv ws start --ws 1      # forwarded by P2

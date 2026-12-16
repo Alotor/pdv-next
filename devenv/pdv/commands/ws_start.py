@@ -94,7 +94,8 @@ def session_env(args, environ, selected: list[str] | None = None) -> list[tuple[
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
     given = parse_env_args(args.env)
-    env += settings.defaults(environ, {k for k, _ in given})
+    set_here = {k for k, _ in given} | ({"PENPOT_DEVENV_CLEAN_CACHE"} if args.clean else set())
+    env += settings.defaults(environ, set_here)
     env += given
     return env
 

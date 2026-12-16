@@ -7,7 +7,8 @@ means none. The heap limits come from spike 0.2 (D41, D42), the test
 limit from a run of the frontend, common and backend tests, and the
 exporter's collector from spike 0.3 (D44). The start script installs
 each module's dependencies, so the frontend watch skips its own install
-(A4).
+(A4). The watches keep their compile caches unless a dependency changed,
+after spike 0.5 (D46, D47).
 """
 
 # Shenandoah gives the exporter's idle heap back a minute after the compile.
@@ -20,6 +21,7 @@ DEFAULTS = {
     "PENPOT_DEVENV_TEST_HEAP": "1536m",
     "PENPOT_DEVENV_EXPORTER_JVM_OPTS": EXPORTER_GC,
     "PENPOT_DEVENV_WATCH_INSTALL": "false",
+    "PENPOT_DEVENV_CLEAN_CACHE": "auto",
 }
 
 

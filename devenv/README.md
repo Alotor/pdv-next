@@ -27,7 +27,7 @@ this repository, not in Penpot (D39).
 | `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
 | `pdv/services.py` | The services a start selects, and whether the image and the branch can select them. |
-| `pdv/settings.py` | The settings pdv gives Penpot's scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install (D42, D43, D44). |
+| `pdv/settings.py` | The settings pdv gives Penpot's scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D43, D44, D47). |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 

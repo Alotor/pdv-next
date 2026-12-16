@@ -160,7 +160,7 @@ builds stay in `manage.sh`:
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
 | `--recreate` | removes the container first, running or not; volumes are kept |
-| `--clean`, `--no-clean` | clears the frontend's caches and rebuilds wasm, or keeps them, at this start |
+| `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, at this start; without either, pdv keeps them unless a dependency file changed |
 
 `JAVA_OPTS` and any `PENPOT_DEVENV_*` variable set in your shell reach
 the session too. On a branch that has them, the start-up variables are:
@@ -171,6 +171,7 @@ the session too. On a branch that has them, the start-up variables are:
 | `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; empty, no limit. pdv sets `1152m` when your shell does not set them |
 | `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets none |
 | `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of the JVMs of `scripts/ci --test`; pdv sets `1536m` |
+| `PENPOT_DEVENV_CLEAN_CACHE` | `always`, `auto` or `never`: whether the watches clear their compile caches at start. pdv sets `auto`: kept unless a dependency file changed since the last clear (stamps in `.devenv/run/`); `./manage.sh run-devenv` clears every time |
 | `PENPOT_DEVENV_WATCH_INSTALL` | `false` makes the frontend watch skip its `pnpm install`; pdv sets `false`, since the start has just installed. After a dependency change, run `./scripts/setup` in `frontend/` |
 | `PENPOT_DEVENV_FRONTEND_JVM_OPTS`, `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | more options for the two shadow-cljs JVMs, such as a collector; pdv sets Shenandoah on the exporter's, which then gives its idle heap back |
 

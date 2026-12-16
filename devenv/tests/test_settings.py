@@ -10,6 +10,7 @@ FRONTEND, EXPORTER, BACKEND, TEST = ("PENPOT_DEVENV_FRONTEND_HEAP", "PENPOT_DEVE
                                      "PENPOT_DEVENV_BACKEND_HEAP", "PENPOT_DEVENV_TEST_HEAP")
 EXPORTER_OPTS = "PENPOT_DEVENV_EXPORTER_JVM_OPTS"
 INSTALL = "PENPOT_DEVENV_WATCH_INSTALL"
+CLEAN = "PENPOT_DEVENV_CLEAN_CACHE"
 
 
 def exec_env(argv):
@@ -20,7 +21,8 @@ def exec_env(argv):
 class DefaultsTest(unittest.TestCase):
     def test_the_shadow_cljs_jvms_get_a_limit_and_the_backend_none(self):
         self.assertEqual(dict(settings.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m",
-                                                  EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false"})
+                                                  EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false",
+                                                  CLEAN: "auto"})
 
     def test_the_exporter_alone_gets_shenandoah(self):
         self.assertIn("-XX:+UseShenandoahGC", settings.EXPORTER_GC)
@@ -31,10 +33,10 @@ class DefaultsTest(unittest.TestCase):
 
     def test_a_variable_the_caller_set_is_left_alone_even_empty(self):
         self.assertEqual(settings.defaults({FRONTEND: "2g", EXPORTER: "", TEST: "2g", EXPORTER_OPTS: "",
-                                            INSTALL: "true"}), [])
+                                            INSTALL: "true", CLEAN: "never"}), [])
 
     def test_a_given_key_is_left_alone(self):
-        self.assertEqual(settings.defaults({}, {FRONTEND, EXPORTER_OPTS, INSTALL}),
+        self.assertEqual(settings.defaults({}, {FRONTEND, EXPORTER_OPTS, INSTALL, CLEAN}),
                          [(EXPORTER, "1152m"), (TEST, "1536m")])
 
 
@@ -58,6 +60,20 @@ class WsStartHeapTest(unittest.TestCase):
         env = self.start(env={FRONTEND: "3g", EXPORTER: "", BACKEND: "2g"})
         self.assertEqual((env[FRONTEND], env[EXPORTER], env[BACKEND]), ("3g", "", "2g"))
 
+    def test_a_plain_start_keeps_the_caches_unless_the_dependencies_changed(self):
+        self.assertEqual(self.start()[CLEAN], "auto")
+
+    def test_the_callers_cache_choice_wins(self):
+        self.assertEqual(self.start(env={CLEAN: "always"})[CLEAN], "always")
+
+    def test_the_clean_flags_replace_the_default(self):
+        for flag, value in (("--clean", "always"), ("--no-clean", "never")):
+            r = fresh_runner()
+            self.box.run(r, "ws", "start", "--ws", "1", flag)
+            [start] = detached_execs(r)
+            values = [start[i + 1] for i, a in enumerate(start) if a == "-e" and start[i + 1].startswith(CLEAN)]
+            self.assertEqual(values, [f"{CLEAN}={value}"])
+
     def test_dash_e_wins_over_the_default(self):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "-e", f"{FRONTEND}=2g")
@@ -72,7 +88,7 @@ class WsExecHeapTest(unittest.TestCase):
         box.run(r, "ws", "exec", "--ws", "1", "--", "true", env={BACKEND: "2g", FRONTEND: "3g"})
         env = exec_env(r.find(has("bash", "-c"))[0].argv)
         self.assertEqual(env, {BACKEND: "2g", FRONTEND: "3g", EXPORTER: "1152m", TEST: "1536m",
-                               EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false"})
+                               EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false", CLEAN: "auto"})
 
     def test_exec_leaves_the_service_selection_out(self):
         box, r = Sandbox(), running()

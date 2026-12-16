@@ -48,7 +48,8 @@ class WsStartTest(unittest.TestCase):
                                          "PENPOT_DEVENV_EXPORTER_HEAP": "1152m",
                                          "PENPOT_DEVENV_TEST_HEAP": "1536m",
                                          "PENPOT_DEVENV_EXPORTER_JVM_OPTS": settings.EXPORTER_GC,
-                                         "PENPOT_DEVENV_WATCH_INSTALL": "false"})
+                                         "PENPOT_DEVENV_WATCH_INSTALL": "false",
+                                         "PENPOT_DEVENV_CLEAN_CACHE": "auto"})
         self.assertIn("https://localhost:13449", out)
 
     def test_the_test_database_is_created_when_missing(self):
