@@ -4,6 +4,17 @@ from pdv import readiness
 
 
 class LastShadowBuildsTest(unittest.TestCase):
+    def test_lines_prefixed_by_concurrently(self):
+        text = ("[1] [:main] Build completed. (1293 files, 5 compiled, 0 warnings, 24.01s)\r\n"
+                "[1] [:worker] Build failure.\n"
+                "[1] The required namespace does not exist\n"
+                "[1] [:worker] Compiling ...\n")
+        builds = readiness.last_shadow_builds(text)
+        self.assertEqual(builds["main"].status, "ok")
+        self.assertEqual(builds["worker"].status, "failed")
+        self.assertIn("required namespace", builds["worker"].error)
+        self.assertNotIn("Compiling", builds["worker"].error)
+
     def test_completed_main_and_worker(self):
         text = (
             "[:main] Build completed. (100 files, 1 compiled, 0 warnings, 1.2s)\n"
