@@ -62,7 +62,8 @@ def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
                            "a plain start always uses the local backend", 2)
         return None, None
     names, remote_flag = services.parse(raw)
-    names = services.with_agentic(names, args.agentic)
+    # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
+    names = services.with_needs(services.with_agentic(names, args.agentic))
     if uri and "backend" in names:
         raise PdvError("--backend-uri cannot be combined with a local backend in --services; "
                        "omit backend or use backend:remote", 2)

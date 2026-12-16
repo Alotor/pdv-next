@@ -43,7 +43,7 @@ phases.
 |---|---|---|
 | Phase 1 landed: the parity harness (item 1.14) with its recording, and the baseline script (item 1.1) | every task is judged by the harness; tracks B and C by the baseline | the harness passes live on `develop`, rootful (rootless in phase 3, D40); its offline mode comes with the features it checks (D35) |
 | The heap thresholds agreed (phase 1) | track B's acceptance numbers | written in section 9, spike 0.2 |
-| The image release out: the start stub and its version label (item 1.26a), `entrypoint.sh` and `bashrc` adding to `JAVA_OPTS` (item 1.2a) (at the end of the plan, D48; the checks run on a locally built image until then) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
+| The image release out: the start stub and its version label (item 1.26a), `bashrc` adding to `JAVA_OPTS` (item 1.2a) (at the end of the plan, D48; the checks run on a locally built image until then) | A1, P3 and B1 rely on them | `docker inspect -f '{{index .Config.Labels "penpot.devenv.start-version"}}' penpotapp/devenv:latest` prints `1` |
 | Spikes 0.2 and 0.3 answered (track B), 0.5 (track C), 0.11 (track P) | the values, the go/no-go, and Python on every setup the team uses | written answers in section 9 |
 | Spike 0.31 answered: keyword loss not reproduced; item 1.30 dropped | a backend heap limit makes heap pressure routine; problem 53 no longer gates the collector (D34) | section 9 of `new-devenv.md` has the 0.31 answer; `backend/scripts/_env` still names Shenandoah |
 | Python 3.11 or newer on the host of whoever runs pdv | pdv is Python, standard library only (D20) | `python3 -c 'import sys, tomllib; print(sys.version)'` prints 3.11 or newer |
@@ -64,7 +64,7 @@ today's behaviour.
 
 | Variable | Read by | Values | Unset means |
 |---|---|---|---|
-| `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`; empty for no service at all | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
+| `PENPOT_DEVENV_SERVICES` | `start-workspace.sh`, `frontend/scripts/watch` | comma list of `frontend`, `storybook`, `exporter`, `backend`, `mcp`, `serena`; empty for no service at all; `storybook` brings `frontend` | today's windows: frontend, storybook, exporter, backend, plus mcp and serena with `--agentic` |
 | `PENPOT_DEVENV_BACKEND_HEAP` | `backend/scripts/_env` | a JVM size | no limit; pdv sets none (D41) |
 | `PENPOT_DEVENV_FRONTEND_HEAP` | `frontend/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
 | `PENPOT_DEVENV_EXPORTER_HEAP` | `exporter/scripts/watch` | a JVM size | no limit; pdv sets `1152m` (D42) |
@@ -208,7 +208,8 @@ Item 1.8, second half, and item 1.26b. Needs A1.
 
 - **Files**: `devenv/` (`ws start`).
 - **Does**: parses `--services LIST`; rejects an unknown name with the
-  list of known ones; `--agentic` adds `mcp,serena`; passes the list as
+  list of known ones; `--agentic` adds `mcp,serena`, and `storybook` adds
+  `frontend`, whose watch compiles its build; passes the list as
   `PENPOT_DEVENV_SERVICES`. Before `compose up`, when a list was given:
   reads the image's `penpot.devenv.start-version` label and checks that
   `docker/devenv/files/start-workspace.sh` exists in the workspace with

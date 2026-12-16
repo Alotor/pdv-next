@@ -2897,7 +2897,7 @@ All of them take `--ws N` on the host and none inside the container.
 | `PENPOT_WORKSPACES_DIR` | where wsN directories live; default `~/.penpot/penpot_workspaces` | phase 2 |
 | `PENPOT_FLAGS` | extra Penpot flags for the session; also written into `config.js` when the file is missing | phase 2 |
 | | set from the `flags` key, for backend and frontend | phase 4B |
-| `JAVA_OPTS` | inside the devenv, `entrypoint.sh`, `bashrc` and `_env` add to it, and a limit given in it wins over the default | phase 2 |
+| `JAVA_OPTS` | inside the devenv, `bashrc` and `_env` add to it, and a limit given in it wins over the default; `entrypoint.sh` still replaces it, since `manage.sh`'s `build()` passes its `-Xmx1000m` default to the bundle builds | phase 2 |
 | `PENPOT_DEVENV_*` | the settings of section 5.3 as variables, with defaults in the scripts; the config file writes them from phase 4B | phase 2 |
 
 `manage.sh`'s `PENPOT_PLUGIN_DEV` is read by nothing and is not
@@ -3438,7 +3438,7 @@ plan, once every phase's image changes are on the branch (D48). Spike
 
 | # | Change | Where |
 |---|---|---|
-| 1.2a | `entrypoint.sh` and `bashrc` add to `JAVA_OPTS` and no longer replace it (`entrypoint.sh:40` exports it for every process the container starts; `bashrc:5` for every shell) | `docker/devenv/files/entrypoint.sh`, `docker/devenv/files/bashrc` |
+| 1.2a | `bashrc` adds to `JAVA_OPTS` and no longer replaces it (`bashrc:5`, for every shell). `entrypoint.sh:40` still replaces it: `manage.sh`'s `build()` runs the image with its `-Xmx1000m -Xms50m` default, which the bundle builds must not get, and pdv's variables reach the shells through `docker exec`, not the entrypoint | `docker/devenv/files/entrypoint.sh`, `docker/devenv/files/bashrc` |
 | 1.6 | Shared cache volume (`penpotdev_cache`), including the emscripten cache and the whole cargo home; rustup stays in the image; the start resolves the Clojure dependencies again when a resolution fails (spike 0.8, D45) | `docker-compose.main.yml`, `render-wasm/_build_env`, `entrypoint.sh` |
 | 1.19 | One cargo home, writable by the container user, for every way into the container; designed with the cargo part of 1.6 | `docker/devenv/Dockerfile`, `entrypoint.sh`, `bashrc` |
 | 1.24 | The image's `tmux.conf` loads `~/.tmux.conf.local` last | `docker/devenv/files/tmux.conf` |
@@ -3864,7 +3864,7 @@ devenv image, and stays on the reference and rootless machines.
 | Cache clears on start | Penpot's scripts keep clearing by default; `clean_cache` adds `auto` and `never`, and pdv sets `auto` (D47). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. |
 | Changes to Penpot's scripts | Each sits behind a variable whose default is today's behaviour; pdv sets the variables (D43). |
 | Image release | One image with every phase's image changes, built and released at the end of the plan (D48). |
-| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
+| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it; `entrypoint.sh` still replaces it, for `manage.sh`'s bundle builds. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; Penpot's scripts apply a limit only when its variable is set, so `manage.sh` starts unlimited (D42). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |

@@ -175,6 +175,13 @@ class SelectionTest(unittest.TestCase):
             "PENPOT_DEVENV_SERVICES=")]
         self.assertEqual(values, ["PENPOT_DEVENV_SERVICES=backend"])
 
+    def test_storybook_brings_the_frontend_that_compiles_it(self):
+        self.branch()
+        r = self.runner()
+        status, _, err = self.start(r, "--services", "storybook,backend")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(env_of(detached_execs(r)[0])["PENPOT_DEVENV_SERVICES"], "frontend,storybook,backend")
+
     def test_a_running_workspace_says_the_selection_waits_for_the_next_start(self):
         r = fresh_runner(state="running")
         status, out, _ = self.start(r, "--services", "frontend")
