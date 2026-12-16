@@ -49,5 +49,5 @@ COMMAND = Command(
                 "left alone. Returns immediately (no readiness wait).",
     run=run,
     arguments=arguments,
-    order=3,
+    order=4,
 )

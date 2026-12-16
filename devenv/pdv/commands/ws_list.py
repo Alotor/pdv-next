@@ -17,11 +17,18 @@ def format_text(rows: list[workspaces.WorkspaceRow]) -> str:
     blocks = []
     for row in rows:
         head = f"[{row.name}]  {row.state}"
+        if row.branch:
+            head += f"  {row.branch}"
         if row.exit_code is not None and row.state != "running":
             head += f" (exit {row.exit_code})"
         if row.failed:
             head += "  failed"
         lines = [head]
+        if row.memory_mb is not None:
+            mem = f"  memory  {row.memory_mb} MiB"
+            if row.memory_limit_mb is not None:
+                mem += f" / {row.memory_limit_mb} MiB limit"
+            lines.append(mem)
         if row.hint:
             lines.append(f"  {row.hint}")
         if row.services:
@@ -49,9 +56,10 @@ COMMAND = Command(
     path=("ws", "list"),
     summary="list every workspace container and its service state",
     description="List workspaces that have a container (running or not). Running ones include\n"
-                "the same service rows as `pdv svc status`. A container that exited 0 or 143\n"
-                "(docker stop) is reported as stopped; any other exit code is failed and shows\n"
-                "a docker log tail. Exit 1 when any workspace or service has failed.",
+                "branch, container memory (cgroup), and the same service rows as `pdv svc status`.\n"
+                "A container that exited 0 or 143 (docker stop) is reported as stopped; any other\n"
+                "exit code is failed and shows a docker log tail. Exit 1 when any workspace or\n"
+                "service has failed.",
     run=run,
     arguments=arguments,
     order=0,

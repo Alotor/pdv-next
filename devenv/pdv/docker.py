@@ -85,6 +85,24 @@ class Docker:
         r = self._capture("logs", "--tail", str(lines), container)
         return r.stdout if r.ok else ""
 
+    def memory_current_bytes(self, container: str) -> int | None:
+        """cgroup memory.current inside the container, or None when unavailable."""
+        r = self.exec(container, "cat", "/sys/fs/cgroup/memory.current", capture=True)
+        if not r.ok:
+            return None
+        text = r.stdout.strip()
+        return int(text) if text.isdigit() else None
+
+    def memory_max_bytes(self, container: str) -> int | None:
+        """cgroup memory.max when a finite limit is set; None if max/missing."""
+        r = self.exec(container, "cat", "/sys/fs/cgroup/memory.max", capture=True)
+        if not r.ok:
+            return None
+        text = r.stdout.strip()
+        if text in ("", "max"):
+            return None
+        return int(text) if text.isdigit() else None
+
     def workspaces(self, running_only: bool) -> set[int]:
         """The numbers of the workspaces that have a container, or a running one."""
         args = ["ps", "--filter", f"label={PROJECT_LABEL}", "--format", f'{{{{.Label "{PROJECT_LABEL}"}}}}']

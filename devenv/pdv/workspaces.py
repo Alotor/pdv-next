@@ -1,6 +1,8 @@
 """Gather rows for `pdv ws list` across containers."""
 
+import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import services
 from .context import Context
@@ -21,6 +23,9 @@ class WorkspaceRow:
     log_tail: str | None = None
     failed: bool = False
     hint: str | None = None
+    branch: str | None = None
+    memory_mb: int | None = None
+    memory_limit_mb: int | None = None
 
     def as_dict(self) -> dict:
         row: dict = {
@@ -31,6 +36,12 @@ class WorkspaceRow:
         }
         if self.exit_code is not None:
             row["exit_code"] = self.exit_code
+        if self.branch is not None:
+            row["branch"] = self.branch
+        if self.memory_mb is not None:
+            row["memory_mb"] = self.memory_mb
+        if self.memory_limit_mb is not None:
+            row["memory_limit_mb"] = self.memory_limit_mb
         if self.services is not None:
             row["services"] = [s.as_dict() for s in self.services]
         if self.log_tail is not None:
@@ -40,7 +51,47 @@ class WorkspaceRow:
         return row
 
 
-def _down_row(inst: Instance, docker: Docker, state: str) -> WorkspaceRow:
+def git_branch(source: Path) -> str | None:
+    """Current branch name, or a short SHA when detached; None if not a git tree."""
+    if not source.is_dir():
+        return None
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    name = r.stdout.strip()
+    if name and name != "HEAD":
+        return name
+    try:
+        r2 = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r2.stdout.strip() or None if r2.returncode == 0 else None
+
+
+def _bytes_to_mb(n: int) -> int:
+    return n // (1024 * 1024)
+
+
+def _memory(docker: Docker, container: str) -> tuple[int | None, int | None]:
+    cur = docker.memory_current_bytes(container)
+    lim = docker.memory_max_bytes(container)
+    return (
+        _bytes_to_mb(cur) if cur is not None else None,
+        _bytes_to_mb(lim) if lim is not None else None,
+    )
+
+
+def _down_row(inst: Instance, docker: Docker, state: str,
+              branch: str | None) -> WorkspaceRow:
     code = docker.exit_code(inst.container)
     failed = state == "exited" and code is not None and code not in BENIGN_EXITS
     tail = None
@@ -60,10 +111,12 @@ def _down_row(inst: Instance, docker: Docker, state: str) -> WorkspaceRow:
         log_tail=tail,
         failed=failed,
         hint=hint,
+        branch=branch,
     )
 
 
-def _running_row(inst: Instance, docker: Docker) -> WorkspaceRow:
+def _running_row(inst: Instance, docker: Docker, branch: str | None) -> WorkspaceRow:
+    mem_mb, lim_mb = _memory(docker, inst.container)
     rows = services.status_rows(docker, inst.container,
                                 source=inst.source_path, ports=inst.ports)
     if rows is None:
@@ -73,6 +126,9 @@ def _running_row(inst: Instance, docker: Docker) -> WorkspaceRow:
             state="running",
             services=[],
             hint="no tmux session yet",
+            branch=branch,
+            memory_mb=mem_mb,
+            memory_limit_mb=lim_mb,
         )
     failed = any(r.state == "failed" for r in rows)
     return WorkspaceRow(
@@ -81,6 +137,9 @@ def _running_row(inst: Instance, docker: Docker) -> WorkspaceRow:
         state="running",
         services=rows,
         failed=failed,
+        branch=branch,
+        memory_mb=mem_mb,
+        memory_limit_mb=lim_mb,
     )
 
 
@@ -94,8 +153,9 @@ def list_rows(ctx: Context) -> list[WorkspaceRow]:
         state = docker.state(inst.container)
         if state is None:
             continue
+        branch = git_branch(inst.source_path)
         if state == "running":
-            out.append(_running_row(inst, docker))
+            out.append(_running_row(inst, docker, branch))
         else:
-            out.append(_down_row(inst, docker, state))
+            out.append(_down_row(inst, docker, state, branch))
     return out
