@@ -1,0 +1,21 @@
+{
+  "export": {
+    "status": "ok",
+    "seconds": 6,
+    "boards": 10
+  },
+  "import": {
+    "status": "failed",
+    "seconds": 91,
+    "detail": "no end event, or an error event"
+  },
+  "tests": {
+    "status": "ok",
+    "seconds": 666,
+    "exit": 0
+  },
+  "memory_errors": [
+    "panes/3.0 backend.txt: \u2192  java.lang.OutOfMemoryError: Java heap space (shape.cljc:49)",
+    "panes/3.0 backend.txt: \u2192  java.lang.OutOfMemoryError: Java heap space (shape.cljc:49)"
+  ]
+}

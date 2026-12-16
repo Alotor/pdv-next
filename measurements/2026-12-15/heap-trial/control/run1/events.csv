@@ -1,0 +1,19 @@
+elapsed_s,event,detail
+0.0,start_command,/home/alotor/projects/pdv-next/pdv ws start --ws 2 --agentic
+2.1,container_running,
+4.0,start_command_done,exit=0
+5.4,tmux_session,
+5.5,setup_done,
+8.1,mcp_window,
+8.1,serena_window,
+8.3,exp_wasm_built,0.29s
+20.5,storybook_ready,
+59.9,exp_main_built,files=374 compiled=309 warnings=0 secs=21.16
+62.4,exp_node_started,
+63.0,backend_ready,http=200
+87.6,fe_wasm_built,1m 09s
+104.6,fe_shadow_started,
+163.7,fe_storybook_built,files=583 compiled=527 warnings=0 secs=57.83
+163.7,fe_main_built,files=1293 compiled=1273 warnings=0 secs=58.13
+163.7,fe_worker_built,files=1041 compiled=1039 warnings=0 secs=58.68
+179.9,editor_ready,attempt=1 login_s=6.1 open_s=8.9

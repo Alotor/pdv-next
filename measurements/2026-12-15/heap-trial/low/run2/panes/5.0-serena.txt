@@ -1,0 +1,841 @@
+serena start-mcp-server --transport streamable-http --port 14281 --project penpot --context desktop-app --host 0.0.0.0
+penpot@f50672472ae2:~$ serena start-mcp-server --transport streamable-http --port 14281 --project penpot --context desktop-app --host 0.0.0.0
+INFO  2026-12-15 23:48:45,627 [MainThread] serena.cli:start_mcp_server:432 - Initializing Serena MCP server
+INFO  2026-12-15 23:48:45,628 [MainThread] serena.cli:start_mcp_server:433 - Storing logs in /home/penpot/.serena/logs/2026-12-15/mcp_20261215-234845_2734.txt
+INFO  2026-12-15 23:48:45,630 [MainThread] serena.config.serena_config:from_config_file:1079 - Loading Serena configuration from /home/penpot/.serena/serena_config.yml
+INFO  2026-12-15 23:48:45,720 [MainThread] serena.agent:__init__:647 - Will record tool usage statistics with token count estimator: CHAR_COUNT.
+INFO  2026-12-15 23:48:45,723 [MainThread] serena.agent:__init__:651 - Starting Serena server (version=2.1.0, process id=2734, parent process id=2548; language backend=LSP); Python version=3.13.5, platform=Linux-7.3.8-arch1-1-x86_64-with-glibc2.41
+INFO  2026-12-15 23:48:45,724 [MainThread] serena.agent:__init__:655 - Configuration file: /home/penpot/.serena/serena_config.yml
+INFO  2026-12-15 23:48:45,724 [MainThread] serena.agent:__init__:656 - Available projects: penpot
+INFO  2026-12-15 23:48:45,724 [MainThread] serena.agent:__init__:657 - Loaded tools (53): create_text_file, replace_content, replace_in_files, delete_lines, replace_lines, insert_at_line, replace_symbol_body, insert_after_symbol, insert_before_symbol, read_file, list_dir, find_file, search_for_pattern, restart_language_server, get_symbols_overview, find_symbol, find_referencing_symbols, find_implementations, find_declaration, get_diagnostics_for_file, get_diagnostics_for_symbol, rename_symbol, safe_delete_symbol, write_memory, read_memory, list_memories, delete_memory, rename_memory, edit_memory, execute_shell_command, open_dashboard, activate_project, remove_project, get_current_config, onboarding, initial_instructions, serena_info, jet_brains_find_symbol, jet_brains_move, jet_brains_safe_delete, jet_brains_inline_symbol, jet_brains_find_referencing_symbols, jet_brains_get_symbols_overview, jet_brains_type_hierarchy, jet_brains_find_declaration, jet_brains_find_implementations, jet_brains_rename, jet_brains_debug, jet_brains_run_inspections, jet_brains_list_inspections, list_queryable_projects, query_project, serena_repl
+INFO  2026-12-15 23:48:45,724 [MainThread] serena.config.serena_config:determine_language_backend:1595 - Using language backend from global configuration: LSP
+INFO  2026-12-15 23:48:45,724 [MainThread] serena.config.serena_config:determine_agent_interface:1584 - Using agent interface 'REPL' (project configuration)
+INFO  2026-12-15 23:48:45,778 [MainThread] serena.config.serena_config:start:329 - Loading project instance for RegisteredProject[project_root=/home/penpot/penpot, project_config=ProjectConfig[project_name=penpot]] starting ...
+INFO  2026-12-15 23:48:45,778 [MainThread] serena.project:__init__:54 - Serena project data folder: /home/penpot/penpot/.serena
+INFO  2026-12-15 23:48:45,779 [gather-ignorespec[penpot]] serena.project:start:329 - Gathering ignore spec for project penpot starting ...
+INFO  2026-12-15 23:48:45,779 [MainThread] serena.config.serena_config:stop:336 - Loading project instance for RegisteredProject[project_root=/home/penpot/penpot, project_config=ProjectConfig[project_name=penpot]] completed in 0.001 seconds
+INFO  2026-12-15 23:48:45,779 [MainThread] serena.agent:activate_project_from_path_or_name:1535 - Found registered project 'penpot' at path /home/penpot/penpot
+INFO  2026-12-15 23:48:45,779 [MainThread] serena.agent:_activate_project:1423 - Activating penpot at /home/penpot/penpot
+INFO  2026-12-15 23:48:45,780 [MainThread] serena.task_executor:issue_task:219 - Scheduling Task-1:init_project_services
+INFO  2026-12-15 23:48:45,780 [MainThread] serena.agent:_update_active_modes:1287 - Active modes (3): editing, interactive, no-onboarding
+INFO  2026-12-15 23:48:45,780 [MainThread] serena.agent:__init__:708 - Number of exposed tools: 3. Exposed tools: ['activate_project', 'initial_instructions', 'serena_repl']
+INFO  2026-12-15 23:48:45,781 [MainThread] serena.agent:_update_active_tools:1310 - Active tools (3): activate_project, initial_instructions, serena_repl
+INFO  2026-12-15 23:48:45,779 [gather-ignorespec[penpot]] serena.project:_gather_ignorespec:102 - Using 1 ignored paths from the global configuration.
+INFO  2026-12-15 23:48:45,789 [gather-ignorespec[penpot]] serena.project:_gather_ignorespec:105 - Using 2 ignored paths from the project configuration.
+INFO  2026-12-15 23:48:45,790 [gather-ignorespec[penpot]] serena.util.file_system:start:329 - Loading of .gitignore files starting ...
+INFO  2026-12-15 23:48:45,790 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/.gitignore
+INFO  2026-12-15 23:48:45,832 [SerenaAgentTaskExecutor] serena.task_executor:_process_task_queue:141 - Starting execution of Task-1:init_project_services
+INFO  2026-12-15 23:48:45,834 [Task-1:init_project_services] serena.task_executor:start:329 - Task-1:init_project_services starting ...
+INFO  2026-12-15 23:48:45,834 [Task-1:init_project_services] serena.lsp.lsp_backend:start:329 - Language server initialization starting ...
+INFO  2026-12-15 23:48:45,835 [Task-1:init_project_services] serena.project:create_language_server_manager:667 - Creating language server manager for /home/penpot/penpot
+INFO  2026-12-15 23:48:45,835 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/mcp/.gitignore
+INFO  2026-12-15 23:48:45,836 [Task-1:init_project_services] serena.project:_ignored_patterns:222 - Waiting for ignored patterns to become available ...
+INFO  2026-12-15 23:48:45,844 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/render-wasm/.gitignore
+INFO  2026-12-15 23:48:45,865 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/.serena/.gitignore
+INFO  2026-12-15 23:48:45,871 [MainThread] serena.repl.repl:__init__:73 - Registered 6/7 facades: ['cfg', 'fs', 'edit', 'mem', 'shell', 'lsp']
+INFO  2026-12-15 23:48:45,872 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/.opencode/.gitignore
+INFO  2026-12-15 23:48:45,878 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/plugins/.gitignore
+INFO  2026-12-15 23:48:45,891 [MainThread] serena.dashboard:run_in_thread:868 - Starting dashboard (listen_address=0.0.0.0, port=24282)
+INFO  2026-12-15 23:48:45,892 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/docs/.gitignore
+INFO  2026-12-15 23:48:45,898 [MainThread] serena.agent:__init__:744 - Serena web dashboard started at http://localhost:24282/dashboard/index.html
+INFO  2026-12-15 23:48:45,905 [MainThread] serena.mcp:create_mcp_server:413 - MCP server initial instructions:
+CRITICAL: Before starting to work on a coding task, call the `initial_instructions` tool to read the 'Serena Instructions Manual'.
+INFO  2026-12-15 23:48:45,914 [MainThread] serena.cli:start_mcp_server:475 - Starting MCP server …
+INFO  2026-12-15 23:48:45,987 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/mcp/types-generator/.gitignore
+INFO  2026-12-15 23:48:46,039 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/frontend/packages/mousetrap/.gitignore
+INFO  2026-12-15 23:48:46,044 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/frontend/packages/ui/.gitignore
+INFO  2026-12-15 23:48:46,068 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/mcp/packages/server/.gitignore
+INFO  2026-12-15 23:48:46,070 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/mcp/packages/browser-extension/.gitignore
+INFO  2026-12-15 23:48:46,080 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/mcp/packages/plugin/.gitignore
+INFO  2026-12-15 23:48:46,167 [MainThread] uvicorn.error:_serve:103 - Started server process [2734]
+INFO  2026-12-15 23:48:46,168 [MainThread] uvicorn.error:startup:48 - Waiting for application startup.
+INFO  2026-12-15 23:48:46,195 [MainThread] serena.mcp:_set_mcp_tools:340 - Starting MCP server with 3 tools: ['activate_project', 'initial_instructions', 'serena_repl']
+INFO  2026-12-15 23:48:46,198 [MainThread] serena.mcp:server_lifespan:436 - MCP server lifetime setup complete
+INFO  2026-12-15 23:48:46,198 [MainThread] mcp.server.streamable_http_manager:run:162 - StreamableHTTP session manager started
+INFO  2026-12-15 23:48:46,201 [MainThread] uvicorn.error:startup:62 - Application startup complete.
+INFO  2026-12-15 23:48:46,201 [MainThread] uvicorn.error:_log_started_message:234 - Uvicorn running on http://0.0.0.0:14281 (Press CTRL+C to quit)
+INFO  2026-12-15 23:48:46,203 [gather-ignorespec[penpot]] serena.util.file_system:_load_gitignore_files:306 - Processing .gitignore file: /home/penpot/penpot/plugins/apps/composable-test-suite/.gitignore
+INFO  2026-12-15 23:48:46,376 [gather-ignorespec[penpot]] serena.util.file_system:stop:336 - Loading of .gitignore files completed in 0.586 seconds
+INFO  2026-12-15 23:48:46,384 [gather-ignorespec[penpot]] serena.project:stop:336 - Gathering ignore spec for project penpot completed in 0.605 seconds
+INFO  2026-12-15 23:48:46,386 [Task-1:init_project_services] serena.project:_ignored_patterns:225 - Ignored patterns are now available for project; proceeding
+INFO  2026-12-15 23:48:46,387 [StartLS:clojure] sensai.util.logging:start:329 - Language server startup (ls_id=clojure) starting ...
+INFO  2026-12-15 23:48:46,387 [StartLS:clojure] serena.ls_manager:create_language_server:63 - Creating language server instance for /home/penpot/penpot, language=clojure.
+INFO  2026-12-15 23:48:46,398 [StartLS:typescript] sensai.util.logging:start:329 - Language server startup (ls_id=typescript) starting ...
+INFO  2026-12-15 23:48:46,398 [StartLS:typescript] serena.ls_manager:create_language_server:63 - Creating language server instance for /home/penpot/penpot, language=typescript.
+INFO  2026-12-15 23:48:46,408 [StartLS:rust] sensai.util.logging:start:329 - Language server startup (ls_id=rust) starting ...
+INFO  2026-12-15 23:48:46,408 [StartLS:rust] serena.ls_manager:create_language_server:63 - Creating language server instance for /home/penpot/penpot, language=rust.
+INFO  2026-12-15 23:48:46,488 [StartLS:typescript] solidlsp.ls:start:3290 - Starting language server typescript for /home/penpot/penpot
+INFO  2026-12-15 23:48:46,489 [StartLS:typescript] solidlsp.language_servers.typescript_language_server:_start_server:551 - Starting TypeScript server process
+INFO  2026-12-15 23:48:46,489 [StartLS:typescript] solidlsp.ls_process:_start:528 - Starting language server process via command: ['/home/penpot/.serena/language_servers/static/TypeScriptLanguageServer/ts-lsp/node_modules/.bin/typescript-language-server', '--stdio']
+src:/home/penpot/.m2/repository/org/clojure/clojure/1.12.8/clojure-1.12.8.jar:/home/penpot/.m2/repository/org/clojure/core.specs.alpha/0.4.74/core.specs.alpha-0.4.74.jar:/home/penpot/.m2/repository/org/clojure/spec.alpha/0.5.238/spec.alpha-0.5.238.jar
+INFO  2026-12-15 23:48:46,526 [StartLS:typescript] solidlsp.initialize_params:_apply_updates:76 - Workspace folders: ['/home/penpot/penpot']
+INFO  2026-12-15 23:48:46,527 [StartLS:typescript] solidlsp.language_servers.typescript_language_server:_start_server:555 - Sending initialize request from LSP client to LSP server and awaiting response
+INFO  2026-12-15 23:48:46,582 [StartLS:clojure] solidlsp.ls:start:3290 - Starting language server clojure for /home/penpot/penpot
+INFO  2026-12-15 23:48:46,585 [StartLS:clojure] solidlsp.language_servers.clojure_lsp:_start_server:394 - Starting clojure-lsp server process
+INFO  2026-12-15 23:48:46,585 [StartLS:clojure] solidlsp.ls_process:_start:528 - Starting language server process via command: ['/home/penpot/.serena/language_servers/static/ClojureLSP/clojure-lsp']
+INFO  2026-12-15 23:48:46,622 [StartLS:clojure] solidlsp.settings:get:77 - Using custom LS setting ['backend/src', 'backend/test', 'backend/dev', 'backend/test/resources', 'common/src', 'common/test', 'common/dev', 'common/vendor', 'frontend/src', 'frontend/test', 'frontend/dev', 'frontend/vendor', 'frontend/performance', 'exporter/src', 'exporter/test', 'exporter/vendor', 'library/src', 'library/test'] for key 'source_paths'
+INFO  2026-12-15 23:48:46,623 [StartLS:clojure] solidlsp.language_servers.clojure_lsp:_resolve_source_paths:293 - clojure-lsp source-paths from user setting 'source_paths': ['backend/src', 'backend/test', 'backend/dev', 'backend/test/resources', 'common/src', 'common/test', 'common/dev', 'common/vendor', 'frontend/src', 'frontend/test', 'frontend/dev', 'frontend/vendor', 'frontend/performance', 'exporter/src', 'exporter/test', 'exporter/vendor', 'library/src', 'library/test']
+INFO  2026-12-15 23:48:46,625 [StartLS:clojure] solidlsp.initialize_params:_apply_updates:76 - Workspace folders: ['/home/penpot/penpot']
+INFO  2026-12-15 23:48:46,625 [StartLS:clojure] solidlsp.language_servers.clojure_lsp:_start_server:399 - Sending initialize request from LSP client to LSP server and awaiting response
+INFO  2026-12-15 23:48:46,758 [LSP-stdout-reader:typescript] solidlsp.language_servers.typescript_language_server:window_log_message:484 - LSP: window/logMessage: {'type': 3, 'message': 'Using Typescript version (bundled) 5.9.3 from path "/home/penpot/.serena/language_servers/static/TypeScriptLanguageServer/ts-lsp/node_modules/typescript/lib/tsserver.js"'}
+INFO  2026-12-15 23:48:46,760 [LSP-stdout-reader:typescript] solidlsp.language_servers.typescript_language_server:handle_typescript_version:496 - TypeScript server version notification received: {'version': '5.9.3', 'source': 'bundled'}
+INFO  2026-12-15 23:48:46,760 [StartLS:typescript] solidlsp.language_servers.typescript_language_server:_wait_for_server_ready:284 - TypeScript server is ready
+INFO  2026-12-15 23:48:46,760 [StartLS:typescript] solidlsp.language_servers.typescript_language_server:_start_server:569 - Waiting for TypeScript project indexing to complete (if async)...
+INFO  2026-12-15 23:48:46,760 [StartLS:typescript] solidlsp.language_servers.typescript_language_server:_start_server:571 - TypeScript project indexing complete
+INFO  2026-12-15 23:48:46,761 [StartLS:typescript] sensai.util.logging:stop:336 - Language server startup (ls_id=typescript) completed in 0.363 seconds
+INFO  2026-12-15 23:48:49,048 [StartLS:rust] solidlsp.ls:start:3290 - Starting language server rust for /home/penpot/penpot
+INFO  2026-12-15 23:48:49,048 [StartLS:rust] solidlsp.language_servers.rust_analyzer:_start_server:759 - Starting RustAnalyzer server process
+INFO  2026-12-15 23:48:49,048 [StartLS:rust] solidlsp.ls_process:_start:528 - Starting language server process via command: ['/opt/rustup/toolchains/1.99.0-x86_64-unknown-linux-gnu/bin/rust-analyzer']
+INFO  2026-12-15 23:48:49,064 [StartLS:rust] solidlsp.initialize_params:_apply_updates:76 - Workspace folders: ['/home/penpot/penpot']
+INFO  2026-12-15 23:48:49,065 [StartLS:rust] solidlsp.language_servers.rust_analyzer:_start_server:763 - Sending initialize request from LSP client to LSP server and awaiting response
+INFO  2026-12-15 23:48:49,081 [StartLS:rust] solidlsp.language_servers.rust_analyzer:_start_server:782 - Waiting for rust-analyzer to signal readiness (quiescent)...
+ERROR 2026-12-15 23:48:53,495 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 2026-12-15T23:48:53.495702721Z ERROR FetchBuildDataError: error: failed to run custom build command for `skia-bindings v0.153.3`
+
+INFO  2026-12-15 23:48:53,496 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - note: To improve backtraces for build dependencies, set the CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG=true environment variable to enable debug information generation.
+
+INFO  2026-12-15 23:48:53,496 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:53,496 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - Caused by:
+
+INFO  2026-12-15 23:48:53,496 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   process didn't exit successfully: `/home/penpot/penpot/render-wasm/target/debug/build/skia-bindings-a8b266366c910919/build-script-build` (exit status: 101)
+
+INFO  2026-12-15 23:48:53,497 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   --- stdout
+
+INFO  2026-12-15 23:48:53,497 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=DOCS_RS
+
+INFO  2026-12-15 23:48:53,497 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_DEBUG
+
+INFO  2026-12-15 23:48:53,497 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_NO_PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,497 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_STATIC
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_DYNAMIC
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,498 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SYSROOT
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_STATIC
+
+INFO  2026-12-15 23:48:53,499 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_DYNAMIC
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-search=native=/usr/lib/x86_64-linux-gnu
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-lib=freetype
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_STATIC
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_DYNAMIC
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,500 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,501 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,501 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,502 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,502 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,502 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,503 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,503 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,504 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,505 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,505 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_NO_PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,505 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,505 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,505 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_STATIC
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_DYNAMIC
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,506 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SYSROOT
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_STATIC
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_DYNAMIC
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:53,507 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-search=native=/usr/lib/x86_64-linux-gnu
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-lib=fontconfig
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-lib=freetype
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_STATIC
+
+INFO  2026-12-15 23:48:53,508 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_DYNAMIC
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,513 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_USE_SYSTEM_LIBRARIES
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_USE_SYSTEM_LIBRARIES
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_SOURCE_DIR
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FORCE_SKIA_BUILD
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FORCE_SKIA_BINARIES_DOWNLOAD
+
+INFO  2026-12-15 23:48:53,514 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   TRYING TO DOWNLOAD AND INSTALL SKIA BINARIES: 0.153.3/b7f043e0b1e2a850e702-x86_64-unknown-linux-gnu-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-webpd-webpe
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_BINARIES_URL
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -     FROM: https://github.com/rust-skia/skia-binaries/releases/download/0.153.3/skia-binaries-b7f043e0b1e2a850e702-x86_64-unknown-linux-gnu-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-webpd-webpe.tar.gz
+
+ERROR 2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   DOWNLOAD AND INSTALL FAILED: curl error code: "22"
+
+ERROR 2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   curl stderr: "curl: (22) The requested URL returned error: 404\n"
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   STARTING A FULL BUILD
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   HOST: x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CLANGCC
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CC
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CLANGCXX
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CXX
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=OPT_LEVEL
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_USE_SYSTEM_LIBRARIES
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SDKTARGETSYSROOT
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SDKROOT
+
+INFO  2026-12-15 23:48:53,515 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_NINJA_COMMAND
+
+INFO  2026-12-15 23:48:53,516 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_GN_COMMAND
+
+INFO  2026-12-15 23:48:53,516 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Probing 'python'
+
+INFO  2026-12-15 23:48:53,518 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Probing 'python3'
+
+INFO  2026-12-15 23:48:53,518 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Python 3 found: "python3"
+
+INFO  2026-12-15 23:48:53,518 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Synchronizing Skia dependencies
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "agents/internal".
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "bin".
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "infra/skia-infra".
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "task_drivers".
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...rd_party/externals/d3d12allocator @ 169895d529dfce00390a20e69c2f516066fe7a3b
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/agents/shared                   @ e75efa515896f6bf1dea92eaffbcf8ee711a65d8
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/expat     @ 6154446fccefbf3ca644894f598969113b0c7bcd
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/brotli    @ 6d03dfbedda1615c4cba1211f8d81735575209c8
+
+INFO  2026-12-15 23:48:53,519 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/freetype  @ 264b5fbf5b912b39f98d038bf75d39be0a73f21b
+
+INFO  2026-12-15 23:48:53,520 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/libwebp   @ 845d5476a866141ba35ac133f856fa62f0b7445f
+
+INFO  2026-12-15 23:48:53,520 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/wuffs     @ e3f919ccfe3ef542cfc983a82146070258fb57f8
+
+INFO  2026-12-15 23:48:53,520 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...ird_party/externals/libjpeg-turbo @ e14cbfaa85529d47f9f55b0f104a579c1061f9ad
+
+INFO  2026-12-15 23:48:53,520 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/libpng    @ d5515b5b8be3901aac04e5bd8bd5c89f287bcd33
+
+INFO  2026-12-15 23:48:53,521 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/harfbuzz  @ 9cb1fee51069b206effb4736e443b038d230789d
+
+INFO  2026-12-15 23:48:53,521 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/zlib      @ 646b7f569718921d7d4b5b8e22572ff6c76f2596
+
+INFO  2026-12-15 23:48:53,521 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...y/externals/vulkanmemoryallocator @ eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7
+
+INFO  2026-12-15 23:48:53,521 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...third_party/externals/spirv-cross @ b8fcf307f1f347089e3c46eb4451d27f32ebc8d3
+
+INFO  2026-12-15 23:48:53,521 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/icu       @ d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738
+
+INFO  2026-12-15 23:48:53,521 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_GN_ARGS
+
+INFO  2026-12-15 23:48:53,521 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skia args: is_skia_standalone=false is_official_build=true skia_use_partition_alloc=false is_debug=false skia_enable_svg=true skia_enable_ganesh=true skia_enable_graphite=false skia_enable_skottie=false skia_enable_pdf=true skia_use_gl=true skia_use_egl=false skia_use_x11=false skia_use_system_libpng=false skia_use_libwebp_encode=true skia_use_libwebp_decode=true skia_use_system_zlib=false skia_use_xps=false skia_use_dng_sdk=false skia_use_libjpeg_turbo_decode=true skia_use_libjpeg_turbo_encode=true cc="clang" cxx="clang++" skia_enable_skshaper=true skia_use_icu=true skia_use_system_icu=false skia_use_harfbuzz=true skia_pdf_subset_harfbuzz=true skia_use_system_harfbuzz=false skia_enable_skparagraph=true skia_use_system_libwebp=false skia_use_freetype=true skia_use_freetype_woff2=false skia_system_freetype2_include_path="/does/not/exist" skia_use_system_libjpeg_turbo=false skia_use_expat=true skia_use_system_expat=false target_os="linux" target_cpu="x86_64" extra_cflags=["-I=/usr/include/freetype2","-I/usr/include/freetype2","-O0","--target=x86_64-linux-gnu"] extra_asmflags=["--target=x86_64-linux-gnu"]
+
+INFO  2026-12-15 23:48:53,522 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   WARNING at the command-line "--args":1:20: Build argument has no effect.
+
+INFO  2026-12-15 23:48:53,522 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   is_skia_standalone=false is_official_build=true skia_use_partition_alloc=false is_debug=false skia_enable_svg=true skia_enable_ganesh=true skia_enable_graphite=false skia_enable_skottie=false skia_enable_pdf=true skia_use_gl=true skia_use_egl=false skia_use_x11=false skia_use_system_libpng=false skia_use_libwebp_encode=true skia_use_libwebp_decode=true skia_use_system_zlib=false skia_use_xps=false skia_use_dng_sdk=false skia_use_libjpeg_turbo_decode=true skia_use_libjpeg_turbo_encode=true cc="clang" cxx="clang++" skia_enable_skshaper=true skia_use_icu=true skia_use_system_icu=false skia_use_harfbuzz=true skia_pdf_subset_harfbuzz=true skia_use_system_harfbuzz=false skia_enable_skparagraph=true skia_use_system_libwebp=false skia_use_freetype=true skia_use_freetype_woff2=false skia_system_freetype2_include_path="/does/not/exist" skia_use_system_libjpeg_turbo=false skia_use_expat=true skia_use_system_expat=false target_os="linux" target_cpu="x86_64" extra_cflags=["-I=/usr/include/freetype2","-I/usr/include/freetype2","-O0","--target=x86_64-linux-gnu"] extra_asmflags=["--target=x86_64-linux-gnu"]
+
+INFO  2026-12-15 23:48:53,522 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                      ^----
+
+INFO  2026-12-15 23:48:53,522 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   The variable "is_skia_standalone" was set as a build argument
+
+INFO  2026-12-15 23:48:53,522 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   but never appeared in a declare_args() block in any buildfile.
+
+INFO  2026-12-15 23:48:53,522 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:53,522 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   To view all possible args, run "gn args --list <out_dir>"
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   The build continued as if that argument was unspecified.
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Done. Made 114 targets from 56 files in 78ms
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   --- stderr
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:53,523 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   thread 'main' (7440) panicked at /home/penpot/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/skia-bindings-0.153.3/build_support/skia/config.rs:376:14:
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   failed to run `ninja`, does it exist in PATH?: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   stack backtrace:
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      0: __rustc::rust_begin_unwind
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/panicking.rs:679:5
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      1: core::panicking::panic_fmt
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/panicking.rs:80:14
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      2: core::result::unwrap_failed
+
+INFO  2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:1871:5
+
+ERROR 2026-12-15 23:48:53,524 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      3: <core::result::Result<std::process::ExitStatus, core::io::error::Error>>::expect
+
+INFO  2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      4: build_script_build::build_support::skia::config::build_skia
+
+INFO  2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      5: build_script_build::build_support::skia::config::build
+
+INFO  2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      6: build_script_build::build_from_source
+
+INFO  2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      7: build_script_build::main
+
+ERROR 2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      8: <fn() -> core::result::Result<(), core::io::error::Error> as core::ops::function::FnOnce<()>>::call_once
+
+INFO  2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+INFO  2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:53,525 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:54,359 [StartLS:rust] solidlsp.language_servers.rust_analyzer:_start_server:784 - rust-analyzer ready
+INFO  2026-12-15 23:48:54,359 [StartLS:rust] sensai.util.logging:stop:336 - Language server startup (ls_id=rust) completed in 7.951 seconds
+ERROR 2026-12-15 23:48:56,869 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 2026-12-15T23:48:56.864941803Z ERROR Flycheck failed to run the following command: CommandHandle { program: "/home/penpot/.cargo/bin/cargo", arguments: ["check", "--workspace", "--message-format=json-diagnostic-rendered-ansi", "--manifest-path", "/home/penpot/penpot/render-wasm/Cargo.toml", "--keep-going", "--all-targets"], current_dir: Some("/home/penpot/penpot/render-wasm") }, error=Cargo watcher failed, the command produced no valid metadata (exit code: ExitStatus(unix_wait_status(25856))):
+
+INFO  2026-12-15 23:48:56,869 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -    Compiling skia-bindings v0.153.3
+
+ERROR 2026-12-15 23:48:56,869 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - error: failed to run custom build command for `skia-bindings v0.153.3`
+
+INFO  2026-12-15 23:48:56,869 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - note: To improve backtraces for build dependencies, set the CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG=true environment variable to enable debug information generation.
+
+INFO  2026-12-15 23:48:56,870 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - Caused by:
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   process didn't exit successfully: `/home/penpot/penpot/render-wasm/target/debug/build/skia-bindings-a8b266366c910919/build-script-build` (exit status: 101)
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   --- stdout
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=DOCS_RS
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_DEBUG
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_NO_PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,873 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_STATIC
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_DYNAMIC
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,874 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,875 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SYSROOT
+
+INFO  2026-12-15 23:48:56,881 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_STATIC
+
+INFO  2026-12-15 23:48:56,881 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_DYNAMIC
+
+INFO  2026-12-15 23:48:56,881 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-search=native=/usr/lib/x86_64-linux-gnu
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-lib=freetype
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_STATIC
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FREETYPE2_DYNAMIC
+
+INFO  2026-12-15 23:48:56,882 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,883 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,884 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,884 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,884 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_NO_PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,884 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,884 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,893 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,893 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,893 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_STATIC
+
+INFO  2026-12-15 23:48:56,893 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_DYNAMIC
+
+INFO  2026-12-15 23:48:56,893 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,894 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SYSROOT
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_STATIC
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_DYNAMIC
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-search=native=/usr/lib/x86_64-linux-gnu
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-lib=fontconfig
+
+INFO  2026-12-15 23:48:56,895 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rustc-link-lib=freetype
+
+INFO  2026-12-15 23:48:56,901 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_STATIC
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FONTCONFIG_DYNAMIC
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_STATIC
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,902 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_PATH
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_LIBDIR
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=HOST_PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_USE_SYSTEM_LIBRARIES
+
+INFO  2026-12-15 23:48:56,903 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_USE_SYSTEM_LIBRARIES
+
+INFO  2026-12-15 23:48:56,904 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_SOURCE_DIR
+
+INFO  2026-12-15 23:48:56,904 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FORCE_SKIA_BUILD
+
+INFO  2026-12-15 23:48:56,904 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=FORCE_SKIA_BINARIES_DOWNLOAD
+
+INFO  2026-12-15 23:48:56,904 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   TRYING TO DOWNLOAD AND INSTALL SKIA BINARIES: 0.153.3/b7f043e0b1e2a850e702-x86_64-unknown-linux-gnu-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-webpd-webpe
+
+INFO  2026-12-15 23:48:56,904 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_BINARIES_URL
+
+INFO  2026-12-15 23:48:56,904 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -     FROM: https://github.com/rust-skia/skia-binaries/releases/download/0.153.3/skia-binaries-b7f043e0b1e2a850e702-x86_64-unknown-linux-gnu-ganesh-gl-jpegd-jpege-pdf-svg-textlayout-webpd-webpe.tar.gz
+
+ERROR 2026-12-15 23:48:56,904 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   DOWNLOAD AND INSTALL FAILED: curl error code: "22"
+
+ERROR 2026-12-15 23:48:56,910 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   curl stderr: "curl: (22) The requested URL returned error: 404\n"
+
+INFO  2026-12-15 23:48:56,910 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   STARTING A FULL BUILD
+
+INFO  2026-12-15 23:48:56,910 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   HOST: x86_64-unknown-linux-gnu
+
+INFO  2026-12-15 23:48:56,910 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CLANGCC
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CC
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CLANGCXX
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=CXX
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=OPT_LEVEL
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_USE_SYSTEM_LIBRARIES
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SDKTARGETSYSROOT
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SDKROOT
+
+INFO  2026-12-15 23:48:56,911 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_NINJA_COMMAND
+
+INFO  2026-12-15 23:48:56,912 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_GN_COMMAND
+
+INFO  2026-12-15 23:48:56,912 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Probing 'python'
+
+INFO  2026-12-15 23:48:56,912 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Probing 'python3'
+
+INFO  2026-12-15 23:48:56,912 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Python 3 found: "python3"
+
+INFO  2026-12-15 23:48:56,912 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Synchronizing Skia dependencies
+
+INFO  2026-12-15 23:48:56,912 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "agents/internal".
+
+INFO  2026-12-15 23:48:56,912 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "bin".
+
+INFO  2026-12-15 23:48:56,914 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "infra/skia-infra".
+
+INFO  2026-12-15 23:48:56,914 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skipping "task_drivers".
+
+INFO  2026-12-15 23:48:56,914 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/agents/shared                   @ e75efa515896f6bf1dea92eaffbcf8ee711a65d8
+
+INFO  2026-12-15 23:48:56,914 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...rd_party/externals/d3d12allocator @ 169895d529dfce00390a20e69c2f516066fe7a3b
+
+INFO  2026-12-15 23:48:56,914 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/expat     @ 6154446fccefbf3ca644894f598969113b0c7bcd
+
+INFO  2026-12-15 23:48:56,915 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/brotli    @ 6d03dfbedda1615c4cba1211f8d81735575209c8
+
+INFO  2026-12-15 23:48:56,915 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...ird_party/externals/libjpeg-turbo @ e14cbfaa85529d47f9f55b0f104a579c1061f9ad
+
+INFO  2026-12-15 23:48:56,915 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/freetype  @ 264b5fbf5b912b39f98d038bf75d39be0a73f21b
+
+INFO  2026-12-15 23:48:56,916 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/wuffs     @ e3f919ccfe3ef542cfc983a82146070258fb57f8
+
+INFO  2026-12-15 23:48:56,916 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...y/externals/vulkanmemoryallocator @ eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7
+
+INFO  2026-12-15 23:48:56,916 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/zlib      @ 646b7f569718921d7d4b5b8e22572ff6c76f2596
+
+INFO  2026-12-15 23:48:56,916 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/libwebp   @ 845d5476a866141ba35ac133f856fa62f0b7445f
+
+INFO  2026-12-15 23:48:56,916 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/libpng    @ d5515b5b8be3901aac04e5bd8bd5c89f287bcd33
+
+INFO  2026-12-15 23:48:56,917 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/harfbuzz  @ 9cb1fee51069b206effb4736e443b038d230789d
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   ...third_party/externals/spirv-cross @ b8fcf307f1f347089e3c46eb4451d27f32ebc8d3
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   skia/third_party/externals/icu       @ d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   cargo:rerun-if-env-changed=SKIA_GN_ARGS
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Skia args: is_skia_standalone=false is_official_build=true skia_use_partition_alloc=false is_debug=false skia_enable_svg=true skia_enable_ganesh=true skia_enable_graphite=false skia_enable_skottie=false skia_enable_pdf=true skia_use_gl=true skia_use_egl=false skia_use_x11=false skia_use_system_libpng=false skia_use_libwebp_encode=true skia_use_libwebp_decode=true skia_use_system_zlib=false skia_use_xps=false skia_use_dng_sdk=false skia_use_libjpeg_turbo_decode=true skia_use_libjpeg_turbo_encode=true cc="clang" cxx="clang++" skia_enable_skshaper=true skia_use_icu=true skia_use_system_icu=false skia_use_harfbuzz=true skia_pdf_subset_harfbuzz=true skia_use_system_harfbuzz=false skia_enable_skparagraph=true skia_use_system_libwebp=false skia_use_freetype=true skia_use_freetype_woff2=false skia_system_freetype2_include_path="/does/not/exist" skia_use_system_libjpeg_turbo=false skia_use_expat=true skia_use_system_expat=false target_os="linux" target_cpu="x86_64" extra_cflags=["-I=/usr/include/freetype2","-I/usr/include/freetype2","-O0","--target=x86_64-linux-gnu"] extra_asmflags=["--target=x86_64-linux-gnu"]
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   WARNING at the command-line "--args":1:20: Build argument has no effect.
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   is_skia_standalone=false is_official_build=true skia_use_partition_alloc=false is_debug=false skia_enable_svg=true skia_enable_ganesh=true skia_enable_graphite=false skia_enable_skottie=false skia_enable_pdf=true skia_use_gl=true skia_use_egl=false skia_use_x11=false skia_use_system_libpng=false skia_use_libwebp_encode=true skia_use_libwebp_decode=true skia_use_system_zlib=false skia_use_xps=false skia_use_dng_sdk=false skia_use_libjpeg_turbo_decode=true skia_use_libjpeg_turbo_encode=true cc="clang" cxx="clang++" skia_enable_skshaper=true skia_use_icu=true skia_use_system_icu=false skia_use_harfbuzz=true skia_pdf_subset_harfbuzz=true skia_use_system_harfbuzz=false skia_enable_skparagraph=true skia_use_system_libwebp=false skia_use_freetype=true skia_use_freetype_woff2=false skia_system_freetype2_include_path="/does/not/exist" skia_use_system_libjpeg_turbo=false skia_use_expat=true skia_use_system_expat=false target_os="linux" target_cpu="x86_64" extra_cflags=["-I=/usr/include/freetype2","-I/usr/include/freetype2","-O0","--target=x86_64-linux-gnu"] extra_asmflags=["--target=x86_64-linux-gnu"]
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                      ^----
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   The variable "is_skia_standalone" was set as a build argument
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   but never appeared in a declare_args() block in any buildfile.
+
+INFO  2026-12-15 23:48:56,920 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   To view all possible args, run "gn args --list <out_dir>"
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   The build continued as if that argument was unspecified.
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   Done. Made 114 targets from 56 files in 210ms
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   --- stderr
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:48:56,921 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   thread 'main' (9039) panicked at /home/penpot/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/skia-bindings-0.153.3/build_support/skia/config.rs:376:14:
+
+INFO  2026-12-15 23:48:56,922 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   failed to run `ninja`, does it exist in PATH?: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+
+INFO  2026-12-15 23:48:56,922 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   stack backtrace:
+
+INFO  2026-12-15 23:48:56,922 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      0: __rustc::rust_begin_unwind
+
+INFO  2026-12-15 23:48:56,922 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/panicking.rs:679:5
+
+INFO  2026-12-15 23:48:56,922 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      1: core::panicking::panic_fmt
+
+INFO  2026-12-15 23:48:56,922 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/panicking.rs:80:14
+
+INFO  2026-12-15 23:48:56,924 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      2: core::result::unwrap_failed
+
+INFO  2026-12-15 23:48:56,924 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -                at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:1871:5
+
+ERROR 2026-12-15 23:48:56,924 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      3: <core::result::Result<std::process::ExitStatus, core::io::error::Error>>::expect
+
+INFO  2026-12-15 23:48:56,924 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      4: build_script_build::build_support::skia::config::build_skia
+
+INFO  2026-12-15 23:48:56,925 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      5: build_script_build::build_support::skia::config::build
+
+INFO  2026-12-15 23:48:56,925 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      6: build_script_build::build_from_source
+
+INFO  2026-12-15 23:48:56,925 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      7: build_script_build::main
+
+ERROR 2026-12-15 23:48:56,925 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -      8: <fn() -> core::result::Result<(), core::io::error::Error> as core::ops::function::FnOnce<()>>::call_once
+
+INFO  2026-12-15 23:48:56,925 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 -   note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+INFO  2026-12-15 23:48:56,927 [LSP-stderr-reader:rust] solidlsp.ls_process:_read_ls_process_stderr:654 - 
+
+INFO  2026-12-15 23:51:00,364 [StartLS:clojure] sensai.util.logging:stop:336 - Language server startup (ls_id=clojure) completed in 2 minutes, 14.0 seconds
+INFO  2026-12-15 23:51:00,368 [Task-1:init_project_services] sensai.util.logging:start:329 - Initialising file change notifier (polling for baseline) starting ...
+INFO  2026-12-15 23:51:01,201 [Task-1:init_project_services] sensai.util.logging:stop:336 - Initialising file change notifier (polling for baseline) completed in 0.833 seconds
+INFO  2026-12-15 23:51:01,202 [Task-1:init_project_services] serena.lsp.lsp_backend:stop:336 - Language server initialization completed in 2 minutes, 15.4 seconds
+INFO  2026-12-15 23:51:01,204 [Task-1:init_project_services] serena.task_executor:stop:336 - Task-1:init_project_services completed in 2 minutes, 15.4 seconds
+

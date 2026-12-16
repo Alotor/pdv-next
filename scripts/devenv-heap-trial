@@ -98,10 +98,10 @@ class Api:
             return r.read()
 
     def rpc(self, method, params=None, timeout=120):
-        if params is None:
-            return json.loads(self.request(f"/api/main/methods/{method}", timeout=timeout))
-        return json.loads(self.request(f"/api/main/methods/{method}", json.dumps(params).encode(),
-                                       timeout=timeout))
+        """The method's JSON answer; None for an empty one, as delete-file gives."""
+        body = None if params is None else json.dumps(params).encode()
+        answer = self.request(f"/api/main/methods/{method}", body, timeout=timeout)
+        return json.loads(answer) if answer.strip() else None
 
     def login(self, email, password):
         self.rpc("login-with-password", {"email": email, "password": password})
@@ -269,7 +269,7 @@ def cmd_run(args):
     sets = json.loads(Path(args.sets).read_text())
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "sets.json").write_text(json.dumps(sets, indent=2))
+    (out / "sets.json").write_text(json.dumps(sets, indent=2) + "\n")
     for name, variables in sets.items():
         for i in range(1, args.runs + 1):
             run_dir = out / name / f"run{i}"

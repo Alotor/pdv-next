@@ -1,0 +1,8 @@
+[20:27:07] control run1: rest 60 s
+[20:28:07] control run1: start, no limits
+[20:43:09] control run1: measured (exit 0)
+[20:43:09] load: export
+[20:43:24] load: export failed
+[20:43:24] load: import
+[20:44:12] load: import failed
+[20:44:12] load: tests

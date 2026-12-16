@@ -878,3 +878,32 @@ else.
 
 **Left out.** Checking rootless in phase 2 as planned: it holds the
 release for a path that already has evidence it works.
+
+## D41. The heap defaults: 1152m for the shadow-cljs JVMs, none for the backend
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.9, 7, 8 and 9;
+`new-devenv-release-1.md`, B1; `README.md`. Measured in
+`measurements/2026-12-15/heap-trial/`.
+
+Spike 0.2's trial ran cold starts and the agreed work under three sets
+of limits and none, judged by D37. The frontend's and the exporter's
+shadow-cljs JVMs passed everything at 768m, the lowest limit tried, so
+both default to 1152m, 50% above it. An empty variable removes the
+limit, and an `-Xmx` in `JAVA_OPTS` still wins.
+
+The backend gets no default. It ran out of heap importing a 214 MB file
+at 768m, 1g and 1536m, and at rest no limit saved the 0.5 GiB D37 asks
+for: it holds about 1.3 GiB unlimited. `PENPOT_DEVENV_BACKEND_HEAP`
+stays for anyone who wants one. Phase 2's "every JVM has an explicit
+heap limit" no longer covers the backend.
+
+**Why.** A backend limit that lets a large import through would be 2g
+or more, with a default of 3g or more, above what the backend holds
+without one; it would save nothing and fail the imports it was tuned
+below.
+
+**Left out.**
+- A backend default from more sets at 2g and above: by the at-rest
+  figures it would not save enough to pass D37 at any size.
+- Judging the backend with a smaller import: the hub's large files are
+  the case `ref/pdv`'s author raised the limit for.

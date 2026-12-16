@@ -1,0 +1,45 @@
+
+Penpot CI Orchestrator
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Modules:  frontend common backend
+  Tasks:    test
+  Fix mode: false
+  Fail-fast: false
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [1/3] frontend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[21:35:55] Running test for frontend...
+  cmd: pnpm run test:quiet
+[21:38:53] ✓ test passed for frontend (178s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [2/3] common
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[21:38:53] Running test for common...
+  cmd: clojure -M:dev:test && pnpm run test:quiet
+[21:41:26] ✓ test passed for common (153s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [3/3] backend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[21:41:26] Running test for backend...
+  cmd: ../scripts/run-isolated run --version 18 -- clojure -M:dev:test
+[21:46:08] ✓ test passed for backend (282s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ✓ frontend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-MSZHMmPHj7/frontend-test.log
+  ✓ common:test
+    log: /home/penpot/penpot/.ci-logs/isolated-MSZHMmPHj7/common-test.log
+  ✓ backend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-MSZHMmPHj7/backend-test.log
+
+  Total: 3  Passed: 3  Failed: 0  Skipped: 0
+  Logs: /home/penpot/penpot/.ci-logs/isolated-MSZHMmPHj7
+
+  Duration: 613s
+

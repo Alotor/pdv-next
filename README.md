@@ -168,7 +168,10 @@ the session too. On a branch that has them, the start-up variables are:
 | Variable | What it sets |
 |---|---|
 | `PENPOT_DEVENV_SERVICES` | the services, as `--services` does |
-| `PENPOT_DEVENV_BACKEND_HEAP`, `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the backend and of the two shadow-cljs JVMs, such as `1536m`; unset, no limit. An `-Xmx` in `JAVA_OPTS` wins |
+| `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; unset, `1152m`; empty, no limit |
+| `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; unset, no limit |
+
+An `-Xmx` in `JAVA_OPTS` wins over each of them.
 
 A mistyped command or flag stops with the closest name
 and exit status 2, and acts on nothing.

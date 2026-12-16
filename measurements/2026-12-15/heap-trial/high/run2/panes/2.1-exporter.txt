@@ -1,0 +1,38 @@
+cd penpot/exporter
+^L./scripts/wait-and-start.sh
+penpot@5043263765af:~$ cd penpot/exporter
+penpot@5043263765af:~/penpot/exporter$ 
+penpot@5043263765af:~/penpot/exporter$ ./scripts/wait-and-start.sh
+{:host "localhost", :port 9630, :took 17112}
+{:path "target/app.js", :took 36298}
+INF 24:50:35.7760 [app.config] hint="exporter key initialized", key="super************************"
+INF 24:50:35.7780 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 24:50:35.7790 [app.core] msg="initializing", public-uri="https://localhost:23449", internal-uri="https://localhost:3449/", replica="5043263765af", version="develop"
+INF 24:50:35.7790 [app.core] msg="headless wasm export available", wasm-dir="resources/wasm", workers=2, image-cache-size=134217728
+INF 24:50:35.7820 [app.browser] hint="initializing browser pool", opts=#js {:max 5, :min 0, :testOnBorrow true, :evictionRunIntervalMillis 5000, :numTestsPerEvictionRun 5, :acquireTimeoutMillis 10000, :idleTimeoutMillis 10000}
+INF 24:50:35.7890 [app.redis] hint="redis connection established", uri="redis://valkey/2", role="commands"
+INF 24:50:35.7910 [app.redis] hint="redis connection established", uri="redis://valkey/2", role="subscriber"
+shadow-cljs - #3 ready!
+INF 24:50:35.8140 [app.wasm.pool] hint="initializing render worker pool", opts=#js {:max 2, :min 1, :testOnBorrow true, :evictionRunIntervalMillis 30000, :numTestsPerEvictionRun 2, :idleTimeoutMillis 300000}
+INF 24:50:35.8160 [app.http] hint="welcome to penpot", module="exporter", flags=#{:login-with-password :demo-users :file-schema-validation :urepl-server :feature-fdata-objects-map :webhooks :rpc-rlimit :redis-cache :soft-rpc-rlimit :subscriptions :quotes :backend-worker :account-lockout :user-feedback :rpc-climit :backend-asserts :auto-file-snapshot :access-tokens :nrepl-server :link-preview :mcp :smtp :file-validation :prepl-server :login-with-ldap :transit-readable-response :debug-save-faults}, version="develop"
+INF 24:50:35.8170 [app.http] hint="starting http server", port=6061
+INF 24:50:42.0160 [app.wasm.pool] origin="factory", action="create", worker-id=1
+INF 24:50:42.0180 [app.config] hint="exporter key initialized", key="super************************"
+INF 24:50:42.0200 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 24:50:42.0220 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #4 ready!
+INF 24:56:05.8240 [app.wasm.pool] origin="factory", action="destroy", worker-id=1
+INF 24:56:05.8310 [app.wasm.pool] hint="render worker exited", worker-id=1, code=1
+INF 24:56:08.2950 [app.wasm.pool] origin="factory", action="create", worker-id=2
+INF 24:56:08.2950 [app.config] hint="exporter key initialized", key="super************************"
+INF 24:56:08.2960 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 24:56:08.2960 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #5 ready!
+INF 01:01:35.8330 [app.wasm.pool] origin="factory", action="destroy", worker-id=2
+INF 01:01:35.8420 [app.wasm.pool] hint="render worker exited", worker-id=2, code=1
+INF 01:01:38.3180 [app.wasm.pool] origin="factory", action="create", worker-id=3
+INF 01:01:38.3180 [app.config] hint="exporter key initialized", key="super************************"
+INF 01:01:38.3190 [app.util.shell] hint="tmptdir setup", path="/tmp/penpot"
+INF 01:01:38.3190 [app.wasm.worker] hint="render worker ready"
+shadow-cljs - #6 ready!
+

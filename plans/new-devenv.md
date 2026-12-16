@@ -1702,6 +1702,11 @@ large files from the Penpot hub, which fail at 768 MiB. The `heap` key
 of `[backend]` covers that case from the configuration file, and spike
 0.2 includes such an import.
 
+Spike 0.2's answer (D41): the frontend's and the exporter's shadow-cljs
+JVMs default to 1152m; the backend has no default, since a 214 MB
+import failed at every limit up to 1536m and no limit saved enough at
+rest.
+
 | Setting | Today | To test |
 |---|---|---|
 | `-Xmx` | 7.76 GiB (default) | 1g |
@@ -3506,7 +3511,7 @@ and A, each when its checks pass. No track edits `manage.sh`.
 | Mixed versions are handled | old image with this branch: `--services` stops before creating the container, with a message naming `pdv image pull`; a plain start works. New image with an older branch: a plain start opens today's windows |
 | Installs happen once | a start runs `pnpm install` once per module; restarting the frontend window runs none |
 | No ACL on rootful | after `pdv ws start`, `getfacl --skip-base` shows no ACL in the workspace; the rootless rows are phase 3's (D40) |
-| Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on the backend, both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory |
+| Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory. The backend has none by default (D41) |
 | A limit from outside wins (track B) | with `JAVA_OPTS="-Xmx2g"` set before the start, `jcmd <pid> VM.flags` shows `MaxHeapSize` of 2 GiB on the backend and on the shadow-cljs JVMs |
 | The limits pass the agreed thresholds (track B) | the thresholds of phase 1, measured on the reference machine: peak memory, cold start time to an editor with a file open, a real export, the frontend, backend and common tests, with no `OutOfMemoryError` in any log |
 | The shadow-cljs JVMs give memory back (track B) | `jcmd <pid> GC.heap_info` ten minutes after the cold compile: committed heap within 1.5 times the used heap (today about 2.5 times) |
@@ -3841,7 +3846,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Keep clearing by default; add `clean_cache` with `auto` and `never` as opt-in. `ref/pdv`'s author proposes keeping the caches by default; spike 0.5, with `ref/pdv`'s months of use as evidence, may reopen this. The `auto` stamp is the dependencies only; the branch is not in it. |
-| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. |
+| Heap limits | One limit per service, written before the caller's `JAVA_OPTS`, so a limit the caller gives wins. `entrypoint.sh`, `bashrc` and `_env` add to `JAVA_OPTS` instead of replacing it. Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
@@ -4118,6 +4123,26 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   all of that work, which is the headroom section 5.9 asks for: a
   backend that passes at 800m ships with 1.2g. The trial itself, the
   limits it tries and the numbers they give, is phase 2's track B.
+- **0.2, the trial: answered** (2026-12-16, D41;
+  `measurements/2026-12-15/heap-trial/`). Three cold starts each of no
+  limits and of three sets: 768m everywhere; backend 1g, frontend 2g,
+  exporter 1536m; backend 1536m, frontend 3g, exporter 2g. After each
+  set's first start, an export of 10 boards, an import of a 214 MB hub
+  file and the frontend, common and backend tests.
+
+  | Measure | No limits | 768m everywhere |
+  |---|---|---|
+  | Editor has the file open; backend answers; builds done | 180 s; 63 s; 163 s | 189 s; 65 s; 172 s |
+  | Frontend shadow-cljs RSS at rest | 3934 MiB | 1354 MiB |
+  | Exporter shadow-cljs RSS at rest | 2857 MiB | 1174 MiB |
+  | Backend RSS at rest; peak | 1374 MiB; 3290 MiB | 1156 MiB; 1437 MiB |
+  | Export; tests | pass; pass | pass; pass |
+  | Import | pass, 74 s | backend `OutOfMemoryError` |
+
+  Every set met the time thresholds. Both shadow-cljs JVMs passed at
+  768m, the lowest limit tried, so they default to 1152m. The backend
+  failed the import at 768m, 1g and 1536m, and saved at most 253 MiB at
+  rest under any limit, so it has no default.
 
 **Before phase 3**
 

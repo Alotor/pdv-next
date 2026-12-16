@@ -1,0 +1,45 @@
+
+Penpot CI Orchestrator
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Modules:  frontend common backend
+  Tasks:    test
+  Fix mode: false
+  Fail-fast: false
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [1/3] frontend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[23:36:24] Running test for frontend...
+  cmd: pnpm run test:quiet
+[23:39:31] ✓ test passed for frontend (187s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [2/3] common
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[23:39:31] Running test for common...
+  cmd: clojure -M:dev:test && pnpm run test:quiet
+[23:42:20] ✓ test passed for common (169s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ [3/3] backend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[23:42:20] Running test for backend...
+  cmd: ../scripts/run-isolated run --version 18 -- clojure -M:dev:test
+[23:47:29] ✓ test passed for backend (309s)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ✓ frontend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-fx987OqLCv/frontend-test.log
+  ✓ common:test
+    log: /home/penpot/penpot/.ci-logs/isolated-fx987OqLCv/common-test.log
+  ✓ backend:test
+    log: /home/penpot/penpot/.ci-logs/isolated-fx987OqLCv/backend-test.log
+
+  Total: 3  Passed: 3  Failed: 0  Skipped: 0
+  Logs: /home/penpot/penpot/.ci-logs/isolated-fx987OqLCv
+
+  Duration: 665s
+
