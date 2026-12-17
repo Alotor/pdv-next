@@ -62,11 +62,12 @@ def infra(checkout: Path, host: Host, *args: str) -> ComposeCall:
 
 def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | None = None,
              workdir: Path | None = None, source_path: Path | None = None, gpu: bool = False,
-             nrepl: bool = False) -> ComposeCall:
+             nrepl: bool = False, bind: str | None = None) -> ComposeCall:
     """A compose call for one instance; `source_path` replaces ws0's in workdir mode.
 
     `nrepl` publishes the backend's nREPL on loopback, with a file manage.sh
-    never adds, so its calls stay as they are.
+    never adds, so its calls stay as they are. `bind` publishes the other
+    public ports on that address (section 5.12).
     """
     files = ["-f", MAIN_FILE]
     extra = {}
@@ -90,7 +91,7 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
         "PENPOT_SOURCE_PATH": str(source_path or inst.source_path),
         "DEVENV_TAG": host.devenv_tag,
         **extra,
-        **dict(inst.env_overrides()),
+        **dict(inst.env_overrides(bind=bind)),
     }
     argv = ("docker", "compose", "-p", inst.project, "--env-file", DEFAULTS_FILE, *files, *args)
     return ComposeCall(argv, env, inst.checkout)

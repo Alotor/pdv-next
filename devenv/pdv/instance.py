@@ -152,9 +152,19 @@ class Instance:
             ("Serena dashboard", f"http://localhost:{p.serena_dashboard}"),
         ]
 
-    def env_overrides(self) -> list[tuple[str, str]]:
-        """The per-instance compose variables, which win over defaults.env."""
+    def env_overrides(self, bind: str | None = None) -> list[tuple[str, str]]:
+        """The per-instance compose variables, which win over defaults.env.
+
+        When `bind` is set (and not 0.0.0.0), public ports are published on that
+        address. OpenCode ports stay loopback-only in the compose file itself.
+        """
         p = self.ports
+
+        def host(port: int) -> str:
+            if bind and bind != "0.0.0.0":
+                return f"{bind}:{port}"
+            return str(port)
+
         return [
             ("PENPOT_MAIN_CONTAINER_NAME", self.container),
             ("PENPOT_USER_DATA_VOLUME", self.user_data_volume),
@@ -162,16 +172,16 @@ class Instance:
             ("PENPOT_REDIS_URI", f"redis://valkey/{self.redis_db}"),
             ("PENPOT_TEST_DATABASE_URI", f"postgresql://postgres/{self.test_db}"),
             ("PENPOT_TEST_REDIS_URI", f"redis://valkey/{self.test_redis_db}"),
-            ("PENPOT_PUBLIC_HTTPS_PORT", str(p.public_https)),
-            ("PENPOT_PUBLIC_HTTP_PORT", str(p.public_http)),
-            ("PENPOT_MCP_SERVER_PORT", str(p.mcp)),
-            ("PENPOT_MCP_REPL_PORT", str(p.mcp_repl)),
-            ("PENPOT_STORYBOOK_PORT", str(p.storybook)),
-            ("SERENA_EXTERNAL_PORT", str(p.serena)),
+            ("PENPOT_PUBLIC_HTTPS_PORT", host(p.public_https)),
+            ("PENPOT_PUBLIC_HTTP_PORT", host(p.public_http)),
+            ("PENPOT_MCP_SERVER_PORT", host(p.mcp)),
+            ("PENPOT_MCP_REPL_PORT", host(p.mcp_repl)),
+            ("PENPOT_STORYBOOK_PORT", host(p.storybook)),
+            ("SERENA_EXTERNAL_PORT", host(p.serena)),
             ("OPENCODE_EXTERNAL_PORT", str(p.opencode)),
             ("OPENCODE_SERVICE_EXTERNAL_PORT", str(p.opencode_service)),
-            ("MDTS_EXTERNAL_PORT", str(p.mdts)),
-            ("SERENA_DASHBOARD_EXTERNAL_PORT", str(p.serena_dashboard)),
+            ("MDTS_EXTERNAL_PORT", host(p.mdts)),
+            ("SERENA_DASHBOARD_EXTERNAL_PORT", host(p.serena_dashboard)),
             ("SHADOW_SERVER_URL", f"wss://localhost:{p.public_https}"),
             ("PENPOT_TENANT", self.tenant),
         ]

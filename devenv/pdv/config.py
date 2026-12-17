@@ -1,7 +1,7 @@
 """The developer's `~/.config/pdv/config.toml` (phase 4B).
 
-Reads profiles, flags, heaps / clean_cache, [container] workdir / opencode_config,
-and [ws.N] overrides. Memory, bind and modes come later.
+Reads profiles, flags, heaps / clean_cache, [container] workdir / opencode_config /
+memory / bind, and [ws.N] overrides. Modes come later.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 
 _DEFAULTS_KEYS = frozenset({"profile", "flags"})
 _PROFILE_KEYS = frozenset({"services", "flags"})
-_CONTAINER_KEYS = frozenset({"workdir", "opencode_config"})
+_CONTAINER_KEYS = frozenset({"workdir", "opencode_config", "memory", "bind"})
 _WS_BARE_KEYS = frozenset({"profile", "services", "flags"})
 _FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache"})
 _BACKEND_KEYS = frozenset({"heap"})
@@ -29,6 +29,8 @@ _WS_NESTED = {
 }
 _HEAP_RE = re.compile(r"^\d+[kKmMgGtT]?$")
 _CLEAN_VALUES = frozenset({"always", "auto", "never"})
+_BIND_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+_DEFAULT_BIND = "0.0.0.0"
 
 # config.toml key → PENPOT_DEVENV_* variable
 ENV_KEYS = {
@@ -97,6 +99,8 @@ class DeveloperConfig:
     resources: Resources = field(default_factory=Resources)
     workdir: str | None = None
     opencode_config: str | None = None
+    memory: str | None = None
+    bind: str | None = None
     workspaces: dict[int, WorkspaceOverride] = field(default_factory=dict)
 
     @property
@@ -126,6 +130,8 @@ class Resolved:
     backend_heap: Setting
     test_heap: Setting
     clean_cache: Setting
+    memory: Setting
+    bind: Setting
     workdir: Setting
     opencode_config: Setting
 
@@ -142,6 +148,8 @@ class Resolved:
             "backend.heap": row(self.backend_heap),
             "tests.heap": row(self.test_heap),
             "frontend.clean_cache": row(self.clean_cache),
+            "container.memory": row(self.memory),
+            "container.bind": row(self.bind),
             "workdir": row(self.workdir),
             "opencode_config": row(self.opencode_config),
         }
@@ -170,6 +178,13 @@ def _require_clean(path: Path, where: str, value) -> str:
     text = _require_string(path, where, value)
     if text not in _CLEAN_VALUES:
         _error(f"{path}: {where} must be one of {', '.join(sorted(_CLEAN_VALUES))}, got '{text}'")
+    return text
+
+
+def _require_bind(path: Path, where: str, value) -> str:
+    text = _require_string(path, where, value)
+    if not _BIND_RE.match(text):
+        _error(f"{path}: {where} must be an IPv4 address (e.g. 127.0.0.1), got '{text}'")
     return text
 
 
@@ -314,7 +329,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
     resources = _merge_section(path, data, "exporter", _EXPORTER_KEYS, resources)
     resources = _merge_section(path, data, "tests", _TESTS_KEYS, resources)
 
-    workdir = opencode_config = None
+    workdir = opencode_config = memory = bind = None
     container = data.get("container")
     if container is not None:
         if not isinstance(container, dict):
@@ -329,6 +344,10 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
         if "opencode_config" in container:
             opencode_config = _require_string(
                 path, "[container] opencode_config", container["opencode_config"])
+        if "memory" in container:
+            memory = _require_heap(path, "[container] memory", container["memory"])
+        if "bind" in container:
+            bind = _require_bind(path, "[container] bind", container["bind"])
 
     workspaces: dict[int, WorkspaceOverride] = {}
     raw_ws = data.get("ws")
@@ -379,6 +398,8 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
         resources=resources,
         workdir=workdir,
         opencode_config=opencode_config,
+        memory=memory,
+        bind=bind,
         workspaces=workspaces,
     )
 
@@ -420,6 +441,19 @@ def resolve_paths(dev: DeveloperConfig, n: int = 0, *, workdir_flag: str | None 
     else:
         opencode = Setting(None, "none")
     return workdir, opencode
+
+
+def resolve_container(dev: DeveloperConfig) -> tuple[Setting, Setting]:
+    """[container] memory and bind (default bind is all interfaces)."""
+    if dev.memory is not None:
+        memory = Setting(dev.memory, "config [container]")
+    else:
+        memory = Setting(None, "none")
+    if dev.bind is not None:
+        bind = Setting(dev.bind, "config [container]")
+    else:
+        bind = Setting(_DEFAULT_BIND, "default")
+    return memory, bind
 
 
 def resolve_flags(dev: DeveloperConfig, n: int, *,
@@ -631,6 +665,7 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         agentic=agentic, environ=environ)
     workdir, opencode = resolve_paths(
         dev, n, workdir_flag=workdir_flag, opencode_flag=opencode_flag)
+    memory, bind = resolve_container(dev)
     res = resolve_resources(
         dev, n, profile_name=prof_name, clean_flag=clean_flag, environ=environ)
     return Resolved(
@@ -640,4 +675,5 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         backend_heap=res["backend.heap"],
         test_heap=res["tests.heap"],
         clean_cache=res["frontend.clean_cache"],
+        memory=memory, bind=bind,
         workdir=workdir, opencode_config=opencode)

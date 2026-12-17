@@ -168,5 +168,14 @@ class Docker:
                 return source
         return None
 
+    def update_memory(self, container: str, size: str) -> Result:
+        """Set the container's memory limit (`docker update --memory`).
+
+        `--memory-swap` matches `--memory` so swap cannot bypass the ceiling.
+        """
+        return self.run(
+            ["docker", "update", f"--memory={size}", f"--memory-swap={size}", container],
+            capture=True)
+
     def compose(self, call: ComposeCall, capture: bool = False) -> Result:
         return self.run(call.argv, env=call.env, cwd=call.cwd, capture=capture)

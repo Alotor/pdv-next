@@ -57,6 +57,8 @@ services = []                 # your own profile; `pdv profiles list` shows it
 [container]
 workdir = "~/work"            # like --workdir (ws0)
 opencode_config = "~/oc"      # like --opencode-config
+memory = "7g"                 # container ceiling (needs --recreate to change)
+bind = "127.0.0.1"            # publish ports on loopback only
 
 [ws.1]
 profile = "agent"             # overrides [defaults] for that workspace

@@ -49,10 +49,10 @@ services = ["backend"]
         self.assertIn("both profile and services", str(cm.exception))
 
     def test_unknown_container_key(self):
-        self.write("[container]\nmemory = \"8g\"\n")
+        self.write("[container]\nfoo = \"bar\"\n")
         with self.assertRaises(PdvError) as cm:
             config.load(self.box.env)
-        self.assertIn("memory", str(cm.exception))
+        self.assertIn("foo", str(cm.exception))
 
     def test_ws_needs_profile_or_services(self):
         self.write("[ws.1]\n")
