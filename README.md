@@ -200,8 +200,9 @@ worktrees are made with relative paths, so git reads them from the host
 and from the container (`~/penpot/.worktrees/NAME`), and a worktree made
 in the container with plain `git worktree add .worktrees/NAME` works on
 the host too. Relative paths need git 2.48 or later on both sides: the
-released image has 2.47, so start the workspace from an image built from
-Penpot's `alotor-devenv-git` branch (`pdv image build --tag local`, then
+released image has trixie's 2.47. Until the image installs git from
+trixie-backports (the change is on Penpot's `devenv-git-backports`
+branch), build one from that branch (`pdv image build --tag local`, then
 `DEVENV_TAG=local`); `pdv wt new` refuses otherwise, and removing the
 last worktree makes the repository readable by older git again.
 
