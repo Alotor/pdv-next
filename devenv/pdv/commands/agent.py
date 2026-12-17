@@ -4,9 +4,11 @@ import argparse
 import shutil
 from pathlib import Path
 
+from .. import agents, config_js, services
 from ..agents import MERGE_SCRIPT
 from ..cli import hint
 from ..command import Command, PdvError, add_ws
+from ..shell import DockerShell
 from .ws_exec import CHECKOUT_MOUNT, strip_separator
 
 # client: (executable, the file it reads, relative to the workspace)
@@ -61,6 +63,31 @@ def codex_overrides(ctx, workspace: Path, env) -> list[str]:
     return [opt for a in assignments for opt in ("-c", a)]
 
 
+def ensure_servers(ctx, inst, workspace: Path) -> None:
+    """Start the services behind the MCP servers when they are not ready, and wait for them."""
+    shell = DockerShell(ctx.docker, inst.container)
+    rows = {row.name: row.state for row in services.status_rows(shell, source=workspace) or []}
+    missing = [name for name in agents.SERVICES if rows.get(name) != "ready"]
+    if not missing:
+        return
+    print(f"[{inst.name}] starting {', '.join(missing)} for the agent's MCP servers...", flush=True)
+    for result in services.ensure(shell, missing, ctx.environ, source=workspace):
+        if result.state != "ready":
+            raise PdvError(f"[{inst.name}] {result.name} is {result.state}; see `pdv svc logs"
+                           f"{'' if inst.n == 0 else f' --ws {inst.n}'} {result.name}`")
+
+
+def mcp_flag_note(inst, workspace: Path) -> None:
+    """One line when the frontend's flags leave its MCP menu, which connects a file, hidden."""
+    try:
+        words = (workspace / config_js.PATH).read_text()
+    except OSError:
+        words = ""
+    if "enable-mcp" not in words:
+        print(f"[{inst.name}] note: {config_js.PATH} has no enable-mcp, so the Penpot MCP menu that "
+              "connects a file to the agent is hidden; add the word to it and reload the page.")
+
+
 def run(ctx, args):
     client, passthrough = client_and_args(args)
     n = ctx.ws(args.ws)
@@ -75,15 +102,20 @@ def run(ctx, args):
     exe = args.bin or exe
     if not shutil.which(exe, path=ctx.environ.get("PATH")):
         raise PdvError(f"'{exe}' is not on the PATH; install it, or name another with --bin")
+    # Written at each run, from the workspace's own ports, whatever its start was.
+    agents.write_mcp_configs(ctx, ctx.run, inst, workspace)
     if not (workspace / config).is_file():
-        raise PdvError(f"{workspace / config} not found; `pdv ws start{flag} --agentic` writes "
-                       "the workspace's MCP configuration")
+        raise PdvError(f"{workspace / config} not found, and this checkout has no "
+                       ".devenv/templates to write it from")
+    ensure_servers(ctx, inst, workspace)
+    mcp_flag_note(inst, workspace)
 
     env = dict(ctx.environ)
     for key in ("PDV_CHECKOUT", "PDV_FOUND_BY", "PDV_DEVENV_DIR"):
         env.pop(key, None)
     if client == "claude":
-        argv = [exe, "--mcp-config", config, *passthrough]
+        # One value with =: Claude's --mcp-config takes several, and would take a prompt after it.
+        argv = [exe, f"--mcp-config={config}", *passthrough]
     elif client == "opencode":
         argv = [exe, *passthrough]
         env["OPENCODE_CONFIG"] = config
@@ -102,7 +134,8 @@ COMMAND = Command(
     summary="run a coding agent against a workspace's MCP servers",
     description="Run a coding agent on the host, in the workspace's checkout, with the workspace's\n"
                 "Penpot and Serena MCP servers: claude, opencode, vscode or codex. What follows the\n"
-                "client goes to it. The workspace must be running, started with --agentic.\n\n"
+                "client goes to it. The workspace must be running; pdv writes the clients' MCP\n"
+                "files and starts its mcp and serena services when they are not ready.\n\n"
                 "  pdv agent claude --ws 1\n"
                 "  pdv agent --bin claude-alt claude -- --continue",
     run=run,

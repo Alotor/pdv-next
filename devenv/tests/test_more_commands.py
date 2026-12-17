@@ -132,6 +132,14 @@ class ImageBuildTest(unittest.TestCase):
         self.assertIn("could not build", err)
 
 
+WINDOWS = lambda argv: "list-windows" in argv  # noqa: E731
+
+
+def agent_ready(r, windows="0\tmcp\t1\n1\tserena\t1\n"):
+    """The runner, answering that the workspace's tmux session has these windows, each ready."""
+    return r.on(WINDOWS, stdout=windows)
+
+
 class AgentTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()
@@ -146,36 +154,38 @@ class AgentTest(unittest.TestCase):
         for rel in (".devenv/mcp/claude-code.json", ".devenv/mcp/opencode.json", ".devenv/templates/codex.toml"):
             (self.ws1 / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.ws1 / rel).write_text("{}")
+        (self.ws1 / "frontend/resources/public/js").mkdir(parents=True)
+        (self.ws1 / "frontend/resources/public/js/config.js").write_text('var penpotFlags = "enable-mcp";\n')
 
     def test_claude_runs_in_the_workspace_with_its_mcp_config(self):
-        r = running(mount=str(self.ws1))
+        r = agent_ready(running(mount=str(self.ws1)))
         status, _, err = self.box.run(r, "agent", "claude", "--ws", "1", "--continue", env=self.env)
         self.assertEqual(status, 0, err)
         [call] = r.execs
-        self.assertEqual(call.argv, ["claude", "--mcp-config", ".devenv/mcp/claude-code.json", "--continue"])
+        self.assertEqual(call.argv, ["claude", "--mcp-config=.devenv/mcp/claude-code.json", "--continue"])
         self.assertEqual(call.cwd, self.ws1)
         self.assertNotIn("PDV_CHECKOUT", call.env)
 
     def test_bin_and_ws_before_the_client(self):
-        r = running(mount=str(self.ws1))
+        r = agent_ready(running(mount=str(self.ws1)))
         self.box.run(r, "agent", "--ws", "1", "--bin", "claude-alt", "claude", "--", "--ws", env=self.env)
-        self.assertEqual(r.execs[0].argv, ["claude-alt", "--mcp-config", ".devenv/mcp/claude-code.json", "--ws"])
+        self.assertEqual(r.execs[0].argv, ["claude-alt", "--mcp-config=.devenv/mcp/claude-code.json", "--ws"])
 
     def test_opencode_reads_its_config_from_the_environment(self):
-        r = running(mount=str(self.ws1))
+        r = agent_ready(running(mount=str(self.ws1)))
         self.box.run(r, "agent", "opencode", "--ws=1", env=self.env)
         self.assertEqual(r.execs[0].argv, ["opencode"])
         self.assertEqual(r.execs[0].env["OPENCODE_CONFIG"], ".devenv/mcp/opencode.json")
 
     def test_codex_gets_its_servers_as_options(self):
-        r = running(mount=str(self.ws1)).on(has("--format", "codex-args"), stdout="a.b=1\nc.d=2\n")
+        r = agent_ready(running(mount=str(self.ws1))).on(has("--format", "codex-args"), stdout="a.b=1\nc.d=2\n")
         self.box.run(r, "agent", "codex", "--ws", "1", env=self.env)
         self.assertEqual(r.execs[0].argv, ["codex", "-c", "a.b=1", "-c", "c.d=2"])
         [merge] = r.find(has("--format", "codex-args"))
         self.assertEqual((merge.env["PENPOT_MCP_PORT"], merge.env["SERENA_MCP_PORT"]), ("14401", "24181"))
 
     def test_a_mistyped_client_gets_the_closest_name(self):
-        r = running(mount=str(self.ws1))
+        r = agent_ready(running(mount=str(self.ws1)))
         status, _, err = self.box.run(r, "agent", "claud", env=self.env)
         self.assertEqual(status, 2)
         self.assertIn("did you mean 'claude'", err)
@@ -189,17 +199,76 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(r.execs, [])
 
     def test_a_missing_client_is_named(self):
-        r = running(mount=str(self.ws1))
+        r = agent_ready(running(mount=str(self.ws1)))
         status, _, err = self.box.run(r, "agent", "vscode", "--ws", "1", env=self.env)
         self.assertEqual(status, 1)
         self.assertIn("'code' is not on the PATH", err)
 
-    def test_a_missing_config_names_the_agentic_start(self):
+    def test_a_prompt_after_the_client_is_not_taken_for_a_config(self):
+        r = agent_ready(running(mount=str(self.ws1)))
+        self.box.run(r, "agent", "claude", "--ws", "1", "fix the bug", env=self.env)
+        self.assertEqual(r.execs[0].argv, ["claude", "--mcp-config=.devenv/mcp/claude-code.json", "fix the bug"])
+
+    def test_the_mcp_files_are_written_at_each_run(self):
+        for name in ("shared", "templates", "scripts"):
+            (self.ws1 / ".devenv" / name).mkdir(parents=True, exist_ok=True)
+        r = agent_ready(running(mount=str(self.ws1)))
+        status, _, err = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
+        self.assertEqual(status, 0, err)
+        merges = r.find(has("--format", "json"))
+        self.assertEqual(len(merges), 3)
+        self.assertEqual({c.cwd for c in merges}, {self.ws1})
+        self.assertEqual((merges[0].env["PENPOT_MCP_PORT"], merges[0].env["SERENA_MCP_PORT"]), ("14401", "24181"))
+
+    def test_a_checkout_without_the_templates_is_refused(self):
         (self.ws1 / ".devenv/mcp/claude-code.json").unlink()
-        r = running(mount=str(self.ws1))
+        r = agent_ready(running(mount=str(self.ws1)))
         status, _, err = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
         self.assertEqual(status, 1)
-        self.assertIn("pdv ws start --ws 1 --agentic", err)
+        self.assertIn(".devenv/templates", err)
+        self.assertEqual(r.execs, [])
+
+    def test_ready_servers_are_left_alone(self):
+        r = agent_ready(running(mount=str(self.ws1)))
+        status, out, err = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("starting", out)
+        self.assertFalse(r.find(has("new-window")))
+
+    def test_stopped_servers_are_started_before_the_client(self):
+        opened = []
+
+        def windows(argv):
+            return Result(0, "".join(f"{i}\t{w}\t1\n" for i, w in enumerate(opened)))
+
+        def new_window(argv):
+            opened.append(argv[argv.index("-n") + 1])
+            return Result(0)
+
+        r = (running(mount=str(self.ws1)).on(WINDOWS, windows).on(has("new-window"), new_window)
+             # A window pdv opens shows a live pane at once.
+             .on(lambda a: "list-panes" in a and "#{pane_dead}" in a, stdout="0\n")
+             .on(lambda a: "list-panes" in a, stdout="4242\n"))
+        status, out, err = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws1] starting mcp, serena for the agent's MCP servers", out)
+        self.assertEqual(opened, ["mcp", "serena"])
+        self.assertEqual(len(r.execs), 1)
+
+    def test_a_server_that_does_not_start_stops_the_agent(self):
+        r = agent_ready(running(mount=str(self.ws1)), windows="0\tserena\t1\n").on(
+            lambda a: "pane_dead" in " ".join(a), stdout="1\n")
+        status, _, err = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
+        self.assertEqual(status, 1)
+        self.assertIn("svc logs --ws 1", err)
+        self.assertEqual(r.execs, [])
+
+    def test_a_frontend_without_the_mcp_flag_is_noted(self):
+        (self.ws1 / "frontend/resources/public/js/config.js").write_text('var penpotFlags = "";\n')
+        r = agent_ready(running(mount=str(self.ws1)))
+        status, out, _ = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
+        self.assertEqual(status, 0)
+        self.assertIn("has no enable-mcp", out)
 
 
 if __name__ == "__main__":

@@ -299,6 +299,9 @@ def run(ctx, args):
         if selected is not None:
             print(f"[{inst.name}] note: the service selection applies when the session starts; "
                   f"`pdv ws stop{flag}` first, or pass --recreate.")
+        elif args.agentic:
+            print(f"[{inst.name}] note: --agentic applies when the session starts; "
+                  f"`pdv agent{flag} CLIENT` starts mcp and serena in this one.")
         image_notices(ctx, inst, state)
         print_info(inst, backend_uri, ctx.has_nrepl_file)
         return tmux.attach(shell, parse_env_args(args.env)) if args.attach else 0

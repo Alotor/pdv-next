@@ -199,7 +199,7 @@ reads too, so both find the same copies. Unset, it is
 | `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests. |
 | `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service whose window pdv opened (`svc start`, `svc ensure`, or a `ws start --services` that pdv started itself), from `.devenv/logs/NAME.log` in the checkout, each line with its time. |
 | `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
-| `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. |
+| `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. It writes the clients' MCP files from the workspace's ports, and starts the mcp and serena services when they are not ready, so the workspace needs no `--agentic` start. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
 | `pdv profiles list [--json]` | The shipped service profiles for `ws start --profile` (`full`, `frontend`, `backend`, `agent`), with services and a rough memory estimate. |
