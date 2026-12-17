@@ -1,12 +1,12 @@
-"""The settings pdv gives Penpot's scripts, as PENPOT_DEVENV_* variables.
+"""The settings pdv gives its watch scripts, as PENPOT_DEVENV_* variables.
 
-Penpot's scripts apply each setting only when its variable is set, so a
-start without pdv runs as on develop (D43). pdv sets the values below
+pdv's watch scripts (`scripts/`, D53) apply each setting only when its
+variable is set, and run as develop's otherwise. pdv sets the values below
 unless the caller already set the variable, to any value: an empty one
 means none. The heap limits come from spike 0.2 (D41, D42), the test
 limit from a run of the frontend, common and backend tests, and the
-exporter's collector from spike 0.3 (D44). The start script installs
-each module's dependencies, so the frontend watch skips its own install
+exporter's collector from spike 0.3 (D44). Each window's setup installs
+its module's dependencies, so the frontend watch skips its own install
 (A4). The watches keep their compile caches unless a dependency changed,
 after spike 0.5 (D46, D47).
 """

@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from .shell import Shell
 
 SESSION = "penpot"
+# The window a new session opens with.
+FIRST_WINDOW = "shell"
+# The developer's own tmux settings, kept in the home volume (the image replaces ~/.tmux.conf).
+LOCAL_CONF = "/home/penpot/.tmux.conf.local"
 _WINDOW_LINE = re.compile(r"^(\d+)\t(.*)\t(\d+)$")
 
 
@@ -72,10 +76,12 @@ def ensure_session(shell: Shell, env: Iterable[tuple[str, str]] = ()) -> bool:
     if has_session(shell):
         return False
     r = shell.exec("sudo", "-EH", "-u", "penpot", "tmux", "new-session", "-d",
-                   "-s", SESSION, "-n", "shell", env=env, capture=True)
+                   "-s", SESSION, "-n", FIRST_WINDOW, env=env, capture=True)
     if not r.ok:
         from .command import PdvError
         raise PdvError(f"could not create the tmux session: {r.stderr or r.stdout}")
+    # -q says nothing when the file is missing.
+    _tmux(shell, "source-file", "-q", LOCAL_CONF)
     return True
 
 
@@ -85,6 +91,10 @@ def select_window(shell: Shell, window: str) -> bool:
 
 def kill_window(shell: Shell, window: str) -> bool:
     return _tmux(shell, "kill-window", "-t", target(window)).ok
+
+
+def rename_window(shell: Shell, old: str, new: str) -> bool:
+    return _tmux(shell, "rename-window", "-t", target(old), new).ok
 
 
 def new_window(shell: Shell, window: str) -> bool:

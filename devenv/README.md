@@ -29,7 +29,7 @@ this repository, not in Penpot (D39).
 | `pdv/config_env.py` | `<workspace>/.devenv/config.env`, written atomically at `ws start`. |
 | `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
-| `pdv/services.py` | The services: their names, windows, start lines and needs; whether a selection runs the branch's start script or pdv opens the windows itself (D49, D52); and the start, stop, status and ensure behind `pdv svc`. |
+| `pdv/services.py` | The services: their names, windows, start lines and needs; each start's windows, opened by pdv itself, with pdv's watch scripts when the recipe allows (D52, D53); and the start, stop, status and ensure behind `pdv svc`. |
 | `pdv/readiness.py` | The readiness probe of each service, for `svc status` and `svc ensure`. |
 | `pdv/logs.py` | The service logs in `.devenv/logs/`: piping a window into them, reading them by time. |
 | `pdv/locks.py` | A `flock` per service in `.devenv/locks/`, so two starts of one service do not race. |
@@ -37,7 +37,9 @@ this repository, not in Penpot (D39).
 | `pdv/permissions.py` | The build and cache paths `penpot` must be able to write, and their repair. |
 | `pdv/remote_backend.py` | `--backend-uri`: the container's nginx rewritten to send the API to a deployed backend. |
 | `pdv/workspaces.py` | The rows of `pdv ws list`, one per workspace container. |
-| `pdv/settings.py` | The settings pdv gives Penpot's scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D43, D44, D47). |
+| `pdv/settings.py` | The settings pdv gives the watch scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D44, D47, D53). |
+| `pdv/recipes.py` | Whether the branch's watch recipe is develop's, which pdv's watch scripts copy, and their install in `.devenv/bin/` (D53). |
+| `pdv/scripts/` | pdv's watch scripts: `frontend-watch`, `exporter-watch`, `backend-start` and `watch-cache`, installed in each checkout's `.devenv/bin/`. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 

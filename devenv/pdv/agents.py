@@ -1,6 +1,7 @@
 """Coding agents: the MCP configuration each client reads in a workspace."""
 
 import os
+from pathlib import Path
 
 from .context import Context
 from .instance import Instance
@@ -16,14 +17,18 @@ MCP_CONFIGS = [
 ]
 
 
-def write_mcp_configs(ctx: Context, run: Runner, inst: Instance) -> None:
+# The services behind the MCP servers the clients are given.
+SERVICES = ("mcp", "serena")
+
+
+def write_mcp_configs(ctx: Context, run: Runner, inst: Instance, workspace: Path | None = None) -> None:
     """Writes the workspace's MCP files for Claude Code, opencode and VS Code.
 
     Each merges the committed .devenv/shared/<file> with the port-filled
-    .devenv/templates/<file>; VS Code's is merged into any file already
-    there, since on ws0 it is the developer's own.
+    .devenv/templates/<file>, with the checkout's own merge script; VS Code's
+    is merged into any file already there, since on ws0 it is the developer's own.
     """
-    workspace = inst.source_path
+    workspace = workspace or inst.source_path
     src = workspace / ".devenv"
     if not (src / "shared").is_dir() or not (src / "templates").is_dir():
         print(f"[{inst.name}] .devenv/shared or .devenv/templates missing under {workspace}; "
@@ -35,4 +40,4 @@ def write_mcp_configs(ctx: Context, run: Runner, inst: Instance) -> None:
     for name, out, key, extra in MCP_CONFIGS:
         run(["python3", MERGE_SCRIPT, "--format", "json", "--key", key, *extra,
              str(src / "shared" / name), str(src / "templates" / name), str(workspace / out)],
-            env=env, cwd=ctx.checkout)
+            env=env, cwd=workspace)

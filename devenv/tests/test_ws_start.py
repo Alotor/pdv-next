@@ -10,20 +10,40 @@ STATE = starts("docker", "inspect", "-f", "{{.State.Status}}")
 
 
 def fresh_runner(state=None):
-    """Docker as it answers for a workspace with no container and the infra up."""
-    return (FakeRunner()
+    """Docker as it answers for a workspace with no container and the infra up.
+
+    The container has no tmux session until pdv creates one.
+    """
+    r = FakeRunner()
+
+    def has_session(argv):
+        return Result(0 if any("new-session" in a for a in r.argvs()) else 1)
+
+    return (r
             .on(STATE, Result(0, f"{state}\n") if state else Result(1))
             .on(starts("git"), stdout="Dev\n")
             .on(lambda a: compose_project(a) == "penpotdev-infra" and "ps" in a, stdout="pg123\n")
             .on(has("pg123", "psql"), stdout="1\n")
             # A window pdv opens shows a live pane at once.
             .on(lambda a: "list-panes" in a and "#{pane_dead}" in a, stdout="0\n")
-            .on(lambda a: "list-panes" in a, stdout="4242\n"))
+            .on(lambda a: "list-panes" in a, stdout="4242\n")
+            .on(lambda a: "has-session" in a, has_session))
 
 
 def no_session(r):
-    """The runner, answering that the container has no tmux session yet."""
+    """The runner, answering that the container has no tmux session yet (fresh_runner's default)."""
     return r.on(lambda a: "has-session" in a, returncode=1)
+
+
+def session_starts(r):
+    """pdv's tmux new-session calls."""
+    return [a for a in r.argvs() if "new-session" in a]
+
+
+def opened(r):
+    """The windows pdv opened, in order: a renamed first window, then the new ones."""
+    return [a[-1] if "rename-window" in a else a[a.index("-n") + 1]
+            for a in r.argvs() if "rename-window" in a or "new-window" in a]
 
 
 def session_start(r):
@@ -54,10 +74,9 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(order, ["penpotdev-infra:--no-recreate", "penpotdev-ws1:main"])
         up = r.find(lambda a: compose_project(a) == "penpotdev-ws1")[0]
         self.assertEqual(up.env["PENPOT_SOURCE_PATH"], str(self.box.workspaces / "ws1"))
-        [start] = detached_execs(r)
-        self.assertEqual(start[-5:], ["sudo", "-EH", "-u", "penpot", "/home/start-tmux.sh"])
-        self.assertEqual(env_of(start), {"PENPOT_TMUX_ATTACH": "false",
-                                         "PENPOT_DEVENV_FRONTEND_HEAP": "1152m",
+        self.assertEqual(detached_execs(r), [])
+        [start] = session_starts(r)
+        self.assertEqual(env_of(start), {"PENPOT_DEVENV_FRONTEND_HEAP": "1152m",
                                          "PENPOT_DEVENV_EXPORTER_HEAP": "1152m",
                                          "PENPOT_DEVENV_TEST_HEAP": "1536m",
                                          "PENPOT_DEVENV_EXPORTER_JVM_OPTS": settings.EXPORTER_GC,
@@ -80,6 +99,8 @@ class WsStartTest(unittest.TestCase):
         # mcp from the service, then session PENPOT_FLAGS (env last).
         self.assertEqual(env["PENPOT_FLAGS"], "enable-mcp enable-x")
         self.assertEqual((env["SERENA_ENABLED"], env["SERENA_CONTEXT"]), ("true", "desktop-app"))
+        self.assertEqual(opened(r), ["frontend watch", "frontend storybook", "exporter", "backend",
+                                     "mcp", "serena"])
 
     def test_a_missing_config_js_is_written_from_penpot_flags(self):
         r = fresh_runner()
@@ -117,12 +138,13 @@ class WsStartTest(unittest.TestCase):
         self.assertIn("config.js.bak", out + err)
         self.assertIn("enable-old", out + err)
 
-    def test_heap_and_cache_settings_reach_the_start_script(self):
+    def test_heap_and_cache_settings_reach_the_session(self):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "-e", "FOO=bar",
                      env={"JAVA_OPTS": "-Xmx2g", "PENPOT_DEVENV_CLEAN_CACHE": "auto", "UNRELATED": "x"})
         env = env_of(session_start(r))
-        self.assertEqual(env["JAVA_OPTS"], "-Xmx2g")
+        # bashrc replaces JAVA_OPTS in every window, so it is not passed.
+        self.assertNotIn("JAVA_OPTS", env)
         self.assertEqual(env["PENPOT_DEVENV_CLEAN_CACHE"], "auto")
         self.assertEqual(env["FOO"], "bar")
         self.assertNotIn("UNRELATED", env)
@@ -195,13 +217,26 @@ class WsStartTest(unittest.TestCase):
         env = env_of(session_start(r))
         self.assertEqual(env["PENPOT_DEVENV_SERVICES"], "")
 
-    def test_plain_start_uses_the_image_script(self):
+    def test_plain_start_opens_the_image_starts_windows_itself(self):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1")
-        [start] = detached_execs(r)
-        self.assertEqual(start[-1], services.IMAGE_START)
+        self.assertEqual(detached_execs(r), [])
+        [start] = session_starts(r)
         self.assertNotIn("PENPOT_DEVENV_SERVICES", env_of(start))
+        # The first service takes the session's first window, as in the image's start.
+        self.assertTrue([a for a in r.argvs() if a[-2:] == ["penpot:shell", "frontend watch"]])
+        self.assertEqual(opened(r), ["frontend watch", "frontend storybook", "exporter", "backend"])
         self.assertFalse([a for a in r.argvs() if a[:2] == ["docker", "cp"]])
+
+    def test_the_mcp_flag_adds_mcp_to_a_plain_start(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1", env={"PENPOT_FLAGS": "enable-mcp"})
+        self.assertEqual(opened(r), ["frontend watch", "frontend storybook", "exporter", "backend", "mcp"])
+
+    def test_a_new_session_loads_the_personal_tmux_settings(self):
+        r = fresh_runner()
+        self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertTrue(r.find(has("source-file", "-q", "/home/penpot/.tmux.conf.local")))
 
     def test_unknown_service_creates_nothing(self):
         r = fresh_runner()

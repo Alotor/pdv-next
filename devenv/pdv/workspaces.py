@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import services
+from .services import StatusRow
 from .context import Context
 from .docker import Docker
 from .instance import Instance
@@ -19,7 +20,9 @@ class WorkspaceRow:
     n: int
     state: str  # running | exited | created | …
     exit_code: int | None = None
-    services: list[services.StatusRow] | None = None
+    # Named like the module, so the annotation names the class directly: Python before 3.14
+    # evaluates it in the class body, where `services` is already this field's default.
+    services: list[StatusRow] | None = None
     log_tail: str | None = None
     failed: bool = False
     hint: str | None = None
@@ -123,7 +126,7 @@ def _running_row(inst: Instance, docker: Docker, branch: str | None) -> Workspac
     from .shell import DockerShell
     mem_mb, lim_mb = _memory(docker, inst.container)
     rows = services.status_rows(DockerShell(docker, inst.container),
-                                source=inst.source_path, ports=inst.ports)
+                                source=inst.source_path)
     if rows is None:
         return WorkspaceRow(
             name=inst.name,

@@ -11,6 +11,7 @@ from ..command import Command, PdvError, add_ws
 CHECKOUT_MOUNT = "/home/penpot/penpot"
 # Loads the image's bashrc (emsdk, the JDK, cargo, pnpm on the PATH) and runs the arguments.
 WITH_BASHRC = 'source "$HOME/.bashrc" >/dev/null 2>&1; exec "$@"'
+TEST_HEAP = "PENPOT_DEVENV_TEST_HEAP"
 
 
 def arguments(parser):
@@ -45,13 +46,30 @@ def run(ctx, args):
     terminal = sys.stdin.isatty() and sys.stdout.isatty()
     return ctx.docker.exec(inst.container, "bash", "-c", WITH_BASHRC, "pdv", *command,
                            user="penpot", workdir=container_dir(Path(os.getcwd()), source),
-                           env=exec_env(ctx.environ), tty=terminal, interactive=not terminal).returncode
+                           env=exec_env(ctx.environ, command), tty=terminal,
+                           interactive=not terminal).returncode
 
 
-def exec_env(environ) -> list[tuple[str, str]]:
-    """The caller's PENPOT_DEVENV_* settings, then pdv's defaults for the rest."""
-    return [(k, v) for k, v in environ.items()
-            if k.startswith("PENPOT_DEVENV_") and k != services.VARIABLE] + settings.defaults(environ)
+def is_ci(command: list[str]) -> bool:
+    """Whether the command is Penpot's scripts/ci, from any directory."""
+    return bool(command) and Path(command[0]).parts[-2:] == ("scripts", "ci")
+
+
+def exec_env(environ, command: list[str] = ()) -> list[tuple[str, str]]:
+    """The caller's PENPOT_DEVENV_* settings, then pdv's defaults for the rest.
+
+    `scripts/ci` also gets the test heap limit, in JDK_JAVA_OPTIONS: every JVM of
+    the run has it, and an -Xmx a task sets on its command line wins (D53).
+    """
+    env = [(k, v) for k, v in environ.items()
+           if k.startswith("PENPOT_DEVENV_") and k != services.VARIABLE] + settings.defaults(environ)
+    heap = dict(env).get(TEST_HEAP)
+    if heap and is_ci(list(command)):
+        opts = f"-Xmx{heap}"
+        if environ.get("JDK_JAVA_OPTIONS"):
+            opts = f"{opts} {environ['JDK_JAVA_OPTIONS']}"
+        env.append(("JDK_JAVA_OPTIONS", opts))
+    return env
 
 
 COMMAND = Command(

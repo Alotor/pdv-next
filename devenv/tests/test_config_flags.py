@@ -123,5 +123,21 @@ class ConfigEnvWriteTest(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o664)
 
 
+class PlainStartFlagsTest(unittest.TestCase):
+    def test_a_configured_mcp_flag_opens_the_mcp_window_of_a_plain_start(self):
+        box = Sandbox()
+        box.copy(1)
+        cfg = box.root / "xdg" / "pdv"
+        cfg.mkdir(parents=True)
+        box.env["XDG_CONFIG_HOME"] = str(box.root / "xdg")
+        (cfg / "config.toml").write_text('[defaults]\nflags = ["enable-mcp"]\n')
+        r = fresh_runner()
+        status, _, err = box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        opened = [a[-1] if "rename-window" in a else a[a.index("-n") + 1]
+                  for a in r.argvs() if "rename-window" in a or "new-window" in a]
+        self.assertEqual(opened, ["frontend watch", "frontend storybook", "exporter", "backend", "mcp"])
+
+
 if __name__ == "__main__":
     unittest.main()

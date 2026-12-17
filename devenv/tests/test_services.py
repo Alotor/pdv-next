@@ -1,13 +1,12 @@
+import json
 import unittest
+from pathlib import Path
 
-from pdv import services
+from pdv import devenv_dir, recipes, services
 from pdv.command import PdvError
-from pdv.runner import Result
 
-from .fake import Sandbox, has
-from .test_ws_start import detached_execs, env_of, fresh_runner
-
-LABEL = has('{{index .Config.Labels "penpot.devenv.start-version"}}')
+from .fake import Sandbox
+from .test_ws_start import detached_execs, env_of, fresh_runner, session_starts
 
 
 class ParseTest(unittest.TestCase):
@@ -69,114 +68,79 @@ class ParseTest(unittest.TestCase):
 
 
 def session_start(r):
-    """The call that started the session: the image's start, or pdv's tmux new-session."""
-    return next(a for a in r.argvs() if a[:3] == ["docker", "exec", "-d"] or "new-session" in a)
+    """The call that started the session: pdv's tmux new-session."""
+    return next(a for a in r.argvs() if "new-session" in a)
 
 
 def pdv_opened(r):
-    """The windows pdv opened itself, in order."""
+    """The windows pdv opened with new-window, in order."""
     return [a[a.index("-n") + 1] for a in r.argvs() if "new-window" in a]
+
+
+def typed(r):
+    """The lines pdv typed into windows, in order."""
+    return [a[-2] for a in r.argvs() if "send-keys" in a]
+
+
+def develop_recipe(tree):
+    """Give `tree` develop's frontend and exporter watch recipes, as pdv's scripts copy them."""
+    for module, watch, steps, called in (
+            ("frontend", recipes.FRONTEND_WATCH, recipes.FRONTEND_STEPS, recipes.FRONTEND_CALLED),
+            ("exporter", recipes.EXPORTER_WATCH, recipes.EXPORTER_STEPS, recipes.EXPORTER_CALLED)):
+        (tree / module / "scripts").mkdir(parents=True, exist_ok=True)
+        (tree / module / "scripts" / "watch").write_text(watch)
+        scripts = {name: "x" for name in called} | steps
+        (tree / module / "package.json").write_text(json.dumps({"scripts": scripts}))
 
 
 class SelectionTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()
         self.ws1 = self.box.copy(1)
+        recipes._noted.clear()
 
-    def branch(self, version=1):
-        path = self.ws1 / services.BRANCH_START
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"#!/usr/bin/env bash\n# devenv-start-version: {version}\n")
-
-    def runner(self, label="1", **kw):
-        r = fresh_runner(**kw).on(LABEL, Result(0, f"{label}\n"))
-        r.rules.insert(0, r.rules.pop())
-        return r.on(lambda a: "has-session" in a, returncode=1)
+    def runner(self, **kw):
+        return fresh_runner(**kw)
 
     def start(self, r, *args, env=None):
         return self.box.run(r, "ws", "start", "--ws", "1", *args, env=env)
 
-    def started_script(self, r):
-        return session_start(r)[-1]
-
-    def pdv_started(self, r):
-        return any("new-session" in a for a in r.argvs()) and not detached_execs(r)
-
-    def test_the_selection_reaches_the_start_script(self):
-        self.branch()
+    def test_the_selection_reaches_the_session(self):
         r = self.runner()
         status, out, err = self.start(r, "--services", "backend,frontend")
         self.assertEqual(status, 0, err)
         self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_SERVICES"], "backend,frontend")
+        self.assertEqual(pdv_opened(r), ["backend", "frontend watch"])
         self.assertIn("Starting ws1 (backend, frontend)", out)
-
-    def test_a_branch_and_image_that_agree_run_the_branch_script(self):
-        self.branch()
-        r = self.runner()
-        status, _, err = self.start(r, "--services", "frontend")
-        self.assertEqual(status, 0, err)
-        self.assertEqual(self.started_script(r), services.IMAGE_START)
-        self.assertEqual(pdv_opened(r), [])
+        self.assertEqual(detached_execs(r), [])
 
     def test_an_empty_selection_is_passed_empty_not_left_out(self):
-        self.branch()
         r = self.runner()
         status, _, err = self.start(r, "--services", "")
         self.assertEqual(status, 0, err)
         self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_SERVICES"], "")
+        self.assertEqual(pdv_opened(r), [])
 
-    def test_no_selection_passes_no_variable_and_runs_the_image_start(self):
-        r = self.runner(label="<no value>")
+    def test_no_selection_passes_no_variable(self):
+        r = self.runner()
         status, _, err = self.start(r)
         self.assertEqual(status, 0, err)
         self.assertNotIn("PENPOT_DEVENV_SERVICES", env_of(session_start(r)))
-        self.assertEqual(self.started_script(r), services.IMAGE_START)
-
-    def test_an_image_without_the_label_runs_pdvs_script(self):
-        self.branch()
-        r = self.runner(label="<no value>")
-        status, _, err = self.start(r, "--services", "frontend,backend")
-        self.assertEqual(status, 0, err)
-        self.assertTrue(self.pdv_started(r))
-        self.assertEqual(pdv_opened(r), ["frontend watch", "backend"])
-
-    def test_a_branch_without_the_start_script_runs_pdvs_script(self):
-        r = self.runner()
-        status, _, err = self.start(r, "--services", "frontend")
-        self.assertEqual(status, 0, err)
-        self.assertTrue(self.pdv_started(r))
-
-    def test_versions_that_differ_run_pdvs_script(self):
-        self.branch(version=2)
-        r = self.runner(label="1")
-        status, _, err = self.start(r, "--services", "frontend")
-        self.assertEqual(status, 0, err)
-        self.assertTrue(self.pdv_started(r))
-
-    def test_a_service_the_branch_script_does_not_know_runs_pdvs_script(self):
-        self.branch()
-        r = self.runner()
-        status, _, err = self.start(r, "--services", "frontend,plugins")
-        self.assertEqual(status, 0, err)
-        self.assertTrue(self.pdv_started(r))
 
     def test_an_unknown_service_stops_before_anything_exists(self):
-        self.branch()
         r = self.runner()
         status, _, err = self.start(r, "--services", "frontend,nope")
         self.assertEqual(status, 2)
         self.assertIn("nope", err)
-        self.assertEqual(detached_execs(r), [])
+        self.assertEqual(session_starts(r), [])
 
     def test_the_callers_variable_is_a_selection(self):
-        self.branch()
         r = self.runner()
         status, _, err = self.start(r, env={"PENPOT_DEVENV_SERVICES": "frontend"})
         self.assertEqual(status, 0, err)
         self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_SERVICES"], "frontend")
 
     def test_services_wins_over_the_callers_variable(self):
-        self.branch()
         r = self.runner()
         self.start(r, "--services", "backend", env={"PENPOT_DEVENV_SERVICES": "frontend"})
         execs = session_start(r)
@@ -185,21 +149,42 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(values, ["PENPOT_DEVENV_SERVICES=backend"])
 
     def test_storybook_brings_the_frontend_that_compiles_it(self):
-        self.branch()
         r = self.runner()
         status, _, err = self.start(r, "--services", "storybook,backend")
         self.assertEqual(status, 0, err)
         self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_SERVICES"], "frontend,storybook,backend")
 
-    def test_pdv_runs_each_folders_setup_before_its_start_line(self):
+    def test_a_branch_whose_recipe_differs_runs_its_own_watch_scripts(self):
         r = self.runner()
         status, _, err = self.start(r, "--services", "storybook,exporter")
         self.assertEqual(status, 0, err)
-        typed = [a[-2] for a in r.argvs() if "send-keys" in a]
-        self.assertIn("flock /tmp/pdv-setup-frontend ./scripts/setup && ./scripts/watch app", typed)
-        self.assertIn("flock /tmp/pdv-setup-frontend ./scripts/setup && ./scripts/watch storybook", typed)
-        self.assertIn("flock /tmp/pdv-setup-exporter ./scripts/setup && ./scripts/watch", typed)
-        self.assertIn("./scripts/wait-and-start.sh", typed)
+        lines = typed(r)
+        self.assertIn("flock /tmp/pdv-setup-frontend ./scripts/setup && ./scripts/watch app", lines)
+        self.assertIn("flock /tmp/pdv-setup-frontend ./scripts/setup && ./scripts/watch storybook", lines)
+        self.assertIn("flock /tmp/pdv-setup-exporter ./scripts/setup && ./scripts/watch", lines)
+        self.assertIn("./scripts/wait-and-start.sh", lines)
+        self.assertIn("the frontend watch of", err)
+        self.assertIn("the exporter watch of", err)
+        self.assertEqual(err.count("the frontend watch of"), 1)
+
+    def test_a_branch_with_develops_recipe_runs_pdvs_scripts(self):
+        develop_recipe(self.ws1)
+        r = self.runner()
+        status, _, err = self.start(r, "--services", "storybook,exporter,backend")
+        self.assertEqual(status, 0, err)
+        bin_dir = recipes.CONTAINER_BIN
+        lines = typed(r)
+        self.assertIn(f"flock /tmp/pdv-setup-frontend ./scripts/setup && {bin_dir}/frontend-watch app", lines)
+        self.assertIn(f"flock /tmp/pdv-setup-frontend ./scripts/setup && {bin_dir}/frontend-watch storybook",
+                      lines)
+        self.assertIn(f"flock /tmp/pdv-setup-exporter ./scripts/setup && {bin_dir}/exporter-watch", lines)
+        self.assertIn(f"{bin_dir}/backend-start", lines)
+        self.assertNotIn("differs from develop", err)
+        for name in recipes.INSTALLED:
+            path = self.ws1 / ".devenv" / "bin" / name
+            self.assertEqual(path.read_bytes(), (recipes.SCRIPTS / name).read_bytes())
+            self.assertTrue(path.stat().st_mode & 0o111)
+        self.assertIn("bin/", (self.ws1 / ".devenv" / ".gitignore").read_text().splitlines())
 
     def test_the_mcp_flag_brings_the_mcp_service(self):
         r = self.runner()
@@ -208,7 +193,6 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_SERVICES"], "backend,mcp")
 
     def test_no_services_starts_none(self):
-        self.branch()
         r = self.runner()
         status, _, err = self.start(r, "--no-services")
         self.assertEqual(status, 0, err)
@@ -219,21 +203,62 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn("cannot be used together", err)
 
-    def test_no_clean_on_a_branch_without_the_cache_script_says_it_has_no_effect(self):
-        r = self.runner()
-        status, out, err = self.start(r, "--no-clean")
-        self.assertEqual(status, 0, err)
-        self.assertIn("--no-clean has no effect", out)
-        (self.ws1 / "scripts").mkdir(exist_ok=True)
-        (self.ws1 / "scripts" / "watch-cache").write_text("")
-        status, out, err = self.start(self.runner(), "--no-clean")
-        self.assertNotIn("--no-clean has no effect", out)
-
     def test_a_running_workspace_says_the_selection_waits_for_the_next_start(self):
         r = fresh_runner(state="running")
         status, out, _ = self.start(r, "--services", "frontend")
         self.assertEqual(status, 0)
         self.assertIn("applies when the session starts", out)
+
+
+class RecipeTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.tree = self.box.copy(1)
+        recipes._noted.clear()
+
+    def test_develops_recipe_matches(self):
+        develop_recipe(self.tree)
+        self.assertEqual(recipes.differences(self.tree, "frontend"), [])
+        self.assertEqual(recipes.differences(self.tree, "exporter"), [])
+
+    def test_each_difference_is_named(self):
+        develop_recipe(self.tree)
+        package = self.tree / "frontend" / "package.json"
+        scripts = json.loads(package.read_text())["scripts"]
+        scripts["watch:app:main"] = "clojure -M:dev:shadow-cljs watch main"
+        del scripts["clear:wasm"]
+        package.write_text(json.dumps({"scripts": scripts}))
+        (self.tree / "exporter" / "scripts" / "watch").write_text("#!/bin/sh\n")
+        self.assertEqual(recipes.differences(self.tree, "frontend"),
+                         ["frontend/package.json watch:app:main", "frontend/package.json clear:wasm (missing)"])
+        self.assertEqual(recipes.differences(self.tree, "exporter"), ["exporter/scripts/watch"])
+
+    def test_a_missing_package_json_differs(self):
+        self.assertIn("frontend/package.json", recipes.differences(self.box.root, "frontend"))
+
+    def test_the_copies_match_develop_in_the_penpot_submodule(self):
+        """When ref/penpot moves to a develop whose recipe changed, pdv's copy follows it (D53)."""
+        penpot = Path(__file__).resolve().parents[2] / "ref" / "penpot"
+        if not (penpot / "frontend" / "package.json").is_file():
+            self.skipTest("ref/penpot is not checked out")
+        self.assertEqual(recipes.differences(penpot, "frontend") + recipes.differences(penpot, "exporter"), [])
+
+    def test_install_rewrites_a_changed_copy(self):
+        recipes.install(self.tree)
+        path = self.tree / ".devenv" / "bin" / "watch-cache"
+        path.write_text("old")
+        recipes.install(self.tree)
+        self.assertEqual(path.read_bytes(), (recipes.SCRIPTS / "watch-cache").read_bytes())
+
+    def test_an_older_gitignore_gains_the_bin_line(self):
+        ignore = self.tree / ".devenv" / ".gitignore"
+        ignore.parent.mkdir(parents=True, exist_ok=True)
+        ignore.write_text("logs/\nmine/\n")
+        devenv_dir.ensure_layout(self.tree)
+        lines = ignore.read_text().splitlines()
+        self.assertEqual(lines[:2], ["logs/", "mine/"])
+        self.assertIn("bin/", lines)
+        self.assertEqual(len(lines), len(set(lines)))
 
 
 if __name__ == "__main__":

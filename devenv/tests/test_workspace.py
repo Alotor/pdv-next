@@ -4,7 +4,7 @@ import unittest
 from pdv.runner import Result, Runner
 
 from .fake import Sandbox, compose_project, starts
-from .test_ws_start import detached_execs, fresh_runner
+from .test_ws_start import fresh_runner, session_starts
 from .test_ws_start_recreate import first
 
 REAL = Runner()
@@ -193,7 +193,7 @@ class GpuAndNreplTest(unittest.TestCase):
         [up] = ups(r, 1)
         self.assertNotIn("docker/devenv/docker-compose.nrepl.yml", up)
         self.assertNotIn("nREPL", out)
-        self.assertTrue(detached_execs(r))
+        self.assertTrue(session_starts(r))
 
 
 if __name__ == "__main__":

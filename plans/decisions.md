@@ -1231,3 +1231,62 @@ three services took 4.4 s against 2.9 s for a plain start.
   would run on the image's Python, not the one pdv is tested with.
 - Changing the branch's `start-workspace.sh`: it belongs to Penpot and
   `./manage.sh run-devenv` runs it; it stays bash.
+
+## D53. pdv carries the devenv's script changes; Penpot gets none, and `ref/penpot` follows develop
+
+Supersedes D43, and D39's list of Penpot files; partly supersedes D49
+(the branch's start script) and the image's start stub of item 1.26a.
+
+Date: 2026-12-17. Where: `devenv/pdv/recipes.py`, `devenv/pdv/scripts/`,
+`devenv/pdv/services.py`, `devenv/pdv/tmux.py`,
+`devenv/pdv/commands/ws_start.py`, `devenv/pdv/commands/ws_exec.py`;
+`new-devenv.md` section 8; `AGENTS.md`, the READMEs, `.gitmodules`.
+
+Every change the devenv work made to Penpot's devenv scripts moves into
+pdv, and the Penpot pull request that carried them (penpot/penpot#13835,
+the branches `alotor-pdv-changes` and `alotor-pdv-changes-2`) is no
+longer needed. `ref/penpot` follows `develop`. The render page's bug fix
+was never a devenv change and went its own way.
+
+How each change is carried:
+
+| Penpot change | In pdv |
+|---|---|
+| The selection (`start-workspace.sh`, the image's label and stub) | pdv opens every start's windows itself, a plain start's included: the image's four, then mcp and serena when asked for, the first in the session's first window, so the parity harness sees the same windows (D52). |
+| The frontend watch: storybook's build following the selection, the install left out, the heap and options | `frontend-watch`, installed in `.devenv/bin/`: develop's `scripts/watch` and `watch:app` steps, reading the same `PENPOT_DEVENV_*` variables. |
+| The kept caches (`watch-cache`, `clear-caches`) and the kept renderer build (`PENPOT_DEVENV_WASM_BUILD`) | `watch-cache`, copied whole, and the two watch scripts; the stamps stay in `.devenv/run/`. |
+| The exporter's heap and collector | `exporter-watch`. |
+| The backend's heap and options (`_env`) | `backend-start` runs the branch's `start-dev` with them in `JDK_JAVA_OPTIONS`, which neither `bashrc` nor `_env` replaces. The launcher puts it before the command line, so an option `_env` also sets wins over pdv's, the reverse of before. |
+| The test heap (`scripts/ci`) | `pdv ws exec -- scripts/ci …` gets it in `JDK_JAVA_OPTIONS`, for every JVM of the run, not only its test tasks. |
+| `bashrc` keeping the caller's `JAVA_OPTS` | Dropped: pdv no longer passes `JAVA_OPTS`, which every window's `bashrc` replaces; the `*_JVM_OPTS` variables take its place. |
+| `tmux.conf` loading `~/.tmux.conf.local` | pdv runs `tmux source-file -q` on it when it creates a session. |
+| `.worktrees/` in the checkout (git, `clean-node-modules`, `sync-pnpm-version`, `select-worktree`) | Not carried: worktrees go in `~/workdir/worktrees/NAME`, which those scripts already leave alone and `select-worktree` already serves. |
+
+The watch scripts copy develop's recipe: the frontend's and the
+exporter's `scripts/watch`, `watch:app`, and `watch:app:main`. pdv
+compares those with the branch's at each start, and checks that the
+steps its scripts call by name exist. A branch that differs runs its own
+`./scripts/watch`, without pdv's settings, and says so in one line; a
+test compares the copy with `ref/penpot`'s develop.
+
+**Why.** Each change to a script was a Penpot pull request, reviewed for
+a tool that is not Penpot's, and reached only the branches that had it;
+older branches, review branches among them, started without pdv's
+settings. pdv now changes, and is tried, on its own, and its settings
+apply to any branch whose recipe is develop's. The drift D39 accepted is
+checked at each start instead of avoided.
+
+**Cost.**
+- pdv holds a copy of develop's watch recipe and follows it when it
+  changes; until it does, a start on the new develop runs Penpot's own
+  watch and loses pdv's settings, loudly.
+- `./manage.sh run-devenv` and `ref/pdv` no longer get the variables:
+  their starts stay today's, as D43 already had it by default.
+- Each start writes `.devenv/bin/`, ignored by `.devenv/.gitignore`.
+
+**Left out.**
+- Keeping the Penpot pull request smaller, with only the steps pdv
+  cannot change from outside: it would still tie pdv to a branch that
+  has them.
+- Running Penpot's scripts with `JDK_JAVA_OPTIONS` alone: it covers the
+  heap, not the install, the caches or the storybook build.

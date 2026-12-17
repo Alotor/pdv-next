@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# pdv's frontend watch: develop's frontend/scripts/watch and the watch:app
+# and watch:storybook steps of frontend/package.json, with pdv's settings.
+# pdv installs it in the checkout's .devenv/bin/ and runs it from frontend/,
+# only while the branch's recipe is the one pdv knows (devenv/pdv/recipes.py);
+# otherwise the branch's own ./scripts/watch runs.
+#
+#   frontend-watch app | storybook
+#
+# Each variable left unset keeps what develop's scripts do:
+#
+#   PENPOT_DEVENV_SERVICES          storybook's shadow-cljs build only when unset or naming it
+#   PENPOT_DEVENV_FRONTEND_HEAP     the -Xmx of the shadow-cljs JVM
+#   PENPOT_DEVENV_FRONTEND_JVM_OPTS more options for that JVM
+#   PENPOT_DEVENV_WATCH_INSTALL     false skips the pnpm install
+#   PENPOT_DEVENV_CLEAN_CACHE       always, auto or never: see watch-cache
+#   PENPOT_DEVENV_WASM_BUILD        false keeps the renderer's build as it is
+TARGET=${1:-app}
+BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+set -ex
+
+if [ "${PENPOT_DEVENV_WATCH_INSTALL:-true}" != "false" ]; then
+    pnpm install
+fi
+
+if [ "$TARGET" != app ]; then
+    exec pnpm run "watch:$TARGET"
+fi
+
+builds="main worker"
+if [ -z "${PENPOT_DEVENV_SERVICES+set}" ] \
+       || [[ ",${PENPOT_DEVENV_SERVICES//[[:space:]]/}," == *",storybook,"* ]]; then
+    builds+=" storybook"
+fi
+
+# The heap limit goes first and the caller's JAVA_OPTS last, so an -Xmx there wins.
+if [ -n "${PENPOT_DEVENV_FRONTEND_JVM_OPTS:-}" ]; then
+    export JAVA_OPTS="$PENPOT_DEVENV_FRONTEND_JVM_OPTS${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+if [ -n "${PENPOT_DEVENV_FRONTEND_HEAP:-}" ]; then
+    export JAVA_OPTS="-Xmx$PENPOT_DEVENV_FRONTEND_HEAP${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+
+shadow=(deps.edn ../common/deps.edn shadow-cljs.edn pnpm-lock.yaml ../pnpm-lock.yaml)
+wasm=(../render-wasm/_build_env ../render-wasm/Cargo.lock env:BUILD_MODE env:NODE_ENV env:SKIA_BINARIES_URL)
+
+if [ "$("$BIN/watch-cache" check frontend-shadow "${shadow[@]}")" = clear ]; then
+    pnpm run clear:shadow-cache
+    "$BIN/watch-cache" record frontend-shadow "${shadow[@]}"
+fi
+
+if [ "${PENPOT_DEVENV_WASM_BUILD:-true}" != "false" ]; then
+    if [ "$("$BIN/watch-cache" check frontend-wasm "${wasm[@]}")" = clear ]; then
+        pnpm run clear:wasm
+        "$BIN/watch-cache" record frontend-wasm "${wasm[@]}"
+    fi
+    pnpm run build:wasm
+else
+    echo "Renderer build skipped (PENPOT_DEVENV_WASM_BUILD=false)."
+fi
+
+# The order of the three gives the [0] [1] [2] prefixes pdv's readiness reads.
+exec pnpm exec concurrently --kill-others-on-fail \
+     "pnpm run watch:app:assets" \
+     "clojure -M:dev:shadow-cljs watch $builds" \
+     "pnpm run watch:app:libs"

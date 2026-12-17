@@ -4,7 +4,7 @@ import unittest
 from pdv.runner import Result
 
 from .fake import FakeRunner, Sandbox, compose_project, has, starts
-from .test_ws_start import detached_execs, env_of, fresh_runner
+from .test_ws_start import env_of, fresh_runner, session_starts
 
 NETWORK = starts("docker", "network", "inspect")
 ATTACHED = lambda argv: argv[:3] == ["docker", "inspect", "-f"] and "NetworkID" in " ".join(argv)  # noqa: E731
@@ -46,7 +46,7 @@ class RecreateTest(unittest.TestCase):
         r = first(fresh_runner(state="running"), (NETWORK, Result(0, "net1\n")))
         status, out, _ = self.box.run(r, "ws", "start", "--ws", "1", "--recreate")
         self.assertEqual(downs_then_up(r), ["down", "up"])
-        self.assertEqual(len(detached_execs(r)), 1)
+        self.assertEqual(len(session_starts(r)), 1)
 
     def test_a_removed_network_recreates_the_container(self):
         answers = iter([Result(1), Result(1)])
@@ -125,7 +125,7 @@ class CleanTest(unittest.TestCase):
             with self.subTest(flag=flag):
                 r = fresh_runner()
                 self.box.run(r, "ws", "start", "--ws", "1", flag)
-                self.assertEqual(env_of(detached_execs(r)[0])["PENPOT_DEVENV_CLEAN_CACHE"], value)
+                self.assertEqual(env_of(session_starts(r)[0])["PENPOT_DEVENV_CLEAN_CACHE"], value)
 
     def test_clean_and_no_clean_together_are_refused(self):
         r = fresh_runner()
