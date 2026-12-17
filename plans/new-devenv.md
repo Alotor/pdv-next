@@ -3660,9 +3660,10 @@ Spike 0.30 first.
 |---|---|---|
 | Shipped profiles `full` / `frontend` / `backend` / `agent`; `pdv profiles list`; `ws start --profile` / `--with` / `--without` (service lists only) | this branch | `frontend.mode=static` on `backend` |
 | `[defaults] profile` and `[profile.NAME] services` in `~/.config/pdv/config.toml`; custom profiles in `profiles list`; default profile on plain `ws start` | this branch | other section keys (modes, db_pool, …) |
-| `[container] workdir` / `opencode_config`; `[ws.N] profile` / `services`; `pdv config [--ws N] [--json]` | this branch | `[container] memory` / `bind` (4B.5) |
+| `[container] workdir` / `opencode_config`; `[ws.N] profile` / `services`; `pdv config [--ws N] [--json]` | this branch | — |
 | `flags` in `[defaults]` / `[profile.*]` / `[ws.N]` (joined); `config.js` managed rewrite + `.bak`; `.devenv/config.env` written at `ws start` | this branch | Penpot scripts reading `config.env` (behind a variable) |
 | `[frontend]` / `[backend]` / `[exporter]` / `[tests]` heaps and `clean_cache`; `[ws.N]` / `[profile.*]` overrides; session + `config.env` | this branch | `[serena] lsp_heap`; modes |
+| `[container] memory` (docker update; warn on rootless) and `bind` (publish ports on that address) | this branch | — |
 
 **Done when**
 

@@ -280,6 +280,9 @@ def run(ctx, args):
         opencode_flag=args.opencode_config,
     )
     workdir_raw, opencode_raw = path_settings[0].value, path_settings[1].value
+    memory_setting, bind_setting = cfg.resolve_container(ctx.config)
+    memory_limit = memory_setting.value
+    bind = bind_setting.value if bind_setting.value != "0.0.0.0" else None
     workdir = workspace.check_workdir(ctx.run, ctx.checkout, workdir_raw) if workdir_raw else None
     copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir())
     if copy_needed:
@@ -354,6 +357,10 @@ def run(ctx, args):
         print(f"[{inst.name}] mounting personal opencode config: {opencode} -> ~/.config/opencode")
     if workdir:
         print(f"[{inst.name}] mounting workdir: {workdir} -> /home/penpot/workdir")
+    if bind:
+        print(f"[{inst.name}] publishing ports on {bind}")
+    if memory_limit:
+        print(f"[{inst.name}] memory limit {memory_limit}")
 
     rootless.ensure_access(docker, workdir or inst.source_path, image_name, inst.name)
 
@@ -361,9 +368,16 @@ def run(ctx, args):
           + "...")
     if needs_infra:
         infra.ensure_test_database(ctx, docker, inst)
-    up = ctx.compose_instance(n, "up", "-d", "main", opencode_config=opencode, workdir=workdir, gpu=args.gpu)
+    up = ctx.compose_instance(
+        n, "up", "-d", "main",
+        opencode_config=opencode, workdir=workdir, gpu=args.gpu, bind=bind)
     if not docker.compose(up).ok:
         raise PdvError(f"[{inst.name}] the container did not start; see the compose output above")
+    if memory_limit:
+        # Warn, do not fail: rootless Docker may lack cgroup delegation (plan 5.16).
+        if not docker.update_memory(inst.container, memory_limit).ok:
+            print(f"[{inst.name}] warning: could not set memory limit {memory_limit}; "
+                  "rootless Docker may lack cgroup delegation")
     if not wait_until_ready(docker, inst.container):
         raise PdvError(f"[{inst.name}] the container's setup did not finish within 120 s; "
                        f"see docker logs {inst.container}")
