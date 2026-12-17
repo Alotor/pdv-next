@@ -319,6 +319,7 @@ The services are:
 | `wasm` | `wasm` | the renderer's watch, `render-wasm/watch frontend` |
 | `plugins` | `plugins` | the plugins runtime's watch |
 | `frontend-tests` | `frontend-tests` | the frontend's compiled tests, run again whenever `frontend/target/tests` changes; needs `frontend` |
+| `testjvm` | `testjvm` | the warm backend test JVM, on nREPL port 6067, the one `backend/scripts/test-repl` uses, with `enable-backend-asserts` and `[tests] heap`; ready when its port answers. `pdv test backend --focus` starts it when it is down. A JVM `test-repl` started by itself does not show; starting the service replaces it |
 
 A start without `--services` opens today's windows: the first four,
 and mcp and serena with `--agentic`. The last four start only when

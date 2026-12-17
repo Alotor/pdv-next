@@ -1618,7 +1618,14 @@ server, and each module's runner, which already takes `--focus`.
   machine (section 3). The warm JVM is not counted: one per checkout,
   serialized by `test-repl`'s lock.
 
-**Left out.** The warm JVM as a `pdv svc` service (`testjvm`, task T6):
-the service code is built on tmux windows and the JVM is not one; it is
-the next task. `ref/pdv`'s deadline, `cancel` and idle exit. `scripts/ci`
+- **The warm JVM is the `testjvm` service** (task T6), a tmux window
+  like the others, so status, logs, stop, restart and ensure need no
+  case of their own. Its window runs the JVM `test-repl` would start,
+  with the same arguments: `test-repl` finds it on its port, and
+  `test-repl stop` still stops it. The window first stops a JVM
+  `test-repl` started by itself, which `svc status` cannot see. `pdv
+  test` ensures the service before a warm run in the workspace's
+  checkout; a worktree's warm JVM stays `test-repl`'s, on its own port.
+
+**Left out.** `ref/pdv`'s deadline, `cancel` and idle exit. `scripts/ci`
 calling `pdv test`, which waits for `pdv` in the container.

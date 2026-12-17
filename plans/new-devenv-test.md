@@ -105,7 +105,7 @@ object at the end: module, focus, status, the counts the runner printed
 | T3 | The frontend and exporter on their running servers | live: during `test frontend` with the watcher up, the number of Java processes does not change |
 | T4 | Locks and slots, `--wait`, `max_parallel` | unit tests for busy, wait and a killed holder; live: two runs at once get one "busy" |
 | T5 | `--json` | the object's keys are tested |
-| T6 | `pdv svc` knows the warm JVM as `testjvm`: `status`, `stop`, `logs` (`/tmp/penpot-test-repl-6067.log`); `start` and `ensure` start it through `test-repl start` | `svc status` lists it; `svc stop testjvm` stops it |
+| T6 | The warm JVM as the `testjvm` service: a tmux window running the JVM `test-repl` would start, with its arguments, so `test-repl` uses it and `test-repl stop` stops it; ready when port 6067 answers; `pdv test` ensures it for a warm run in the workspace's checkout | `svc status` lists it; `svc stop testjvm` leaves no JVM; `svc ensure` replaces one `test-repl` started by itself |
 | T7 | Docs: README rows, the agent guidance of section 5.7 in `pdv agent`'s instructions; `scripts/devenv-system` gains a `tests` step | the suite's step passes on ws5 |
 
 ## Checks (section 7, phase 4A)

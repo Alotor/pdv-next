@@ -14,6 +14,8 @@ EXPORTER_HTTP = "http://127.0.0.1:6061"
 MEDIA_PROCESSOR_HTTP = "http://127.0.0.1:6065"
 SERENA_HTTP = "http://127.0.0.1:14281"
 # Compose publishes these on each workspace's own host port; inside the container they are fixed.
+# The warm backend test JVM's nREPL (backend/scripts/test-repl's default port).
+TESTJVM_PORT = 6067
 STORYBOOK_HTTP = "http://127.0.0.1:3451"
 MCP_HTTP = "http://127.0.0.1:4401/mcp"
 FRONTEND_BUILDS = ("main", "worker")
@@ -51,6 +53,11 @@ def http_up(shell: Shell, url: str, *, fail: bool = False) -> bool:
         argv.insert(1, "--fail")
     argv.append(url)
     return shell.exec(*argv, capture=True).ok
+
+
+def tcp_up(shell: Shell, port: int) -> bool:
+    """True when something listens on the container's loopback `port`."""
+    return shell.exec("bash", "-c", f"exec 3<>/dev/tcp/127.0.0.1/{port}", capture=True).ok
 
 
 def backend_ready(shell: Shell) -> bool:
@@ -188,6 +195,10 @@ def probe(name: str, shell: Shell, window: str,
         return port_probe(shell, SERENA_HTTP)
     if name == "media-processor":
         return port_probe(shell, MEDIA_PROCESSOR_HTTP)
+    if name == "testjvm":
+        if tcp_up(shell, TESTJVM_PORT):
+            return Probe("ready")
+        return Probe("starting", waiting_for=f"nREPL on 127.0.0.1:{TESTJVM_PORT}")
     if name == "wasm":
         return log_probe(shell, window, source, name,
                          _WASM_READY, "wasm build / cargo watch")

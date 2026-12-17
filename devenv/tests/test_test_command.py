@@ -161,6 +161,26 @@ class RunTestsScriptTest(unittest.TestCase):
         self.fail(f"{path} was never locked")
 
 
+class TestJvmServiceTest(unittest.TestCase):
+    def test_its_window_runs_test_repls_jvm(self):
+        lines = services.start_lines("testjvm", {})
+        self.assertEqual(lines[0], "cd ~/penpot/backend")
+        self.assertTrue(lines[1].startswith("./scripts/test-repl stop; PENPOT_FLAGS=enable-backend-asserts"))
+        # test-repl's own arguments, so test-repl finds the JVM and stops it.
+        self.assertIn("-M:dev -m nrepl.cmdline --bind 127.0.0.1 --port 6067", lines[1])
+        self.assertIn("-Xmx$PENPOT_DEVENV_TEST_HEAP", lines[1])
+
+    def test_it_is_ready_when_its_port_answers(self):
+        from pdv import readiness
+        shell = mock.Mock()
+        shell.exec.return_value = Result(0)
+        self.assertEqual(readiness.probe("testjvm", shell, "testjvm").state, "ready")
+        self.assertIn("/dev/tcp/127.0.0.1/6067", shell.exec.call_args.args[-1])
+        shell.exec.return_value = Result(1)
+        probe = readiness.probe("testjvm", shell, "testjvm")
+        self.assertEqual((probe.state, probe.waiting_for), ("starting", "nREPL on 127.0.0.1:6067"))
+
+
 class CountsTest(unittest.TestCase):
     def test_clojure_test_summaries_add_up(self):
         out = ("Ran 3 tests containing 6 assertions.\n1 failures, 0 errors.\n"
@@ -186,7 +206,8 @@ class CountsTest(unittest.TestCase):
 class CommandTest(unittest.TestCase):
     """What `pdv test` sends into the container."""
 
-    def run_test(self, *words, windows=None, watched=None, worktree=None, result=Result(0), status=0):
+    def run_test(self, *words, windows=None, watched=None, worktree=None, result=Result(0), status=0,
+                 testjvm=services.EnsureResult("testjvm", "ready", 0)):
         inst = types.SimpleNamespace(name="ws5", n=5, source_path=Path("/tmp/none"))
         shell = mock.Mock()
         shell.exec.return_value = result
@@ -205,9 +226,10 @@ class CommandTest(unittest.TestCase):
             mock.patch("pdv.devenv_dir.ensure_layout"),
             mock.patch("pdv.recipes.install"),
             mock.patch("pdv.commands.ws_exec.config_pairs", return_value=[("PENPOT_DEVENV_TEST_MAX_PARALLEL", "3")]),
+            mock.patch.object(services, "ensure", return_value=[testjvm]),
         ]
-        for p in patches:
-            p.start()
+        started = [p.start() for p in patches]
+        ensured = started[-1]
         out, err = StringIO(), StringIO()
         try:
             with redirect_stdout(out), redirect_stderr(err):
@@ -216,6 +238,7 @@ class CommandTest(unittest.TestCase):
             for p in patches:
                 p.stop()
         self.out = out.getvalue()
+        self.ensure_calls = [c.args[1] for c in ensured.call_args_list]
         argv = list(shell.exec.call_args.args)
         env = dict(shell.exec.call_args.kwargs["env"])
         return argv[argv.index(test_cmd.SCRIPT):], env
@@ -254,6 +277,22 @@ class CommandTest(unittest.TestCase):
         _, env = self.run_test("backend", "--isolated", "--postgres-version", "16")
         self.assertEqual((env["PDV_TEST_MODE"], env["PDV_TEST_PG_VERSION"]), ("isolated", "16"))
         self.assertEqual(self.run_test("backend", "--warm", "--wait")[1]["PDV_TEST_WAIT"], "1")
+
+    def test_a_warm_run_ensures_the_testjvm_service(self):
+        self.run_test("backend", "--focus", "backend-tests.x-test")
+        self.assertEqual(self.ensure_calls, [["testjvm"]])
+
+    def test_isolated_runs_and_worktrees_leave_the_service_alone(self):
+        self.run_test("backend")
+        self.assertEqual(self.ensure_calls, [])
+        self.run_test("backend", "--focus", "backend-tests.x-test", worktree="fix-x")
+        self.assertEqual(self.ensure_calls, [])
+
+    def test_a_testjvm_that_does_not_start_exits_2(self):
+        with self.assertRaises(PdvError) as e:
+            self.run_test("backend", "--warm", testjvm=services.EnsureResult("testjvm", "failed", 4, log_tail="boom"))
+        self.assertEqual(e.exception.status, 2)
+        self.assertIn("boom", str(e.exception))
 
     def test_backend_flags_on_another_module_are_refused(self):
         with self.assertRaises(PdvError) as e:

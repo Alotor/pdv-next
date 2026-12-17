@@ -15,6 +15,7 @@ MODULES = ("backend", "frontend", "common", "exporter")
 SCRIPT = f"{recipes.CONTAINER_BIN}/run-tests"
 # run-tests' exit statuses (plans/new-devenv-test.md).
 STATUS = {0: "passed", 1: "failed", 2: "build-failed", 3: "busy", 64: "usage", 130: "interrupted"}
+ENSURE_TIMEOUT = 600.0
 _WITH_BASHRC = 'source "$HOME/.bashrc" >/dev/null 2>&1; exec "$@"'
 
 
@@ -88,10 +89,26 @@ def counts(output: str) -> dict:
     return total if found else {}
 
 
+def warm_run(args) -> bool:
+    """Whether the run goes to the warm backend test JVM."""
+    return args.module == "backend" and bool(args.warm or (args.focus and not args.isolated))
+
+
+def ensure_testjvm(ctx, inst, shell, env) -> None:
+    """The workspace's warm JVM as the testjvm service, started when it is not ready.
+
+    A worktree's warm JVM is test-repl's own, on a port of its own (run-tests).
+    """
+    result = services.ensure(shell, ["testjvm"], dict(env), timeout=ENSURE_TIMEOUT,
+                             source=inst.source_path)[-1]
+    if result.exit_status not in (0, 3):
+        tail = f"\n{result.log_tail}" if result.log_tail else ""
+        raise PdvError(f"[{inst.name}] the warm test JVM (pdv svc testjvm) did not start: {result.state}{tail}", 2)
+
+
 def compiler(module: str, args, server: bool) -> str:
     if module == "backend":
-        warm = args.warm or (args.focus and not args.isolated)
-        return "warm" if warm else "isolated"
+        return "warm" if warm_run(args) else "isolated"
     if module == "common":
         return "jvm"
     return "server" if server else "jvm"
@@ -120,6 +137,8 @@ def run(ctx, args):
     command = ("sudo", "-EH", "-u", "penpot", "bash", "-c", _WITH_BASHRC, "pdv", *argv)
 
     started = time.monotonic()
+    if warm_run(args) and checkout == CONTAINER_PENPOT:
+        ensure_testjvm(ctx, inst, shell, env)
     if not args.json:
         terminal = sys.stdin.isatty() and sys.stdout.isatty()
         return shell.exec(*command, env=env, tty=terminal).returncode

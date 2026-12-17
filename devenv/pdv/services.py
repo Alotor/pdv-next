@@ -26,7 +26,7 @@ from .shell import DockerShell, Shell
 # Names `--services` accepts. Modes (`frontend:static`) come later in phase 3.
 KNOWN = (
     "frontend", "storybook", "exporter", "backend", "mcp", "serena",
-    "media-processor", "wasm", "plugins", "frontend-tests",
+    "media-processor", "wasm", "plugins", "frontend-tests", "testjvm",
 )
 
 # Short names accepted wherever a service is named.
@@ -53,6 +53,7 @@ WINDOW_TO_SERVICE = {
     "wasm": "wasm",
     "plugins": "plugins",
     "frontend-tests": "frontend-tests",
+    "testjvm": "testjvm",
 }
 SERVICE_TO_WINDOW = {service: window for window, service in WINDOW_TO_SERVICE.items()}
 
@@ -85,6 +86,15 @@ START_LINES = {
         "nodemon -C -d 2 -w target/tests --exec 'node target/tests/test.js'",
     ),
 }
+# The warm backend test JVM: the JVM backend/scripts/test-repl starts, with its
+# arguments, so test-repl finds it on its port and `test-repl stop` stops it. A
+# JVM test-repl started on its own is stopped first: the window's replaces it.
+TESTJVM = ("cd ~/penpot/backend",
+           "./scripts/test-repl stop; PENPOT_FLAGS=enable-backend-asserts "
+           'JDK_JAVA_OPTIONS="${PENPOT_DEVENV_TEST_HEAP:+-Xmx$PENPOT_DEVENV_TEST_HEAP }${JDK_JAVA_OPTIONS:-}" '
+           "clojure -J-Dlog4j2.configurationFile=log4j2-devenv-repl.xml "
+           f"-M:dev -m nrepl.cmdline --bind 127.0.0.1 --port {readiness.TESTJVM_PORT}")
+START_LINES["testjvm"] = TESTJVM
 EXPORTER_SECOND_PANE = ("cd ~/penpot/exporter", "./scripts/wait-and-start.sh")
 
 # The lines that replace START_LINES' when pdv's scripts are installed (recipes).
