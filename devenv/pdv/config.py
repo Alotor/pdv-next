@@ -1,0 +1,398 @@
+"""The developer's `~/.config/pdv/config.toml` (phase 4B).
+
+This cut reads profile selection, flags, [container] workdir / opencode_config,
+and [ws.N] overrides. Heaps, memory and bind come later.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+_DEFAULTS_KEYS = frozenset({"profile", "flags"})
+_PROFILE_KEYS = frozenset({"services", "flags"})
+_CONTAINER_KEYS = frozenset({"workdir", "opencode_config"})
+_WS_KEYS = frozenset({"profile", "services", "flags"})
+
+
+def _error(message: str, status: int = 2):
+    from .command import PdvError
+    raise PdvError(message, status)
+
+
+@dataclass(frozen=True)
+class ProfileOverride:
+    services: tuple[str, ...] | None = None  # None = keep shipped services
+    flags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class WorkspaceOverride:
+    profile: str | None = None
+    services: tuple[str, ...] | None = None
+    flags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DeveloperConfig:
+    """Settings from the developer's file that this cut understands."""
+
+    path: Path | None = None
+    default_profile: str | None = None
+    default_flags: tuple[str, ...] = ()
+    profile_overrides: dict[str, ProfileOverride] = field(default_factory=dict)
+    workdir: str | None = None
+    opencode_config: str | None = None
+    workspaces: dict[int, WorkspaceOverride] = field(default_factory=dict)
+
+    @property
+    def profile_services(self) -> dict[str, tuple[str, ...]]:
+        """Services overrides only (for profiles that set them). Kept for older tests."""
+        return {n: o.services for n, o in self.profile_overrides.items()
+                if o.services is not None}
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One resolved value and where it came from."""
+
+    value: str | None
+    source: str  # default | config | flag | env | none | …
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """What `pdv config` and `ws start` agree on for one workspace."""
+
+    profile: Setting
+    services: Setting  # comma list, "" for none, or None for plain image start
+    flags: Setting  # space-separated, or None / "" 
+    workdir: Setting
+    opencode_config: Setting
+
+    def as_dict(self) -> dict:
+        def row(s: Setting) -> dict:
+            return {"value": s.value, "source": s.source}
+
+        return {
+            "profile": row(self.profile),
+            "services": row(self.services),
+            "flags": row(self.flags),
+            "workdir": row(self.workdir),
+            "opencode_config": row(self.opencode_config),
+        }
+
+
+def config_path(environ: Mapping[str, str]) -> Path:
+    base = environ.get("XDG_CONFIG_HOME") or os.path.join(
+        environ.get("HOME", "~"), ".config")
+    return Path(base).expanduser() / "pdv" / "config.toml"
+
+
+def _require_string(path: Path, where: str, value) -> str:
+    if not isinstance(value, str) or not value.strip():
+        _error(f"{path}: {where} must be a non-empty string")
+    return value.strip()
+
+
+def _require_services(path: Path, where: str, value) -> tuple[str, ...]:
+    if not isinstance(value, list) or any(not isinstance(s, str) for s in value):
+        _error(f"{path}: {where} must be a list of strings")
+    from . import services
+    from .command import PdvError
+    try:
+        return tuple(services.require_known(value))
+    except PdvError as e:
+        _error(f"{path}: {where}: {e}", e.status)
+
+
+def _require_flags(path: Path, where: str, value) -> tuple[str, ...]:
+    if not isinstance(value, list) or any(not isinstance(s, str) for s in value):
+        _error(f"{path}: {where} must be a list of strings")
+    out: list[str] = []
+    for raw in value:
+        word = raw.strip()
+        if not word:
+            _error(f"{path}: {where} must not contain an empty string")
+        if not (word.startswith("enable-") or word.startswith("disable-")):
+            _error(f"{path}: {where}: '{word}' must start with enable- or disable-")
+        out.append(word)
+    return tuple(out)
+
+
+def load(environ: Mapping[str, str]) -> DeveloperConfig:
+    """Read known keys from the developer's file; missing file → empty config."""
+    path = config_path(environ)
+    if not path.is_file():
+        return DeveloperConfig()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, OSError) as e:
+        _error(f"cannot read {path}: {e}")
+    if not isinstance(data, dict):
+        _error(f"{path}: expected a TOML table at the root")
+
+    from .profiles import SHIPPED
+
+    default_profile = None
+    default_flags: tuple[str, ...] = ()
+    defaults = data.get("defaults")
+    if defaults is not None:
+        if not isinstance(defaults, dict):
+            _error(f"{path}: [defaults] must be a table")
+        unknown = sorted(set(defaults) - _DEFAULTS_KEYS)
+        if unknown:
+            _error(
+                f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [defaults]: "
+                f"{', '.join(unknown)} (known: {', '.join(sorted(_DEFAULTS_KEYS))})")
+        if "profile" in defaults:
+            default_profile = _require_string(path, "[defaults] profile", defaults["profile"])
+        if "flags" in defaults:
+            default_flags = _require_flags(path, "[defaults] flags", defaults["flags"])
+
+    profile_overrides: dict[str, ProfileOverride] = {}
+    raw_profiles = data.get("profile")
+    if raw_profiles is not None:
+        if not isinstance(raw_profiles, dict):
+            _error(f"{path}: [profile.*] must be tables")
+        for name, body in raw_profiles.items():
+            if not isinstance(name, str) or not name.strip():
+                _error(f"{path}: profile name must be a non-empty string")
+            name = name.strip()
+            if not isinstance(body, dict):
+                _error(f"{path}: [profile.{name}] must be a table")
+            unknown = sorted(set(body) - _PROFILE_KEYS)
+            if unknown:
+                _error(
+                    f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in "
+                    f"[profile.{name}]: {', '.join(unknown)} "
+                    f"(known: {', '.join(sorted(_PROFILE_KEYS))})")
+            svc = flags = None
+            if "services" in body:
+                svc = _require_services(path, f"[profile.{name}] services", body["services"])
+            if "flags" in body:
+                flags = _require_flags(path, f"[profile.{name}] flags", body["flags"])
+            if svc is None and flags is None:
+                _error(f"{path}: [profile.{name}] needs services or flags")
+            if svc is None and name not in SHIPPED:
+                _error(
+                    f"{path}: [profile.{name}] needs a services list "
+                    "(a new profile cannot be flags-only)")
+            profile_overrides[name] = ProfileOverride(
+                services=svc, flags=flags or ())
+
+    workdir = opencode_config = None
+    container = data.get("container")
+    if container is not None:
+        if not isinstance(container, dict):
+            _error(f"{path}: [container] must be a table")
+        unknown = sorted(set(container) - _CONTAINER_KEYS)
+        if unknown:
+            _error(
+                f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [container]: "
+                f"{', '.join(unknown)} (known: {', '.join(sorted(_CONTAINER_KEYS))})")
+        if "workdir" in container:
+            workdir = _require_string(path, "[container] workdir", container["workdir"])
+        if "opencode_config" in container:
+            opencode_config = _require_string(
+                path, "[container] opencode_config", container["opencode_config"])
+
+    workspaces: dict[int, WorkspaceOverride] = {}
+    raw_ws = data.get("ws")
+    if raw_ws is not None:
+        if not isinstance(raw_ws, dict):
+            _error(f"{path}: [ws.N] must be tables")
+        for key, body in raw_ws.items():
+            text = str(key)
+            if not text.isdigit():
+                _error(f"{path}: unknown workspace table [ws.{key}] (expected [ws.N])")
+            n = int(text)
+            if not isinstance(body, dict):
+                _error(f"{path}: [ws.{n}] must be a table")
+            unknown = sorted(set(body) - _WS_KEYS)
+            if unknown:
+                _error(
+                    f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [ws.{n}]: "
+                    f"{', '.join(unknown)} (known: {', '.join(sorted(_WS_KEYS))})")
+            prof = svc = None
+            flags: tuple[str, ...] = ()
+            if "profile" in body:
+                prof = _require_string(path, f"[ws.{n}] profile", body["profile"])
+            if "services" in body:
+                svc = _require_services(path, f"[ws.{n}] services", body["services"])
+            if "flags" in body:
+                flags = _require_flags(path, f"[ws.{n}] flags", body["flags"])
+            if prof is not None and svc is not None:
+                _error(f"{path}: [ws.{n}] cannot set both profile and services")
+            if prof is None and svc is None and not flags:
+                _error(f"{path}: [ws.{n}] needs profile, services or flags")
+            workspaces[n] = WorkspaceOverride(profile=prof, services=svc, flags=flags)
+
+    return DeveloperConfig(
+        path=path,
+        default_profile=default_profile,
+        default_flags=default_flags,
+        profile_overrides=profile_overrides,
+        workdir=workdir,
+        opencode_config=opencode_config,
+        workspaces=workspaces,
+    )
+
+
+def services_for_workspace(dev: DeveloperConfig, n: int) -> tuple[list[str] | None, str | None, str]:
+    """Service list from config for wsN, if any.
+
+    Returns (names or None for plain start, profile name or None, source label).
+    """
+    from . import profiles
+
+    over = dev.workspaces.get(n)
+    if over is not None and (over.profile is not None or over.services is not None):
+        src = f"config [ws.{n}]"
+        if over.services is not None:
+            return list(over.services), None, src
+        assert over.profile is not None
+        return list(profiles.get(over.profile, dev).services), over.profile, src
+    if dev.default_profile:
+        return (list(profiles.get(dev.default_profile, dev).services),
+                dev.default_profile, "config [defaults]")
+    return None, None, "default"
+
+
+def resolve_paths(dev: DeveloperConfig, n: int = 0, *, workdir_flag: str | None = None,
+                  opencode_flag: str | None = None) -> tuple[Setting, Setting]:
+    """workdir (ws0 only) and opencode_config: flag wins over [container]."""
+    if workdir_flag is not None:
+        workdir = Setting(workdir_flag, "flag")
+    elif n == 0 and dev.workdir is not None:
+        workdir = Setting(dev.workdir, "config [container]")
+    else:
+        workdir = Setting(None, "none")
+
+    if opencode_flag is not None:
+        opencode = Setting(opencode_flag, "flag")
+    elif dev.opencode_config is not None:
+        opencode = Setting(dev.opencode_config, "config [container]")
+    else:
+        opencode = Setting(None, "none")
+    return workdir, opencode
+
+
+def resolve_flags(dev: DeveloperConfig, n: int, *,
+                  profile_name: str | None = None,
+                  service_names: Sequence[str] | None = None,
+                  agentic: bool = False,
+                  environ: Mapping[str, str] | None = None) -> tuple[Setting, bool]:
+    """Joined Penpot flags for one workspace.
+
+    Returns (setting, configured). `configured` is true when a flags key or the
+    mcp service (or --agentic) contributes, so config.js may be taken over.
+    """
+    from . import profiles
+
+    environ = environ or {}
+    words: list[str] = []
+    parts: list[str] = []
+    configured = False
+
+    if dev.default_flags:
+        words.extend(dev.default_flags)
+        parts.append("[defaults]")
+        configured = True
+
+    if profile_name:
+        p = profiles.get(profile_name, dev)
+        if p.flags:
+            words.extend(p.flags)
+            parts.append(f"[profile.{profile_name}]")
+            configured = True
+
+    over = dev.workspaces.get(n)
+    if over and over.flags:
+        words.extend(over.flags)
+        parts.append(f"[ws.{n}]")
+        configured = True
+
+    names = list(service_names or [])
+    if agentic or "mcp" in names:
+        if "enable-mcp" not in words:
+            words.append("enable-mcp")
+        parts.append("mcp")
+        configured = True
+
+    env_words = environ.get("PENPOT_FLAGS", "").split()
+    if env_words:
+        words.extend(env_words)
+        parts.append("env")
+
+    if not words:
+        return Setting(None, "none"), False
+    if parts == ["mcp"]:
+        source = "service mcp"
+    elif parts == ["env"]:
+        source = "env"
+    else:
+        config_parts = [p for p in parts if p not in ("mcp", "env")]
+        bits = []
+        if config_parts:
+            bits.append("config " + "+".join(config_parts))
+        if "mcp" in parts:
+            bits.append("mcp")
+        if "env" in parts:
+            bits.append("env")
+        source = "+".join(bits)
+    return Setting(" ".join(words), source), configured
+
+
+def resolve(dev: DeveloperConfig, n: int = 0, *,
+            profile_flag: str | None = None,
+            services_flag: str | None = None,
+            no_services: bool = False,
+            workdir_flag: str | None = None,
+            opencode_flag: str | None = None,
+            agentic: bool = False,
+            environ: Mapping[str, str] | None = None) -> Resolved:
+    """Resolved settings for one workspace (what `pdv config` and start agree on)."""
+    from . import profiles, services
+
+    environ = environ or {}
+    if no_services:
+        profile = Setting(None, "flag")
+        svc = Setting("", "flag")
+        names: list[str] | None = []
+        prof_name = None
+    elif profile_flag is not None:
+        names = list(profiles.get(profile_flag, dev).services)
+        profile = Setting(profile_flag, "flag")
+        svc = Setting(",".join(names), "flag")
+        prof_name = profile_flag
+    elif services_flag is not None:
+        names, _ = services.parse(services_flag)
+        profile = Setting(None, "flag")
+        svc = Setting(",".join(names), "flag")
+        prof_name = None
+    elif services.VARIABLE in environ:
+        names, _ = services.parse(environ[services.VARIABLE])
+        profile = Setting(None, "env")
+        svc = Setting(",".join(names), "env")
+        prof_name = None
+    else:
+        names, prof_name, src = services_for_workspace(dev, n)
+        if names is None:
+            profile = Setting(None, "default")
+            svc = Setting(None, "default")
+        else:
+            profile = Setting(prof_name, src)
+            svc = Setting(",".join(names), src)
+
+    flags, _ = resolve_flags(
+        dev, n, profile_name=prof_name, service_names=names,
+        agentic=agentic, environ=environ)
+    workdir, opencode = resolve_paths(
+        dev, n, workdir_flag=workdir_flag, opencode_flag=opencode_flag)
+    return Resolved(
+        profile=profile, services=svc, flags=flags,
+        workdir=workdir, opencode_config=opencode)

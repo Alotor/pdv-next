@@ -4,8 +4,9 @@ import os
 import time
 from pathlib import Path
 
-from .. import agents, config_js, image, infra, remote_backend, rootless, services, settings, tmux, workspace
+from .. import agents, config_env, config_js, image, infra, profiles, remote_backend, rootless, services, settings, tmux, workspace
 from ..command import Command, PdvError, add_ws
+from ..config import DeveloperConfig
 from ..shell import DockerShell
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
@@ -31,9 +32,16 @@ def arguments(parser):
                              + ", ".join(f"{a} for {n}" for a, n in services.ALIASES.items()))
     parser.add_argument("--no-services", action="store_true",
                         help="start no service: the container and a shell, as --services ''")
+    parser.add_argument("--profile", metavar="NAME",
+                        help="start the services of a shipped profile "
+                             "(see `pdv profiles list`); not with --services")
+    parser.add_argument("--with", dest="with_services", metavar="LIST",
+                        help="add these services to --profile (comma-separated)")
+    parser.add_argument("--without", dest="without_services", metavar="LIST",
+                        help="drop these services from --profile (comma-separated)")
     parser.add_argument("--backend-uri", metavar="URL",
                         help="use a deployed backend at URL instead of a local one "
-                             "(implies no backend window; use with --services)")
+                             "(implies no backend window; use with --services or --profile)")
     parser.add_argument("--serena-context", metavar="CTX", default="desktop-app",
                         help="context passed to Serena (default: desktop-app)")
     parser.add_argument("--opencode-config", metavar="DIR",
@@ -55,44 +63,79 @@ def arguments(parser):
                        help="keep the frontend's caches at this start")
 
 
-def resolve_start(args, environ) -> tuple[list[str] | None, str | None]:
-    """The window list (or None for today's start) and a remote backend URI if any.
+def resolve_start(args, environ, dev_config=None,
+                  n: int = 0) -> tuple[list[str] | None, str | None, str | None]:
+    """Window list (or None), remote backend URI, and the profile name used if any.
 
-    The list comes from --services, or else from the caller's PENPOT_DEVENV_SERVICES.
+    The list comes from --profile (+ --with/--without), --services / --no-services,
+    PENPOT_DEVENV_SERVICES, then [ws.N] / [defaults] profile in the developer's config.
     """
+    from .. import config as cfg
+
     uri = remote_backend.normalize_uri(args.backend_uri) if args.backend_uri else None
+    profile = getattr(args, "profile", None)
+    with_services = getattr(args, "with_services", None)
+    without_services = getattr(args, "without_services", None)
+    dev = dev_config if dev_config is not None else DeveloperConfig()
+    profile_name = None
+
+    if profile and args.services is not None:
+        raise PdvError("--profile and --services cannot be used together", 2)
+    if profile and args.no_services:
+        raise PdvError("--profile and --no-services cannot be used together", 2)
+    if (with_services is not None or without_services is not None) and not profile:
+        raise PdvError("--with and --without need --profile", 2)
+
     if args.no_services:
         if args.services is not None:
             raise PdvError("--no-services and --services cannot be used together", 2)
-        raw = ""
+        names, remote_flag = [], False
+    elif profile:
+        profile_name = profile
+        names = list(profiles.get(profile, dev).services)
+        names = profiles.apply_with_without(names, with_services, without_services)
+        remote_flag = False
     else:
         raw = args.services if args.services is not None else environ.get(services.VARIABLE)
-    if raw is None:
-        if uri:
-            raise PdvError("--backend-uri needs --services (e.g. frontend,backend:remote); "
-                           "a plain start always uses the local backend", 2)
-        return None, None
-    names, remote_flag = services.parse(raw)
+        if raw is not None:
+            names, remote_flag = services.parse(raw)
+        else:
+            names, profile_name, _ = cfg.services_for_workspace(dev, n)
+            if names is None:
+                if uri:
+                    raise PdvError("--backend-uri needs --services or --profile "
+                                   "(e.g. frontend,backend:remote); "
+                                   "a plain start always uses the local backend", 2)
+                return None, None, None
+            remote_flag = False
     # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
     names = services.with_needs(services.with_agentic(names, args.agentic))
     # The MCP flag brings the mcp service, as it does for a start with no selection.
     if "enable-mcp" in environ.get("PENPOT_FLAGS", "").split() and "mcp" not in names:
         names.append("mcp")
     if uri and "backend" in names:
-        raise PdvError("--backend-uri cannot be combined with a local backend in --services; "
-                       "omit backend or use backend:remote", 2)
+        raise PdvError("--backend-uri cannot be combined with a local backend; "
+                       "omit backend (--without backend / leave it out of --services) "
+                       "or use backend:remote", 2)
     if remote_flag and not uri:
         raise PdvError("backend:remote needs --backend-uri URL "
                        "(e.g. --backend-uri https://hourly.penpot.dev)", 2)
-    return names, uri
+    return names, uri, profile_name
 
 
-def session_env(args, environ, selected: list[str] | None = None) -> list[tuple[str, str]]:
-    """The variables the start script receives, in the order they are passed."""
+def session_env(args, environ, selected: list[str] | None = None,
+                *, penpot_flags: str | None = None) -> list[tuple[str, str]]:
+    """The variables the start script receives, in the order they are passed.
+
+    `penpot_flags` is the resolved list (config + mcp + env). When None, keeps
+    the older behaviour: only set PENPOT_FLAGS when mcp/agentic needs enable-mcp.
+    """
     env = [("PENPOT_TMUX_ATTACH", "false")]
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
     want_serena = args.agentic or (selected is not None and "serena" in selected)
-    if want_mcp:
+    if penpot_flags is not None:
+        env.append(("PENPOT_FLAGS", penpot_flags))
+    elif want_mcp:
         flags = environ.get("PENPOT_FLAGS", "")
         if "enable-mcp" not in flags.split():
             flags = f"{flags} enable-mcp".strip()
@@ -105,7 +148,8 @@ def session_env(args, environ, selected: list[str] | None = None) -> list[tuple[
     if selected is not None:
         env.append((services.VARIABLE, services.encode(selected)))
     env += [(k, v) for k, v in environ.items()
-            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES) and k != services.VARIABLE]
+            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES)
+            and k not in (services.VARIABLE, "PENPOT_FLAGS")]
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
     given = parse_env_args(args.env)
@@ -197,8 +241,17 @@ def run(ctx, args):
     inst = ctx.instance(n)
     docker = ctx.docker
     flag = "" if n == 0 else f" --ws {n}"
-    selected, backend_uri = resolve_start(args, ctx.environ)
-    session = session_env(args, ctx.environ, selected)
+    from .. import config as cfg
+    selected, backend_uri, profile_name = resolve_start(args, ctx.environ, ctx.config, n)
+    flag_setting, flags_configured = cfg.resolve_flags(
+        ctx.config, n,
+        profile_name=profile_name,
+        service_names=selected,
+        agentic=args.agentic,
+        environ=ctx.environ,
+    )
+    penpot_flags = flag_setting.value  # None when nothing contributes
+    session = session_env(args, ctx.environ, selected, penpot_flags=penpot_flags)
     # Remote API: no local backend JVM and no shared infra for this start.
     needs_infra = backend_uri is None
 
@@ -207,15 +260,23 @@ def run(ctx, args):
                        "from the main checkout, or name it with --repo or PENPOT_REPO", 2)
     if n == 0 and args.sync:
         raise PdvError("--sync copies the live repository into wsN; ws0 is the live repository", 2)
-    workdir = workspace.check_workdir(ctx.run, ctx.checkout, args.workdir) if args.workdir else None
+
+    path_settings = cfg.resolve_paths(
+        ctx.config, n,
+        workdir_flag=args.workdir,
+        opencode_flag=args.opencode_config,
+    )
+    workdir_raw, opencode_raw = path_settings[0].value, path_settings[1].value
+    workdir = workspace.check_workdir(ctx.run, ctx.checkout, workdir_raw) if workdir_raw else None
     copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir())
     if copy_needed:
         workspace.check_sync(ctx.checkout, inst)
     opencode = None
-    if args.opencode_config:
-        opencode = Path(args.opencode_config).expanduser().resolve()
+    if opencode_raw:
+        opencode = Path(opencode_raw).expanduser().resolve()
+        label = "--opencode-config" if args.opencode_config else "[container] opencode_config"
         if not opencode.is_dir():
-            raise PdvError(f"--opencode-config {args.opencode_config} is not a directory", 2)
+            raise PdvError(f"{label} {opencode_raw} is not a directory", 2)
 
     state = docker.state(inst.container)
     shell = DockerShell(docker, inst.container)
@@ -262,9 +323,16 @@ def run(ctx, args):
             print(f"[{inst.name}] has no copy at {inst.source_path} yet; creating it.")
         workspace.sync(ctx.run, ctx.checkout, inst)
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
-    written = config_js.ensure(inst.source_path, ctx.environ.get("PENPOT_FLAGS", ""), want_mcp)
-    if written:
+    flags_text = penpot_flags or ""
+    js = config_js.apply(
+        inst.source_path, flags_text, configured=flags_configured, agentic=False)
+    if js.path and not js.backed_up:
         print(f"[{inst.name}] wrote {config_js.PATH} from PENPOT_FLAGS.")
+    if js.backed_up:
+        print(f"[{inst.name}] took over {config_js.PATH}; previous file kept as "
+              f"{config_js.PATH}.bak"
+              + (f"; add to flags: {' '.join(js.dropped)}" if js.dropped else ""))
+    config_env.write(inst.source_path, config_env.pairs_from_session(session))
     if needs_infra:
         infra.ensure_up(ctx, docker)
     if want_mcp:
@@ -313,11 +381,15 @@ COMMAND = Command(
     summary="bring one workspace up",
     description="Bring one workspace up: the shared infra, the workspace's container, and its tmux session.\n"
                 "With --services LIST, only those services start (item 1.8); an empty LIST starts none.\n"
-                "With --backend-uri URL and --services (e.g. frontend,backend:remote), nginx proxies\n"
+                "With --profile NAME, the shipped profile's services start (`pdv profiles list`);\n"
+                "--with / --without adjust that list. Not combined with --services.\n"
+                "With no --services/--profile, [ws.N] or [defaults] profile in config.toml applies.\n"
+                "[container] workdir and opencode_config apply like --workdir / --opencode-config.\n"
+                "With --backend-uri URL and a selection without a local backend, nginx proxies\n"
                 "API traffic to that deployed backend and no local backend window starts.\n"
-                "A plain start uses the image's start script. --services uses the branch's start-workspace.sh\n"
-                "through the image when both support it, and pdv's own selective script otherwise.\n"
-                "Returns once the session is started, and prints the workspace's URLs.",
+                "A plain start uses the image's start script. A selection uses the branch's\n"
+                "start-workspace.sh through the image when both support it, and pdv's own\n"
+                "windows otherwise. Returns once the session is started, and prints the URLs.",
     run=run,
     arguments=arguments,
     order=1,

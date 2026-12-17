@@ -35,6 +35,36 @@ pdv svc status               # every service: stopped, starting, ready or failed
 pdv ws list                  # every workspace, with its services
 ```
 
+Phase 4B's first cuts add shipped profiles and the developer's file:
+
+```
+pdv profiles list
+pdv config --ws 1             # resolved settings and where each came from
+pdv ws start --profile frontend
+pdv ws start --profile agent --with serena --without mcp
+```
+
+In `~/.config/pdv/config.toml`:
+
+```toml
+[defaults]
+profile = "frontend"          # plain `pdv ws start` uses this
+flags = ["enable-login-with-ldap"]
+
+[profile.shell]
+services = []                 # your own profile; `pdv profiles list` shows it
+
+[container]
+workdir = "~/work"            # like --workdir (ws0)
+opencode_config = "~/oc"      # like --opencode-config
+
+[ws.1]
+profile = "agent"             # overrides [defaults] for that workspace
+flags = ["disable-login-with-ldap"]   # joined after [defaults] / profile
+```
+
+`pdv ws start` writes the resolved list into `config.js` (and `.devenv/config.env`).
+
 ## Layout
 
 | Path | What it is |
@@ -162,6 +192,8 @@ reads too, so both find the same copies. Unset, it is
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
+| `pdv profiles list [--json]` | The shipped service profiles for `ws start --profile` (`full`, `frontend`, `backend`, `agent`), with services and a rough memory estimate. |
+| `pdv config [--ws N] [--json]` | The resolved settings for a workspace and where each came from (`~/.config/pdv/config.toml`). |
 | `pdv help [COMMAND]` | The help of pdv or of any command. |
 
 From `manage.sh`, each devenv command has its pdv one; the release
@@ -190,7 +222,9 @@ builds stay in `manage.sh`:
 | `--attach` | attaches to the session once it is up |
 | `--services LIST` | starts only these services: a comma list of the services below, or `''` for none; `front` and `back` stand for `frontend` and `backend`, here and in `pdv svc`. Storybook and frontend-tests bring the frontend, whose watch compiles their builds. When the image's `penpot.devenv.start-version` label and the branch's `docker/devenv/files/start-workspace.sh` support the same version, the branch's script runs; otherwise pdv opens the windows itself, as `pdv svc start` does, each running its folder's setup before the service (D49, D52). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
 | `--no-services` | starts no service: the container and a shell, as `--services ''` |
-| `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Needs `--services`, without `backend`; `backend:remote` in the list says so (`--services frontend,backend:remote`) |
+| `--profile NAME` | starts the services of a shipped profile (`pdv profiles list`); not combined with `--services` |
+| `--with LIST`, `--without LIST` | add or drop services from `--profile` (comma-separated) |
+| `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Needs a selection without a local `backend`; `backend:remote` in `--services` says so (`--services frontend,backend:remote`) |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |

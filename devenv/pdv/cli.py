@@ -27,6 +27,7 @@ GROUPS = {
     ("ws",): "act on a workspace's container",
     ("svc",): "act on the services inside a workspace",
     ("image",): "the devenv image",
+    ("profiles",): "shipped service profiles for ws start",
 }
 
 # Top-level words in the order the help lists them.
