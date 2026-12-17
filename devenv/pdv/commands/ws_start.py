@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from .. import agents, config_env, config_js, image, infra, profiles, remote_backend, rootless, services, settings, tmux, workspace
+from .. import agents, config_env, config_js, image, infra, profiles, remote_backend, rootless, services, settings, tmux, workspace, worktrees
 from ..command import Command, PdvError, add_ws
 from ..config import DeveloperConfig
 from ..shell import DockerShell
@@ -291,6 +291,9 @@ def run(ctx, args):
 
     state = docker.state(inst.container)
     shell = DockerShell(docker, inst.container)
+    if args.sync and worktrees.has_worktrees(inst.source_path):
+        raise PdvError(f"[{inst.name}] its copy has worktrees (pdv wt list); --sync replaces the .git that "
+                       "records them, so remove them first (pdv wt rm)")
     if state == "running" and args.sync:
         raise PdvError(f"[{inst.name}] is running; `pdv ws stop{flag}` first, so --sync does not change files "
                        "under its running services")

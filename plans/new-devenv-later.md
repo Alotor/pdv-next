@@ -162,7 +162,10 @@ pdv scratch flush [--older-than 2d]
   paths, and the same directory has different paths on the host and in the
   container. A worktree created on one side is broken on the other, and
   agents work on both. An export has no such link. The cost: no commits
-  from inside a scratch. Work that should be kept belongs in a workspace.
+  from inside a scratch. Work that should be kept belongs in a workspace,
+  or in a `pdv wt` worktree, whose relative paths hold on both sides
+  (D55, D57). A scratch stays the lighter choice for a test run in
+  any workspace: 15 MB for backend and common, against a full checkout.
 - **Minimum code:** `--modules` exports only the listed modules plus what
   they depend on (backend → common; frontend → common, render-wasm,
   plugins runtime). Backend plus common is about 15 MB; the full tree is

@@ -26,12 +26,13 @@ of ~/.config/pdv/config.toml.
 GROUPS = {
     ("ws",): "act on a workspace's container",
     ("svc",): "act on the services inside a workspace",
+    ("wt",): "worktrees of a workspace's checkout, for light tasks",
     ("image",): "the devenv image",
     ("profiles",): "shipped service profiles for ws start",
 }
 
 # Top-level words in the order the help lists them.
-TOP_ORDER = ["ws", "svc", "agent", "serve", "image", "config", "profiles"]
+TOP_ORDER = ["ws", "svc", "wt", "agent", "serve", "image", "config", "profiles"]
 
 
 class Parser(argparse.ArgumentParser):

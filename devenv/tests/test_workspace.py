@@ -15,7 +15,7 @@ def real(argv):
 
 
 # The copy's git and rsync calls run for real; every other call is faked.
-COPYING = (lambda a: a[0] == "rsync" or (a[0] == "git" and any(w in a for w in ("ls-files", "rev-parse", "switch"))),
+COPYING = (lambda a: a[0] == "rsync" or (a[0] == "git" and any(w in a for w in ("ls-files", "rev-parse", "switch", "--unset"))),
            real)
 
 
@@ -46,6 +46,29 @@ class CopyTest(unittest.TestCase):
     def start(self, *argv, runner=None):
         r = runner or first(fresh_runner(), COPYING)
         return r, *self.box.run(r, "ws", "start", *argv)
+
+    def test_a_copy_leaves_the_checkouts_worktrees_behind(self):
+        repo = self.box.checkout
+        (repo / ".gitignore").write_text("node_modules/\n/.worktrees/\n")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "ignore worktrees")
+        git(repo, "worktree", "add", "-q", "--relative-paths", str(repo / ".worktrees" / "t1"), "-b", "t1")
+        r, status, _, err = self.start("--ws", "2")
+        self.assertEqual(status, 0, err)
+        copy = self.box.workspaces / "ws2"
+        self.assertFalse((copy / ".worktrees").exists())
+        self.assertFalse((copy / ".git" / "worktrees").exists())
+        listed = subprocess.run(["git", "-C", str(copy), "worktree", "list"], capture_output=True, text=True)
+        self.assertEqual(len(listed.stdout.splitlines()), 1, listed.stdout)
+        ext = subprocess.run(["git", "-C", str(copy), "config", "extensions.relativeWorktrees"], capture_output=True)
+        self.assertNotEqual(ext.returncode, 0, "the copy stays readable by git older than 2.48")
+
+    def test_sync_is_refused_while_the_copy_has_worktrees(self):
+        self.start("--ws", "2")
+        (self.box.workspaces / "ws2" / ".git" / "worktrees" / "t1").mkdir(parents=True)
+        r, status, _, err = self.start("--ws", "2", "--sync")
+        self.assertEqual(status, 1)
+        self.assertIn("--sync replaces", err)
+        self.assertFalse([a for a in r.argvs() if a[0] == "rsync"])
 
     def test_a_missing_copy_is_made_then_started(self):
         r, status, out, err = self.start("--ws", "2")

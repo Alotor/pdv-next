@@ -70,8 +70,12 @@ def sync(run: Runner, checkout: Path, inst: Instance) -> None:
 
     print(f"[{inst.name}] copying {checkout} to {target} ...")
     target.mkdir(parents=True, exist_ok=True)
-    if not run(["rsync", "-a", "--delete", f"{checkout}/.git/", f"{target}/.git/"]).ok:
+    # The checkout's worktrees stay behind: their records would name folders the copy does not have.
+    if not run(["rsync", "-a", "--delete", "--exclude=/worktrees/", f"{checkout}/.git/", f"{target}/.git/"]).ok:
         raise PdvError(f"[{inst.name}] copying .git failed; see the rsync output above")
+    if not (target / ".git" / "worktrees").is_dir():
+        # Without a worktree of its own, the copy stays readable by git older than 2.48.
+        run(["git", "-C", str(target), "config", "--unset", "extensions.relativeWorktrees"], capture=True)
     with tempfile.NamedTemporaryFile("w", prefix="pdv-files-", delete=False) as f:
         f.write(listed.stdout)
     try:

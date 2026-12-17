@@ -81,7 +81,7 @@ heap = "1g"
 |---|---|
 | `plans/` | The research, design and execution plans |
 | `ref/pdv/` | Submodule: [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper around `manage.sh`, the starting point of the design; the plans call it `ref/pdv`. Reference only. |
-| `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv starts (`manage.sh`, `docker/devenv/`, `scripts/`). pdv changes none of it (D53). |
+| `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv starts (`manage.sh`, `docker/devenv/`, `scripts/`). pdv changes none of it (D53); the image's newer git, for worktrees, is on Penpot's branch `alotor-devenv-git`. |
 | `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
 | `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
 | `scripts/` | pdv's scripts: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
@@ -178,6 +178,43 @@ reads too, so both find the same copies. Unset, it is
 `~/.penpot/penpot_workspaces` when that exists, and
 `$XDG_DATA_HOME/penpot-devenv/workspaces` otherwise.
 
+### Worktrees
+
+A light task does not need a workspace of its own: a review, a small
+fix, another branch's interface tried on your own data, an agent's task.
+`pdv wt` makes a worktree for it inside the workspace's checkout, at
+`.worktrees/NAME`: `DIR/penpot/.worktrees/NAME` for ws0, `ws1/.worktrees/NAME`
+for ws1's copy. It shares that workspace's container, backend and
+database, and costs no memory until it builds (D55, D57).
+
+```
+pdv wt new pr-1234 --pr 1234   # pull request 1234 as branch pr/1234
+pdv wt new fix-tooltip -b fix/tooltip
+pdv wt list                    # branch, size, served, uncommitted changes
+pdv wt rm pr-1234              # the branch stays
+```
+
+Run them from the workspace's checkout, or a worktree of it. The
+worktrees are made with relative paths, so git reads them from the host
+and from the container (`~/penpot/.worktrees/NAME`), and a worktree made
+in the container with plain `git worktree add .worktrees/NAME` works on
+the host too. Relative paths need git 2.48 or later on both sides: the
+released image has 2.47, so start the workspace from an image built from
+Penpot's `alotor-devenv-git` branch (`pdv image build --tag local`, then
+`DEVENV_TAG=local`); `pdv wt new` refuses otherwise, and removing the
+last worktree makes the repository readable by older git again.
+
+A new worktree gets the checkout's frontend compile cache, `config.js`
+and, when `render-wasm/` is the same, the renderer's output. Its
+`.pnpm-store` links to the checkout's own store, so its packages are
+hard links. Git ignores `.worktrees/` (Penpot's `.gitignore`, or
+`.git/info/exclude` on an older branch), so a new workspace copy leaves
+the worktrees behind; `pdv ws start --sync` is refused while a copy has
+worktrees.
+
+A branch that changes the backend, the schema or the API needs a
+workspace: a worktree runs its workspace's backend.
+
 ### Commands
 
 | Command | What it does |
@@ -201,6 +238,9 @@ reads too, so both find the same copies. Unset, it is
 | `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
 | `pdv serve [--ws N] [NAME] [--watcher]` | Makes nginx serve another checkout's frontend against the running backend: `penpot` (the workspace's), or NAME under `~/workdir` or `~/workdir/worktrees`. It prepares and builds the checkout once first, with the renderer output, `config.js` and the compile cache copied from the workspace's checkout when they match; a checkout that does not build is not served. `--watcher` moves the frontend watch to it instead, until another checkout is served. With no NAME, what is served. Needs an image with `select-worktree`. |
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. It writes the clients' MCP files from the workspace's ports, and starts the mcp and serena services when they are not ready, so the workspace needs no `--agentic` start. |
+| `pdv wt new NAME [REF] [-b BRANCH] [--pr N]` | Makes a worktree at `<checkout>/.worktrees/NAME` with relative paths, after checking git 2.48 on the host and in the workspace's container or image; links the checkout's pnpm store and copies the checkout's compile cache, `config.js` and renderer output in. |
+| `pdv wt list [--json]` | The worktrees: branch, the disk each adds beyond the shared pnpm store, whether the workspace's nginx serves it, uncommitted changes; links the pnpm store of those made with plain git. |
+| `pdv wt rm NAME [--force]` | Removes a worktree, git-ignored files included; refused with uncommitted changes unless `--force`, and while it is served. The branch stays. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
 | `pdv profiles list [--json]` | The shipped service profiles for `ws start --profile` (`full`, `frontend`, `backend`, `agent`), with services and a rough memory estimate. |
