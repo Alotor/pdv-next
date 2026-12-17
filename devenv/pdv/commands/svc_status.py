@@ -2,7 +2,8 @@
 
 import json
 
-from .. import services
+from .. import serve, services
+from ..devenv_dir import CONTAINER_PENPOT
 from ..command import Command, PdvError, add_ws
 
 
@@ -34,6 +35,10 @@ def run(ctx, args):
         print(json.dumps([r.as_dict() for r in rows], indent=2))
     else:
         print(format_text(inst.name, rows), end="")
+        # The frontend rows describe the tree the window watches; name what nginx serves when it is another.
+        served, watched = serve.served(shell), services.watched_checkout(shell)
+        if (served and served != CONTAINER_PENPOT) or (watched and watched != CONTAINER_PENPOT):
+            print(f"  {serve.describe(shell)}")
     return 1 if any(r.state == "failed" for r in rows) else 0
 
 

@@ -14,12 +14,13 @@ with pdv's JVM options in `JDK_JAVA_OPTIONS`.
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from . import devenv_dir
 
 SCRIPTS = Path(__file__).parent / "scripts"
-INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "backend-start")
+INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "backend-start", "frontend-build")
 CONTAINER_BIN = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/bin"
 
 # What pdv's scripts copy from develop, as develop has it.
@@ -40,6 +41,8 @@ EXPORTER_STEPS = {
 FRONTEND_CALLED = ("clear:shadow-cache", "clear:wasm", "build:wasm", "watch:app:assets",
                    "watch:app:libs", "watch:storybook")
 EXPORTER_CALLED = ("clear:shadow-cache", "build:wasm")
+# What `frontend-build` calls by name, for `pdv serve`; its compile copies watch:app:main's builds.
+BUILD_CALLED = ("build:app:assets", "build:app:libs", "clear:shadow-cache", "build:wasm")
 
 # The services whose start line pdv's scripts replace, and the module each reads.
 MODULE = {"frontend": "frontend", "storybook": "frontend", "exporter": "exporter"}
@@ -47,34 +50,47 @@ MODULE = {"frontend": "frontend", "storybook": "frontend", "exporter": "exporter
 _noted: set[tuple[str, str]] = set()
 
 
-def _steps(tree: Path, module: str) -> dict | None:
+Reader = Callable[[str], "str | None"]
+
+
+def file_reader(tree: Path) -> Reader:
+    """Reads a path relative to `tree`, or None when it cannot."""
+    def read(rel: str) -> str | None:
+        try:
+            return (tree / rel).read_text()
+        except OSError:
+            return None
+    return read
+
+
+def _steps(read: Reader, module: str) -> dict | None:
     try:
-        return json.loads((tree / module / "package.json").read_text()).get("scripts") or {}
-    except (OSError, ValueError, AttributeError):
+        return json.loads(read(f"{module}/package.json") or "").get("scripts") or {}
+    except (ValueError, AttributeError):
         return None
 
 
-def _text(path: Path) -> str | None:
-    try:
-        return path.read_text()
-    except OSError:
-        return None
+def differences(tree: Path | None, module: str, read: Reader | None = None, *,
+                called: tuple[str, ...] = ()) -> list[str]:
+    """What in the branch's `module` differs from the recipe pdv's script copies; empty when none.
 
-
-def differences(tree: Path, module: str) -> list[str]:
-    """What in the branch's `module` differs from the recipe pdv's script copies; empty when none."""
+    `read` reads the checkout's files when they are not the host's, as inside a
+    container; `called` names more steps that must exist.
+    """
+    read = read or file_reader(tree)
     if module == "frontend":
-        watch, steps, called = FRONTEND_WATCH, FRONTEND_STEPS, FRONTEND_CALLED
+        watch, steps, names = FRONTEND_WATCH, FRONTEND_STEPS, FRONTEND_CALLED
     else:
-        watch, steps, called = EXPORTER_WATCH, EXPORTER_STEPS, EXPORTER_CALLED
+        watch, steps, names = EXPORTER_WATCH, EXPORTER_STEPS, EXPORTER_CALLED
+    names = tuple(dict.fromkeys(names + called))
     found = []
-    if _text(tree / module / "scripts" / "watch") != watch:
+    if read(f"{module}/scripts/watch") != watch:
         found.append(f"{module}/scripts/watch")
-    have = _steps(tree, module)
+    have = _steps(read, module)
     if have is None:
         return found + [f"{module}/package.json"]
     found += [f"{module}/package.json {name}" for name, value in steps.items() if have.get(name) != value]
-    found += [f"{module}/package.json {name} (missing)" for name in called if name not in have]
+    found += [f"{module}/package.json {name} (missing)" for name in names if name not in have]
     return found
 
 

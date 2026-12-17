@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# pdv's frontend build for `pdv serve`: prepares another checkout of the
+# workspace (a worktree, or a checkout under ~/workdir) and builds its
+# frontend once, as develop's watch:app would, so nginx can serve it.
+# pdv installs it in the main checkout's .devenv/bin/.
+#
+#   frontend-build [--prepare] CHECKOUT
+#
+# --prepare stops after the preparation, for a watcher pdv then starts.
+#
+# Preparation, each step only when it is missing:
+#   - the dependencies (pnpm install, always: quick when up to date);
+#   - config.js, copied from the main checkout;
+#   - the renderer's output: copied from the main checkout when its
+#     render-wasm/ is the same commit and both are clean, built otherwise;
+#     PENPOT_DEVENV_WASM_BUILD=true builds it even when present;
+#   - the shadow-cljs cache, seeded from the main checkout's builds, which
+#     shadow-cljs checks file by file (spike 0.32: 33 s instead of 57 s).
+#
+# The build: build:app:assets, a shadow-cljs compile of main and worker,
+# then build:app:libs, which reads the compile's output.
+#
+#   PENPOT_DEVENV_FRONTEND_HEAP      the -Xmx of the compile's JVM
+#   PENPOT_DEVENV_FRONTEND_JVM_OPTS  more options for it
+#   PENPOT_DEVENV_CLEAN_CACHE        always, auto or never: see watch-cache
+set -euo pipefail
+
+prepare_only=false
+if [ "${1:-}" = --prepare ]; then
+    prepare_only=true
+    shift
+fi
+if [ $# -ne 1 ]; then
+    echo "usage: frontend-build [--prepare] CHECKOUT" >&2
+    exit 2
+fi
+
+BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+MAIN=$(cd -- "$BIN/../.." && pwd)
+CHECKOUT=$(cd -- "$1" && pwd)
+OUTPUT=(frontend/resources/public/js/render-wasm.js
+        frontend/resources/public/js/render-wasm.wasm
+        frontend/src/app/render_wasm/api/shared.js)
+
+step() { echo "[frontend-build] $*"; }
+
+# Whether render-wasm/ is the same commit in both checkouts, with no change in either.
+same_renderer() {
+    local a b
+    a=$(git -C "$MAIN" rev-parse HEAD:render-wasm 2>/dev/null) || return 1
+    b=$(git -C "$CHECKOUT" rev-parse HEAD:render-wasm 2>/dev/null) || return 1
+    [ "$a" = "$b" ] || return 1
+    [ -z "$(git -C "$MAIN" status --porcelain -- render-wasm 2>/dev/null)" ] || return 1
+    [ -z "$(git -C "$CHECKOUT" status --porcelain -- render-wasm 2>/dev/null)" ]
+}
+
+has_output() {
+    local f
+    for f in "${OUTPUT[@]}"; do [ -f "$1/$f" ] || return 1; done
+}
+
+cd "$CHECKOUT/frontend"
+
+step "dependencies"
+pnpm install
+
+if [ ! -f resources/public/js/config.js ] && [ -f "$MAIN/frontend/resources/public/js/config.js" ]; then
+    step "config.js from $MAIN"
+    mkdir -p resources/public/js
+    cp "$MAIN/frontend/resources/public/js/config.js" resources/public/js/config.js
+fi
+
+if [ "${PENPOT_DEVENV_WASM_BUILD:-}" = true ] || ! has_output "$CHECKOUT"; then
+    if [ "${PENPOT_DEVENV_WASM_BUILD:-}" != true ] && [ "$CHECKOUT" != "$MAIN" ] \
+           && has_output "$MAIN" && same_renderer; then
+        step "renderer output from $MAIN (same render-wasm/)"
+        for f in "${OUTPUT[@]}"; do
+            mkdir -p "$(dirname "$CHECKOUT/$f")"
+            cp -p "$MAIN/$f" "$CHECKOUT/$f"
+        done
+    else
+        step "renderer build"
+        pnpm run build:wasm
+    fi
+fi
+
+shadow=(deps.edn ../common/deps.edn shadow-cljs.edn pnpm-lock.yaml ../pnpm-lock.yaml)
+
+# Whether the cache's inputs are the same files in the main checkout.
+same_shadow_inputs() {
+    local f
+    for f in "${shadow[@]}"; do
+        cmp -s "$f" "$MAIN/frontend/$f" || return 1
+    done
+}
+
+if [ ! -d .shadow-cljs/builds ] && [ -d "$MAIN/frontend/.shadow-cljs/builds" ] \
+       && [ "$CHECKOUT" != "$MAIN" ] && same_shadow_inputs; then
+    # The builds alone: the server's port files would point this checkout's
+    # compile at the main checkout's running shadow-cljs.
+    step "shadow-cljs cache from $MAIN (same dependencies)"
+    mkdir -p .shadow-cljs
+    cp -a "$MAIN/frontend/.shadow-cljs/builds" .shadow-cljs/builds
+    # A seed is as good as a clear for these inputs, so auto keeps it.
+    "$BIN/watch-cache" record frontend-shadow "${shadow[@]}"
+fi
+
+if [ "$prepare_only" = true ]; then
+    exit 0
+fi
+
+if [ "$("$BIN/watch-cache" check frontend-shadow "${shadow[@]}")" = clear ]; then
+    pnpm run clear:shadow-cache
+    "$BIN/watch-cache" record frontend-shadow "${shadow[@]}"
+fi
+
+# The heap limit goes first and the caller's JAVA_OPTS last, so an -Xmx there wins.
+if [ -n "${PENPOT_DEVENV_FRONTEND_JVM_OPTS:-}" ]; then
+    export JAVA_OPTS="$PENPOT_DEVENV_FRONTEND_JVM_OPTS${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+if [ -n "${PENPOT_DEVENV_FRONTEND_HEAP:-}" ]; then
+    export JAVA_OPTS="-Xmx$PENPOT_DEVENV_FRONTEND_HEAP${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+
+step "assets"
+pnpm run build:app:assets
+step "compile main worker"
+clojure -M:dev:shadow-cljs compile main worker
+step "libs"
+pnpm run build:app:libs
+step "built $CHECKOUT"

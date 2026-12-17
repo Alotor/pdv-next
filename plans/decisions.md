@@ -1290,3 +1290,66 @@ checked at each start instead of avoided.
   has them.
 - Running Penpot's scripts with `JDK_JAVA_OPTIONS` alone: it covers the
   heap, not the install, the caches or the storybook build.
+
+## D54. `pdv serve` builds the checkout before serving it; `--watcher` watches it instead
+
+Settles the open question *Building a served checkout's frontend*
+(D24, spike 0.32). Date: 2026-12-17. Where: `devenv/pdv/serve.py`,
+`devenv/pdv/commands/serve.py`, `devenv/pdv/scripts/frontend-build`,
+`devenv/pdv/services.py`, `devenv/pdv/commands/svc_status.py`;
+`new-devenv.md` section 8; the READMEs.
+
+`pdv serve NAME` finds NAME as `select-worktree` does (`penpot`, then
+`~/workdir/NAME`, then `~/workdir/worktrees/NAME`), builds that
+checkout's frontend once, and only then runs `select-worktree`. A
+checkout that does not build is not served, and nginx keeps the one it
+had. `pdv serve NAME --watcher` moves the workspace's frontend window to
+NAME instead: the one shadow-cljs server now watches that checkout, and
+serving any other checkout gives the window back. `pdv serve` alone,
+and `pdv svc status`, name the served checkout and where the watch runs.
+
+Before the first build pdv prepares the checkout, each step only when
+it is missing, with `frontend-build`, a script it installs next to its
+watch scripts:
+
+| Step | How |
+|---|---|
+| Dependencies | `pnpm install` each time; quick when up to date. |
+| `config.js` | Copied from the workspace's checkout. |
+| The renderer's output | Copied from the workspace's checkout when `render-wasm/` is the same commit in both and clean in both; built otherwise. |
+| The shadow-cljs cache | Seeded from the workspace's checkout's builds when the cache's inputs are the same files, and recorded as checked, so `auto` keeps it. |
+
+The build is develop's `watch:app` steps once, with `compile` in place
+of `watch`: `build:app:assets`, `shadow-cljs compile main worker`,
+`build:app:libs`. It reads the same `PENPOT_DEVENV_*` settings as the
+watch. A checkout whose recipe is not develop's is refused, since pdv
+cannot know how to build it.
+
+Measured on ws5 (2026-12-17), a worktree of develop with a changed
+translation: the first `pdv serve` took 54 s, its install included, and
+compiled 5 files from the seeded cache. With `--watcher`, the move took
+23 s, and a ClojureScript change was served 5 s after the save.
+
+**Why.** Spike 0.32: a compile from the kept cache costs about 30 s per
+change and leaves nothing running; a watcher costs 3.6 GiB while it runs
+and about 1 s per change. The one-off build fits review, where a
+checkout is built once and looked at; the watcher fits work on it. Only
+one shadow-cljs server can hold the container's ports, so the watcher is
+the workspace's own, moved; a second one never runs beside it.
+Preparation copies what spike 0.32 found each worktree pays for again:
+the renderer build and a cold cache.
+
+**Cost.**
+- Storybook runs on the frontend's shadow-cljs server, so it stops while
+  the watch is away; pdv marks it and starts it again when the watch
+  comes home.
+- While the watch is away, the workspace's own checkout is not rebuilt.
+- One checkout is served at a time; a second nginx server stays an
+  option (D24).
+
+**Left out.**
+- Stopping an idle watcher by itself: `pdv serve penpot` or another
+  serve is the only way back, which keeps a running watch from moving
+  under someone.
+- Rebuilding on change without a watcher (an inotify loop that compiles):
+  30 s a change is the cost the watcher avoids.

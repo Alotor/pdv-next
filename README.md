@@ -199,6 +199,7 @@ reads too, so both find the same copies. Unset, it is
 | `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests. |
 | `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service whose window pdv opened (`svc start`, `svc ensure`, or a `ws start --services` that pdv started itself), from `.devenv/logs/NAME.log` in the checkout, each line with its time. |
 | `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
+| `pdv serve [--ws N] [NAME] [--watcher]` | Makes nginx serve another checkout's frontend against the running backend: `penpot` (the workspace's), or NAME under `~/workdir` or `~/workdir/worktrees`. It prepares and builds the checkout once first, with the renderer output, `config.js` and the compile cache copied from the workspace's checkout when they match; a checkout that does not build is not served. `--watcher` moves the frontend watch to it instead, until another checkout is served. With no NAME, what is served. Needs an image with `select-worktree`. |
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. It writes the clients' MCP files from the workspace's ports, and starts the mcp and serena services when they are not ready, so the workspace needs no `--agentic` start. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
@@ -221,7 +222,7 @@ builds stay in `manage.sh`:
 | `start-coding-agent CLIENT` | `pdv agent CLIENT` |
 | `pull-devenv` | `pdv image pull` |
 | `build-devenv` | `pdv image build` |
-| `select-worktree NAME`, inside the container | stays there; `pdv serve` is planned for phase 3 |
+| `select-worktree NAME`, inside the container | `pdv serve NAME`, from either side, with the build first |
 | `version`, `build-*-bundle`, `build-*-docker-image` | stay in `manage.sh` |
 
 `pdv ws start` also takes:
@@ -328,7 +329,7 @@ attach to what the other started.
   as `pdv svc start` does, before and after it (D52, D53).
   The shared cache volume (D45) waits for that image.
 - **Phase 3.** `pdv svc` runs from the host only; inside the container,
-  static frontend serving (`pdv serve`), the status window and the
+  static frontend serving (the `static` mode), the status window and the
   rootless checks (D40) are still to come. `new-devenv.md`, section 7,
   has the rest.
 
