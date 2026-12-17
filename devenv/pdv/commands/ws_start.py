@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from .. import agents, config_env, config_js, image, infra, profiles, remote_backend, rootless, services, settings, tmux, workspace
+from .. import agents, config_env, config_js, image, infra, last_start, profiles, remote_backend, rootless, services, settings, tmux, workspace, worktrees
 from ..command import Command, PdvError, add_ws
 from ..config import DeveloperConfig
 from ..shell import DockerShell
@@ -38,7 +38,7 @@ def arguments(parser):
     parser.add_argument("--backend-uri", metavar="URL",
                         help="use a deployed backend at URL instead of a local one "
                              "(implies no backend window; use with --services or --profile)")
-    parser.add_argument("--serena-context", metavar="CTX", default="desktop-app",
+    parser.add_argument("--serena-context", metavar="CTX",
                         help="context passed to Serena (default: desktop-app)")
     parser.add_argument("--opencode-config", metavar="DIR",
                         help="mount DIR as the container's opencode configuration")
@@ -141,7 +141,7 @@ def session_env(args, environ, selected: list[str] | None = None,
     if want_serena:
         env += [
             ("SERENA_ENABLED", "true"),
-            ("SERENA_CONTEXT", args.serena_context),
+            ("SERENA_CONTEXT", args.serena_context or "desktop-app"),
         ]
     if selected is not None:
         env.append((services.VARIABLE, services.encode(selected)))
@@ -244,6 +244,11 @@ def run(ctx, args):
     inst = ctx.instance(n)
     docker = ctx.docker
     flag = "" if n == 0 else f" --ws {n}"
+    state = docker.state(inst.container)
+    reused = []
+    if state is not None and (args.recreate or state != "running"):
+        # The container is still there: it keeps the options it was started with, unless given again.
+        reused = last_start.fill(args, ctx.environ, last_start.load(ctx.environ, inst.container))
     from .. import config as cfg
     selected, backend_uri, profile_name = resolve_start(args, ctx.environ, ctx.config, n)
     flag_setting, flags_configured = cfg.resolve_flags(
@@ -289,8 +294,10 @@ def run(ctx, args):
         if not opencode.is_dir():
             raise PdvError(f"{label} {opencode_raw} is not a directory", 2)
 
-    state = docker.state(inst.container)
     shell = DockerShell(docker, inst.container)
+    if args.sync and worktrees.has_worktrees(inst.source_path):
+        raise PdvError(f"[{inst.name}] its copy has worktrees (pdv wt list); --sync replaces the .git that "
+                       "records them, so remove them first (pdv wt rm)")
     if state == "running" and args.sync:
         raise PdvError(f"[{inst.name}] is running; `pdv ws stop{flag}` first, so --sync does not change files "
                        "under its running services")
@@ -317,6 +324,8 @@ def run(ctx, args):
     image_name = image.name(ctx.host.devenv_tag)
     if not docker.image_exists(image_name) and not docker.pull(image_name).ok:
         raise PdvError(f"could not pull {image_name}")
+    if reused:
+        print(f"[{inst.name}] keeping the options it was started with: {' '.join(reused)}")
     network_before = docker.network_id()
     docker.ensure_network()
     reason = recreate_reason(args, docker, inst.container, state, network_before)
@@ -369,6 +378,7 @@ def run(ctx, args):
         if not docker.update_memory(inst.container, memory_limit).ok:
             print(f"[{inst.name}] warning: could not set memory limit {memory_limit}; "
                   "rootless Docker may lack cgroup delegation")
+    last_start.save(ctx.environ, inst.container, args)
     if not wait_until_ready(docker, inst.container):
         raise PdvError(f"[{inst.name}] the container's setup did not finish within 120 s; "
                        f"see docker logs {inst.container}")

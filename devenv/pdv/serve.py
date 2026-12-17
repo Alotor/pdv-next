@@ -1,9 +1,12 @@
 """`pdv serve`: the checkout whose frontend nginx serves (D24, item 3.10).
 
-Penpot's `select-worktree NAME`, in the image, does the switch: it finds
-NAME as the workspace's checkout (`penpot`), `~/workdir/NAME` or
-`~/workdir/worktrees/NAME`, tries nginx's configuration with it, and
-reloads. pdv prepares and builds that checkout's frontend before (D54):
+`select-worktree NAME` does the switch: it finds NAME as the workspace's
+checkout (`penpot`), `~/workdir/NAME`, `~/workdir/worktrees/NAME` or a
+worktree of the checkout, `~/penpot/.worktrees/NAME`, tries nginx's
+configuration with it, and reloads. pdv runs its own copy of Penpot's
+script, installed in `.devenv/bin/`, which knows the last place (D57),
+and waits for nginx's new workers. pdv prepares and builds that
+checkout's frontend before (D54):
 once, with `frontend-build`, or with a watcher in the frontend window,
 which then watches that checkout instead of the workspace's own. Serving
 any other checkout gives the window back to the workspace's checkout.
@@ -11,6 +14,7 @@ any other checkout gives the window back to the workspace's checkout.
 
 import re
 import shlex
+import time
 from pathlib import Path
 
 from . import recipes, services, tmux
@@ -18,8 +22,11 @@ from .command import PdvError
 from .devenv_dir import CONTAINER_PENPOT
 from .shell import Shell
 
-SELECT = "/usr/local/bin/select-worktree"
+SELECT = f"{recipes.CONTAINER_BIN}/select-worktree"
 ACTIVE_CONF = "/etc/nginx/penpot-checkout.conf"
+NGINX_CONF = "/etc/nginx/nginx.conf"
+# How long nginx's old workers may take to hand over to the new ones after a reload.
+RELOAD_WAIT = 10.0
 WORKDIR = "/home/penpot/workdir"
 MAIN_NAME = "penpot"
 _SERVED = re.compile(r'set\s+\$penpot_checkout\s+"?([^";]+)"?\s*;')
@@ -39,7 +46,8 @@ def served(shell: Shell) -> str | None:
 
 
 def available(shell: Shell) -> bool:
-    return shell.exec("test", "-x", SELECT, capture=True).ok
+    """Whether the image's nginx reads the served checkout from ACTIVE_CONF, as select-worktree needs."""
+    return shell.exec("grep", "-Fq", f"include {ACTIVE_CONF};", NGINX_CONF, capture=True).ok
 
 
 def resolve(shell: Shell, name: str) -> str:
@@ -47,7 +55,7 @@ def resolve(shell: Shell, name: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", ".."):
         raise PdvError(f"'{name}' is not a checkout name: letters, digits, '.', '_' and '-'", 2)
     candidates = ([CONTAINER_PENPOT] if name == MAIN_NAME else []) + \
-        [f"{WORKDIR}/{name}", f"{WORKDIR}/worktrees/{name}"]
+        [f"{WORKDIR}/{name}", f"{WORKDIR}/worktrees/{name}", f"{CONTAINER_PENPOT}/.worktrees/{name}"]
     for path in candidates:
         if shell.exec("test", "-e", f"{path}/.git", capture=True).ok:
             return path
@@ -78,11 +86,30 @@ def build(shell: Shell, checkout: str, env: list[tuple[str, str]], prepare_only:
         raise PdvError(f"the frontend of {checkout} did not build; nothing new is served", 1)
 
 
-def select(shell: Shell, name: str) -> None:
-    r = shell.exec(*_as_penpot(SELECT, name), capture=True)
+def workers(shell: Shell) -> set[str]:
+    """The PIDs of nginx's serving workers; those shutting down after a reload left out."""
+    r = shell.exec("ps", "-C", "nginx", "-o", "pid=,args=", capture=True)
+    return {line.split()[0] for line in r.stdout.splitlines()
+            if "worker process" in line and "shutting down" not in line} if r.ok else set()
+
+
+def select(shell: Shell, name: str, wait: float = RELOAD_WAIT) -> None:
+    """Run select-worktree, then wait until new nginx workers serve the checkout.
+
+    The reload returns before the old workers hand over, so a request right
+    after it can still get the previous checkout.
+    """
+    before = workers(shell)
+    r = shell.exec(*_as_penpot("bash", SELECT, name), capture=True)
     if not r.ok:
         detail = (r.stderr or r.stdout).strip()
         raise PdvError(f"select-worktree {name} failed: {detail}", 1)
+    deadline = time.monotonic() + wait
+    while before and time.monotonic() < deadline:
+        now = workers(shell)
+        if now and not now & before:
+            return
+        time.sleep(0.2)
 
 
 STORYBOOK_MARK = f"{CONTAINER_PENPOT}/.devenv/run/storybook.away"
@@ -117,7 +144,7 @@ def describe(shell: Shell) -> str:
     path = served(shell)
     watched = services.watched_checkout(shell)
     if path is None:
-        return "served: unknown (this image has no select-worktree; it comes with the image release)"
+        return "served: unknown (this image's nginx cannot switch checkouts; it comes with the image release)"
     line = f"served: {path}" + (" (the workspace's checkout)" if path == CONTAINER_PENPOT else "")
     if watched and watched != CONTAINER_PENPOT:
         line += f"; the frontend watch runs in {watched}"

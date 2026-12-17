@@ -52,6 +52,11 @@ class ResolveTest(unittest.TestCase):
         shell = Shell(exists={f"{WT}/.git"})
         self.assertEqual(serve.resolve(shell, "feature-x"), WT)
 
+    def test_a_worktree_in_the_checkout_comes_last(self):
+        inside = f"{MAIN}/.worktrees/feature-x"
+        self.assertEqual(serve.resolve(Shell(exists={f"{inside}/.git"}), "feature-x"), inside)
+        self.assertEqual(serve.resolve(Shell(exists={f"{inside}/.git", f"{WT}/.git"}), "feature-x"), WT)
+
     def test_no_checkout_names_the_places_looked(self):
         with self.assertRaises(PdvError) as raised:
             serve.resolve(Shell(), "feature-x")
@@ -80,6 +85,54 @@ class ServedTest(unittest.TestCase):
         shell = Shell(files={serve.ACTIVE_CONF: f'set $penpot_checkout "{WT}";'})
         with mock.patch.object(services, "watched_checkout", return_value=WT):
             self.assertEqual(serve.describe(shell), f"served: {WT}; the frontend watch runs in {WT}")
+
+
+class SelectTest(unittest.TestCase):
+    """select-worktree, then a wait until nginx's workers are new ones."""
+
+    def shell(self, generations, fail=False):
+        shell = Shell(fail=("bash",) if fail else ())
+        lists = iter(generations)
+        last = [generations[-1]]
+
+        def exec_(*command, env=(), capture=False, **_):
+            shell.calls.append((command, list(env)))
+            if command[0] == "ps":
+                pids = next(lists, last[0])
+                return Result(0, "".join(f"{p} nginx: worker process\n" for p in pids)
+                              + "1 nginx: master process\n")
+            if fail and "bash" in command:
+                return Result(1, "", "No valid checkout found for 'x'.")
+            return Result(0, "")
+        shell.exec = exec_
+        return shell
+
+    def test_runs_pdvs_copy_as_penpot(self):
+        shell = self.shell([["10"], ["20"]])
+        serve.select(shell, "feature-x")
+        command = next(c for c, _ in shell.calls if "bash" in c)
+        self.assertEqual(command, ("sudo", "-EH", "-u", "penpot", "bash",
+                                   f"{recipes.CONTAINER_BIN}/select-worktree", "feature-x"))
+
+    def test_waits_for_the_old_workers_to_go(self):
+        shell = self.shell([["10", "11"], ["10", "21"], ["20", "21"]])
+        serve.select(shell, "feature-x")
+        self.assertEqual(sum(1 for c, _ in shell.calls if c[0] == "ps"), 3)
+
+    def test_gives_up_waiting_after_the_limit(self):
+        shell = self.shell([["10"]])
+        serve.select(shell, "feature-x", wait=0.3)
+
+    def test_a_refused_checkout_raises(self):
+        with self.assertRaises(PdvError) as raised:
+            serve.select(self.shell([["10"]], fail=True), "x")
+        self.assertIn("No valid checkout", str(raised.exception))
+
+    def test_workers_shutting_down_are_left_out(self):
+        shell = Shell()
+        shell.exec = lambda *c, **k: Result(0, "10 nginx: worker process is shutting down\n"
+                                               "11 nginx: worker process\n")
+        self.assertEqual(serve.workers(shell), {"11"})
 
 
 class RecipeTest(unittest.TestCase):

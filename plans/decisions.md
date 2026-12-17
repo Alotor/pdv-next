@@ -416,6 +416,9 @@ code of the checkout it found.
 
 ## D24. Several checkouts share one container, with `pdv serve`
 
+Completed by D54, which settles the served checkout's build, and by
+D55, which gives worktrees commands of their own.
+
 Date: 2026-12-11. Where: `new-devenv.md`, sections 5.10, 5.11, 5.15, 6
 (journeys 6.13 and 6.14), 7 (item 3.10) and 8, spike 0.32.
 
@@ -1353,3 +1356,189 @@ the renderer build and a cold cache.
   under someone.
 - Rebuilding on change without a watcher (an inotify loop that compiles):
   30 s a change is the cost the watcher avoids.
+
+## D55. Worktrees and workspaces together: a worktree per light task, a workspace per running stack
+
+Date: 2026-12-16. Where: `new-devenv.md`, sections 5.11, 6.14, 7 (item
+3.10, phase 4G) and 8; `new-devenv-later.md`, scratch checkouts; spikes
+0.32 and 0.34 (`measurements/2026-12-16/worktree-spike/`).
+
+In workdir mode, ws0 holds worktrees of its checkout beside it, one per
+light task: a review, a small fix, another branch's interface tried on
+the developer's own data, an agent's task. They share ws0's container,
+backend, database and nginx. A workspace stays the unit for anything
+that needs its own running stack: a branch that changes the backend,
+the schema or the API, two versions side by side, several agents
+testing in browsers at once, a fork (`pdv ws link`).
+
+- `pdv wt new NAME [REF | -b BRANCH | --pr N]`, `pdv wt list`, `pdv wt
+  rm NAME`, from the host or the container. A worktree lives at
+  `<workdir>/worktrees/NAME` and is made with `git worktree add
+  --relative-paths`, so git works on it from both sides. Ready in
+  seconds: its pnpm install comes from one store under the workdir
+  (`pnpm_config_store_dir`, which pnpm takes over the repository's
+  `storeDir`), its shadow-cljs cache is copied from the main checkout,
+  and the renderer's output is copied too when `render-wasm/` is the
+  same, or built when it differs.
+- `pdv serve NAME` builds the checkout's frontend once and serves it,
+  and `pdv serve NAME --watcher` moves the frontend watch to it (D54):
+  one frontend watcher runs at a time.
+- Git on both sides needs git 2.48 or later on the host and in the
+  image (trixie-backports' 2.53, on Penpot's `alotor-devenv-git`: a local image until
+  the image release), and `~/penpot` a symbolic link to
+  `~/workdir/penpot` in workdir mode, not a second mount. `pdv wt new`
+  refuses an older git rather than make a worktree one side cannot
+  read.
+
+**Why.** A workspace costs a full stack while it runs, a copy on disk
+and a cold first start; most tasks need none of that. A worktree costs
+about 1 GB of disk with the shared store, no memory until it builds,
+and its commits are in the developer's repository at once. Spike 0.32
+measured a build from the checkout at about 30 s for any change, so it
+suits review; editing needs a watcher (ready in 32 s, then about 1 s
+per change, 3.6 GiB), the cost of ws0's own. Spike 0.34 found relative
+worktrees usable from both sides once both run git 2.48, and found the
+second mount's trap: from `~/penpot`, git takes the worktrees for
+stale and `git worktree prune` removes them.
+
+**Cost.** A worktree runs the developer's backend, not its branch's: a
+pull request that changes the backend is reviewed in a workspace. One
+checkout is served at a time. An agent in a worktree shares ws0's
+container and the main repository's `.git`, as an agent in ws0 does
+today. `extensions.relativeWorktrees` makes the repository unreadable
+to any git older than 2.48, and to tools on libgit2 that lack it.
+
+**Left out.**
+- Worktrees for every workspace (section 5.11): a workspace keeps its
+  own copy of `.git`, and a container its separation from the main
+  repository.
+- A watcher per worktree: the memory the plan saves.
+- A build from the checkout as the way to edit: 27 s even with nothing
+  changed.
+- Worktrees inside a wsN: workdir mode is ws0's, and nothing needs them
+  yet.
+- A store setting in Penpot's scripts: pnpm's own variable overrides
+  `storeDir`.
+
+Changed by D56: the worktrees' place, their store and the second mount.
+
+## D56. A checkout's worktrees in a folder beside it, mounted by pdv: in any workspace
+
+Date: 2026-12-17. Where: `new-devenv.md`, sections 5.11, 6.14, 7
+(phase 4G) and 8; `README.md`; `devenv/pdv/worktrees.py`,
+`devenv/pdv/files/`.
+
+The worktrees of a checkout C live in `<C>-worktrees/NAME`, for every
+checkout a workspace runs: ws0's with or without workdir mode, a wsN
+copy (`ws1-worktrees`), a linked fork. pdv mounts that folder in the
+workspace's container at `/home/penpot/<C's name>-worktrees`, beside
+the checkout, and, when C's folder is not named `penpot`, mounts C again
+at `/home/penpot/<C's name>`. A worktree's relative path back to its
+checkout, `../../<C's name>/.git`, then holds on the host and in the
+container. Both mounts come from pdv's own compose files, added at `ws
+start` when the folder exists; manage.sh's are untouched.
+
+- `pdv wt new` makes the folder when the running container lacks the
+  mounts, and refuses with `pdv ws start [--ws N] --recreate`; the git
+  check runs against the workspace's container, or its image when it is
+  stopped.
+- Each worktree has `.pnpm-store`, a link to the folder's one store, so
+  every pnpm install in it, an agent's plain one included, hard-links
+  from the store on the same mount. No session variable.
+- A worktree made in the container from `~/penpot` with plain git
+  records its way back through `penpot`. In a wsN, where the host calls
+  the copy `wsN`, `pdv wt list` and `pdv wt rm` run `git worktree
+  repair` on the host first, and link the store.
+- `pdv ws start --sync` is refused while a copy has worktrees: it
+  replaces the copy's `.git`, and the worktrees' records with it.
+- `pdv wt rm` of the last worktree unsets `extensions.relativeWorktrees`,
+  so git older than 2.48 reads the repository again.
+
+**Why.** A developer working in ws1 wants worktrees there too: an
+agent's task in ws1's container is on ws1's branch and stack, not
+ws0's. Workdir mode's layout cannot give that: a copy has no workdir.
+Mounting the folder beside the checkout works for every checkout with
+one rule, and it removes D55's second-mount trap: in workdir mode
+`~/penpot` and `~/workdir/penpot` both have the worktrees' folder
+beside them, so `git worktree prune` from either finds them (checked on
+ws2: from `~/penpot`, `prune --dry-run` lists nothing). The store link,
+not `pnpm_config_store_dir`, reaches installs that pdv does not start.
+
+**Cost.** A workspace started before its first worktree is recreated
+once, which keeps its volumes. A worktree made with plain git from a
+copy's container is unreadable on the host until the next `pdv wt list`
+or `rm` repairs it. Serving a worktree outside the workdir needs
+`select-worktree` to look in `~/<C's name>-worktrees/` (item 3.10).
+
+**Left out.**
+- Mounting the folder always: an empty folder beside every copy, and a
+  recreate of every running workspace when pdv updates.
+- The folder inside the checkout: Serena and clojure-lsp would index
+  every worktree, and git sees it as untracked.
+- `~/penpot` as a symbolic link to `~/workdir/penpot` (D55):
+  the folder's mount makes it unnecessary.
+- Excluding `.git/worktrees` from `--sync`'s rsync: its `--delete`
+  would still remove the worktrees' branches, which the main checkout
+  lacks. Refusing is plainer.
+
+Replaced by D57: the folder moves inside the checkout, and the mounts go.
+
+## D57. A checkout's worktrees in its `.worktrees/` folder
+
+Date: 2026-12-17. Where: `new-devenv.md`, sections 5.11, 6.14, 7
+(phase 4G) and 8; `README.md`; `devenv/pdv/worktrees.py`,
+`devenv/pdv/workspace.py`, `devenv/pdv/serve.py`,
+`devenv/pdv/scripts/select-worktree`.
+
+The worktrees of a checkout live in `<checkout>/.worktrees/NAME`, for
+every checkout a workspace runs. Made with relative paths from there,
+a worktree's record of its repository is `../../.git/worktrees/NAME`,
+which names no folder: it holds wherever the checkout is mounted, on
+the host as `ws1` and in the container as `~/penpot`, and in workdir
+mode from `~/penpot` and `~/workdir/penpot` alike.
+
+- No mount, compose file or recreate: the container sees the
+  worktrees through the checkout's own mount.
+- A worktree made in the container with plain git is readable on the
+  host as is; `pdv wt list` only links its pnpm store.
+- Each worktree's `.pnpm-store` links to the checkout's own store, so
+  its installs hard-link from what the checkout already fetched.
+- `pdv wt new` puts `/.worktrees/` in `.git/info/exclude` when the
+  branch does not ignore the folder, which keeps it out of git's status
+  and of a workspace copy's files.
+- A new copy's `.git` leaves `worktrees/` out and drops
+  `extensions.relativeWorktrees`, so the copy has none of the
+  checkout's worktrees and runs on any git. `--sync` stays refused
+  while a copy has worktrees of its own.
+- `pdv serve NAME` (D54) finds `~/penpot/.worktrees/NAME`, after the
+  workdir's places. It runs pdv's own copy of Penpot's
+  `select-worktree`, which looks there too, installed in `.devenv/bin/`
+  with the watch scripts, and waits until nginx's new workers serve the
+  checkout. `pdv wt rm` refuses the worktree served or watched.
+
+**Why.** D56's folder beside the checkout recorded the checkout's
+folder name, `ws1` on the host and `penpot` in the container, so it
+needed a second mount of the checkout under the host's name and a
+repair of worktrees made in the container. Inside the checkout the
+name drops out of the path, and with it the mounts, the recreate and
+the repair (checked on ws2: commits from both sides, a plain `git
+worktree add` in the container read on the host, two frontend installs
+sharing the checkout's store, 10 s each).
+
+**Cost.** A tool that walks the tree without git's ignore rules goes
+into the worktrees: `grep -r`, and Penpot's `clean-node-modules` and
+`sync-pnpm-version`, which use `find`. A tool that reads `.gitignore`
+but not `.git/info/exclude` sees them too. `git clean -ffdx` in the checkout removes them
+(one `-f` does not). The checkout's disk use includes its worktrees.
+
+**Left out.**
+- D56's folder beside the checkout: a mount per workspace, and the
+  checkout mounted again under its host name.
+- Copies renamed `ws1/penpot`, so the name matches: it changes
+  manage.sh's layout of copies.
+- `select-worktree` in the image with the new place: an image file,
+  so it would wait for the image release (D48), and pdv's copy needs
+  only the image's nginx.
+- `/.worktrees/` in Penpot's `.gitignore` and a skip in its two
+  scripts: Penpot gets no devenv changes (D53). They make a small pull
+  request of their own if the walk into the worktrees proves a problem.

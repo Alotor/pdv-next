@@ -1919,7 +1919,9 @@ output and in caches that every workspace downloads again.
    into `node_modules`). One store saves 1 GB per workspace. Hard-linking
    `node_modules` across workspaces would save ~1.3 GB more, but hard
    links do not cross mount points, so it depends on mounting the store
-   and the workspace under one mount. Needs a test.
+   and the workspace under one mount. Needs a test. A checkout's
+   worktrees share one store in their own folder, one mount, and there
+   it works (spike 0.32, D55, D57).
 4. **Workspaces stay clones, and the main repository can see them.**
    A new workspace is a full copy of `.git`, as today. That costs
    0.55 GB per workspace and keeps each one apart: a process in a
@@ -1967,43 +1969,72 @@ output and in caches that every workspace downloads again.
      workdir`, so it applies at every start without typing it (D23).
      The opencode configuration directory goes the same way
      (`--opencode-config DIR`, `[container] opencode_config`).
-   - **Several checkouts in one container** (D24). Since `6510146edf`
-     (2026-12-11), Penpot's `select-worktree NAME` inside the container
-     makes nginx serve the frontend and static files of `~/penpot`,
-     `~/workdir/NAME` or `~/workdir/worktrees/NAME`, the first that has
-     a `.git` and a built `js/main.js`. A worktree qualifies: the
-     command checks that `.git` exists and runs no git. The backend
-     stays the one already running. `nginx.conf` includes
+   - **Several checkouts in one container** (D24, D55, D57). Since
+     `6510146edf` (2026-12-11), Penpot's `select-worktree NAME` inside
+     the container makes nginx serve the frontend and static files of
+     `~/penpot`, `~/workdir/NAME` or `~/workdir/worktrees/NAME`, the
+     first that has a `.git` and a built `js/main.js`. A worktree
+     qualifies: the command checks that `.git` exists and runs no git.
+     The backend stays the one already running. `nginx.conf` includes
      `/etc/nginx/penpot-checkout.conf`, which sets `$penpot_checkout`;
      the command replaces that file with sudo after `nginx -t` on a
      candidate, reloads, and restores the old file if the reload fails.
      `pdv serve NAME` runs it from the host or the container; `pdv
      serve` alone prints the checkout being served, and `pdv svc status`
-     names it too (section 5.5). Item 3.10.
-
-     This is how Andrey works: one container in workdir mode, one
-     backend, one opencode server for every branch, and a worktree per
-     task under `~/workdir/worktrees/`, created by the agent (journey
-     6.14). Backend work fits it well, because each test run gets its
-     own database (section 5.7). A change to the schema or to the API
-     still needs a workspace, since every checkout shares the backend
-     and its database. Frontend work is the hard part:
-
-     - A checkout is served only once its frontend is built, and a
-       watcher per checkout costs a shadow-cljs JVM each (section 3.1).
-       Built output costs nothing between builds. The question is how
-       quickly a checkout's frontend can be rebuilt after a change with
-       no watcher running: a compile from that checkout's kept cache
-       pays a JVM start every time, while a watcher started on demand
-       and stopped when idle pays it once. Spike 0.32 measures both;
-       the answer decides whether `pdv serve` builds before serving,
-       and how.
-     - `select-worktree` serves one checkout at a time. An agent
-       testing one pull request while the developer reviews another
-       needs two; today that is a second workspace (journey 6.13). A
-       second nginx server in the same container, on a port of its own,
-       is the option if spike 0.32 makes built checkouts cheap enough to
-       keep several.
+     names it too (section 5.5). Item 3.10. pdv runs its own copy of
+     the command, which also finds a worktree in the checkout's
+     `.worktrees/` (D57).
+   - **Worktrees in a workspace's checkout** (D55, D57, journey 6.14).
+     Any workspace holds a worktree per light task in its checkout's
+     `.worktrees/NAME`: `DIR/penpot/.worktrees` for ws0 in workdir mode,
+     `ws1/.worktrees` for ws1's copy, a linked fork's own. `pdv wt new`
+     puts the folder in `.git/info/exclude` when the branch does not
+     ignore it, so git and a workspace copy skip it; clojure-lsp reads
+     only the modules the root `deps.edn` names. Penpot's
+     `clean-node-modules` and `sync-pnpm-version` walk into it. A
+     workspace stays the unit for a task that needs its own running
+     stack.
+     - **Made by pdv, usable from both sides.** `pdv wt new NAME`
+       runs `git worktree add --relative-paths`. A worktree records
+       where its repository is, and the same folder has different
+       paths on the host and in the container. Inside the checkout the
+       record is `../../.git/worktrees/NAME`, which names no folder, so
+       it holds wherever the checkout is mounted: `~/penpot`,
+       `~/workdir/penpot`, or the host's `ws1` (spike 0.34). No mount
+       is added, and a worktree an agent makes in the container with
+       plain git is readable on the host as is. It needs git 2.48 or
+       later on both sides: older git refuses the whole repository once
+       one relative worktree exists; the last `pdv wt rm` lifts that,
+       and a new copy leaves the checkout's worktrees behind. The
+       released image has 2.47; Penpot's branch `alotor-devenv-git`
+       installs 2.53 from trixie-backports, so a locally built image
+       has it until the image release.
+     - **Cheap to make.** Each worktree's `.pnpm-store`, which every
+       module's `storeDir` names, is a link to the checkout's own
+       store, so any install there, an agent's included, hard-links
+       from the store the checkout already filled (a worktree's
+       frontend install: 10 s; two worktrees: 689 MB with their store,
+       against about 2 GB with a store each). The shadow-cljs cache is
+       copied from the main checkout, so the first build recompiles
+       only the files that differ (33 s, against 57 s from an empty
+       cache). The renderer's output is copied when `render-wasm/` is
+       the same, and built when it differs. About 1 GB of disk each.
+     - **Review builds once; editing runs a watcher.** A build from
+       the checkout takes about 30 s for any change, 27 s with none:
+       the JVM start and loading `:main`'s cache dominate (spike 0.32).
+       So `pdv serve NAME` builds once and serves; `pdv serve NAME
+       --watcher` moves the frontend service to that checkout, ready in
+       32 s and then about 1 s per change, at 3.6 GiB, the cost of
+       ws0's own watcher, which stops meanwhile. One frontend watcher
+       runs at a time.
+     - **What a worktree shares.** Its workspace's backend and database: a branch
+       that changes the backend, the schema or the API needs a
+       workspace (journey 6.9). One checkout is served at a time: an
+       agent testing one pull request while the developer reviews
+       another needs a second workspace (journey 6.13), unless a second
+       nginx server is added later. An agent in a worktree reaches its
+       checkout's `.git`, as an agent in the workspace does today; a
+       wsN's worktrees reach the copy's, not the main repository's.
    - **Considered: worktrees for every new workspace.** Commits would
      be in the main repository at once, and the copy of `.git` saved.
      Against it: the main `.git` must be mounted in every container at
@@ -2011,7 +2042,9 @@ output and in caches that every workspace downloads again.
      the main repository's hooks and configuration; the worktree must
      be locked against a prune run from a container; and the CLI would
      carry two layouts for good, since existing clones stay. A fetch
-     gives the same result for one command.
+     gives the same result for one command. Worktrees are made on
+     request, in the checkout of the workspace that runs them (D55,
+     D57).
 5. **`pdv du`** shows sizes per workspace and category,
    including per-workspace databases and buckets;
    **`pdv clean <category>`** removes one (stale targets, old
@@ -3254,10 +3287,12 @@ already run. From: phase 4E.1 (browse, any time after phase 2), phase
 3 (`frontend:static`), 4A (`--ws new`), 4D (`--branch`; before it,
 `--sync` and a checkout in the workspace).
 
-### 6.14 Many worktrees in one container
+### 6.14 Worktrees beside your checkout
 
-The way Andrey works: one container, one backend, one opencode server
-for every branch, and a worktree per task.
+One container with your branch, your backend and your data, and a
+worktree for every light task; a workspace only for a task that needs
+its own running stack (D55, D57). Andrey's way of working, with git on
+both sides.
 
 1. Your own file says it once:
    ```toml
@@ -3267,35 +3302,60 @@ for every branch, and a worktree per task.
    [container]
    workdir = "~/work"            # Penpot, a fork, other projects
    opencode_config = "~/work/penpot-opencode"
-
-   [defaults]
-   profile = "shell"             # services = [], section 5.3
    ```
-2. `pdv ws start`, from any directory: ws0 in workdir mode, a shell, nothing
-   started. The opencode server runs in the container; its ports are
-   published on loopback, so a desktop or phone client pairs with one
-   server for every branch.
-3. The agent creates a worktree per task under `~/work/worktrees/`,
-   inside the container. That is outside the Penpot checkout, so Serena
-   and clojure-lsp do not index it (the ws1 incident of section 3.4
-   came from worktrees inside one). Git in the container reads it; git
-   on the host does not, because the worktree records container paths
-   (section 5.11).
-4. Backend work: `pdv svc ensure backend` once, and `pdv test backend`
-   in any worktree. An isolated run gets its own database, so branches
-   do not need workspaces to keep their tests apart.
-5. Frontend work: the worktree's frontend is built, then `pdv serve
-   <worktree>` makes nginx serve it against the running backend. `pdv
-   serve penpot` goes back. How the build follows your edits without a
-   watcher per worktree is spike 0.32.
+2. `pdv ws start`, from any directory: ws0 in workdir mode, your branch
+   in `~/work/penpot`, served at `https://localhost:3449`. The opencode
+   server runs in the container; its ports are published on loopback,
+   so a desktop or phone client pairs with one server for every branch.
 
-Limits: one backend and one database for every worktree, so a branch
-that changes the schema or the API needs a workspace (journey 6.9); one
-checkout is served at a time (section 5.11).
+**Reviewing a pull request that changes the frontend**
 
-Cost: one container; a frontend watcher only while one runs. From:
-phase 2 (`--workdir`, `--opencode-config`, `--services`), phase 3
-(`pdv svc`, `pdv serve`), 4A (`test`), 4B (the file and the profile).
+3. `pdv wt new pr-1234 --pr 1234`: a worktree at
+   `~/work/penpot/.worktrees/pr-1234`, which git ignores, so Serena and
+   clojure-lsp do not index it. Its dependencies come from the shared
+   store and its compile cache from your checkout: seconds.
+4. `pdv serve pr-1234` builds its frontend once (about 33 s) and
+   nginx serves it at the same address, against your backend: same
+   login, and the pull request's change tried on your own files.
+5. `pdv serve penpot` goes back; `pdv wt rm pr-1234` when done.
+
+**Editing on another branch without leaving yours**
+
+6. `pdv wt new fix-tooltip -b fix/tooltip`, then `pdv serve fix-tooltip
+   --watcher`: the frontend watcher moves to the worktree, ready in about
+   32 s, then about 1 s per change. Your checkout's watcher stops
+   meanwhile, so the memory is the same.
+7. You edit `~/work/penpot/.worktrees/fix-tooltip` in your editor on the host,
+   and commit on the host or in the container: git reads the worktree
+   on both sides. `pdv test backend` runs in any worktree, each run
+   with its own test database.
+8. `pdv serve penpot` brings your own watcher back.
+
+**An agent's task**
+
+9. The agent in the container runs `pdv wt new` for its task and works
+   there. Its commits are in your repository at once: `git log
+   fix/flaky-test` on the host, no fetch.
+
+**When it needs a workspace**
+
+10. The pull request also changes the backend, the schema or the API;
+    you want two versions side by side; several agents run browser
+    tests at once; or it comes from a fork. Then `pdv ws start --ws N`
+    on its branch (journeys 6.9 and 6.13), or `pdv ws link` from the
+    fork's checkout. That workspace takes worktrees of its own: `pdv wt
+    new` from its checkout puts them in `ws1/.worktrees/`, for its
+    agents, on its stack.
+
+Limits: a worktree runs its workspace's backend and database, not its
+branch's; one checkout is served at a time; an agent in a worktree
+shares the workspace's container and its checkout's `.git`, as an agent
+in the workspace does.
+
+Cost: one container; about 1 GB of disk per worktree; a frontend
+watcher only while one runs. From: phase 2 (`--workdir`,
+`--opencode-config`, `--services`), phase 3 (`pdv svc`, `pdv serve`),
+4A (`test`), 4B (the file), 4G (`pdv wt`, git 2.48 in the image).
 
 ## 7. Roadmap
 
@@ -3322,6 +3382,7 @@ phase 4  chosen by need, each with its own plan; 4E first:
          4E browser and agent tests   4A agent tooling
          4B configuration and profiles
          4C own databases     4D disk and git
+         4G worktrees beside a checkout ── on a local image until the image release
          4F deeper frontend work (spikes) ── any time after phase 1
 ```
 
@@ -3548,7 +3609,7 @@ Spikes first: 0.4, 0.14, 0.15, 0.16 and 0.32 (section 9).
 | 3.7 | `backend.mode = "remote"` and `--backend-uri`: the nginx template, reloaded as root, in the next image release (section 5.15); the shared infra started and stopped by the rule of section 5.4; the session question of section 5.15 decided |
 | 3.8 | Docs: `devenv.md`, `agentic-devenv.md`, `.devenv/README.md`, `mem:devenv/core` |
 | 3.9 | `manage.sh`'s devenv commands print the `pdv` command that replaces each, for one release, and are removed in the next; `manage.sh` keeps its release builds (D22) |
-| 3.10 | `pdv serve`: Penpot's `select-worktree` run from either side, the served checkout in `pdv svc status`, and the build before serving that spike 0.32 settles (section 5.11, D24) |
+| 3.10 | `pdv serve`: `select-worktree` (pdv's copy of Penpot's, which also finds `.worktrees/`) run from either side, the served checkout in `pdv svc status`; one build before serving, and `--watcher`, which moves the frontend service to the served checkout and back (spike 0.32; section 5.11, D24, D54, D55) |
 
 3.2 comes first and alone: it settles readiness and failure handling.
 After it, 3.3 to 3.7 can run in parallel, two or three at a time, on
@@ -3596,7 +3657,7 @@ startup is usable today via the injected script; the parity path without
 | Modes and the service list agree | `--services frontend:static,backend` serves a compiled frontend and runs no frontend process; a mode set for a service outside the list starts nothing |
 | The modes do what they say | `static`: no frontend JVM, the application loads, `pdv svc ensure frontend` brings the watcher back. Exporter `run`: one JVM fewer and an export still works. Storybook: starting and stopping it adds and removes the `:storybook` build while the number of Java processes stays the same |
 | Stale dependencies are named | after a change to `backend/deps.edn`, `pdv svc status` lists it under the backend; after `pdv svc restart backend` it is gone; in a worktree slot, `pdv svc status` runs without git errors |
-| Another checkout can be served | in workdir mode with a worktree under `~/workdir/worktrees/`: `pdv serve <worktree>` loads that checkout's frontend against the running backend; `pdv svc status` names it; `pdv serve penpot` goes back; a worktree with no build is refused and the served checkout does not change |
+| Another checkout can be served | with a worktree made by `pdv wt new`: `pdv serve <worktree>` builds it and loads that checkout's frontend against the running backend; `pdv svc status` names it; with `--watcher`, a `.cljs` change shows within 5 s and one shadow-cljs JVM runs; `pdv serve penpot` goes back, with its own watcher; a build that fails leaves the served checkout as it was |
 | A deployed backend works | with `--services frontend,backend:remote`: log in with a password, open and edit a file, upload an image and see it (the redirect to object storage) |
 | The infra follows the workspaces | start ws1 with `backend:remote` alone: no infra container runs; stop the last workspace with a local backend: the infra stops |
 | `pdv ws list` is complete | it lists two running workspaces and a stopped one with its state |
@@ -3776,6 +3837,43 @@ feature:
 - an adopted spike becomes ordinary items in a later plan, with its
   own checks.
 
+#### 4G — Worktrees beside a checkout
+
+Needs item 3.10 and git 2.48 in the image: one relative worktree locks
+git 2.47, the released image's, out of the whole repository (spike
+0.34, D55). The newer git is on Penpot's branch `alotor-devenv-git`, so 4G is built and
+checked on a locally built image (`pdv image build`), and reaches
+everyone with the image release (D48).
+
+| # | Change |
+|---|---|
+| 4G.1 | `pdv wt new NAME [REF \| -b BRANCH \| --pr N]`, `pdv wt list`, `pdv wt rm NAME`, from either side: `git worktree add --relative-paths` in `<checkout>/.worktrees/`, refused when the host's or the workspace's git is older than 2.48; dependencies from the checkout's store (`.pnpm-store` a link to it in each worktree); the shadow-cljs cache copied from the main checkout; the renderer's output copied when `render-wasm/` matches, built otherwise. `list` shows each worktree's branch, size and whether it is served; `rm` refuses uncommitted changes without `--force` and keeps the branch |
+| 4G.2 | Worktrees in any workspace, in the checkout's `.worktrees/`: `pdv wt new` adds it to `.git/info/exclude` on a branch that does not ignore it; a new copy leaves the checkout's worktrees behind; `ws start --sync` refused while a copy has worktrees (D57) |
+| 4G.3 | git 2.48 or later in the image, from trixie-backports (2.53); on Penpot's branch `alotor-devenv-git`, released with the image (D48) |
+| 4G.4 | The agents' skill (4A.4): in workdir mode, a task goes in a `pdv wt` worktree; a task that changes the backend, the schema or the API asks for a workspace |
+
+**Where it stands.** 4G.1 and 4G.2 run on the host, for ws0 and for
+a wsN copy, checked on ws2 with the local image: git and commits on
+both sides, a worktree made with plain git in the container read on the
+host, two installs sharing the checkout's store. From the container `pdv wt` waits for
+pdv there (section 8, Open); until then an agent in the container makes
+its worktrees with plain git, which `worktree.useRelativePaths`, set by
+the first `pdv wt new`, makes relative. 4G.3 is on `alotor-devenv-git`.
+Building and serving a checkout's frontend is item 3.10's (D54): `pdv
+serve NAME` finds a worktree in `.worktrees/` through pdv's copy of
+`select-worktree`, and `pdv wt list` and `pdv wt rm` know the one served
+and the one the frontend watch runs in.
+
+**Done when**
+
+| What | How to check |
+|---|---|
+| Git works on both sides | a worktree made by `pdv wt new` on the host: `git status` and a commit in the container; one made in the container: the host's `git log` shows its commit; from `~/penpot`, `git worktree prune --dry-run -v` lists nothing; the same in a wsN |
+| An old git is refused | with a git older than 2.48 on either side, `pdv wt new` makes nothing and the repository has no `extensions.relativeWorktrees` |
+| A worktree is cheap | `pdv wt new` with the frontend's dependencies returns within a minute; a second worktree's `node_modules` adds under 100 MB; its first build compiles only the files that differ from the main checkout |
+| Review and editing work | `pdv serve NAME` shows the worktree's change at ws0's address; `pdv serve NAME --watcher` follows a `.cljs` change within 5 s with one shadow-cljs JVM running; `pdv serve penpot` goes back |
+| Nothing is lost | `pdv wt rm` refuses a worktree with uncommitted changes; with `--force` the folder and its `git worktree list` entry are gone and the branch stays |
+
 ### Why this order
 
 - **Spikes before each phase** because the plan leans on things nobody
@@ -3884,13 +3982,13 @@ devenv image, and stays on the reference and rootless machines.
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
 | Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. A profile with no services gives a shell with nothing started (D26). `pdv profiles list` shows each one with its services and estimated memory (D28). |
 | The `mcp` service and its flag | They go together: the service adds `enable-mcp`, and the flag adds the service, as today. |
-| Serving another checkout | `pdv serve NAME` prepares and builds the checkout's frontend once, then runs Penpot's `select-worktree`; a checkout that does not build is not served. `--watcher` moves the workspace's frontend watch to it instead, and serving any other checkout moves it back. One checkout is served at a time (D24, D54). |
+| Serving another checkout | `pdv serve NAME` prepares and builds the checkout's frontend once, then runs pdv's copy of Penpot's `select-worktree`, which also finds a worktree in the checkout's `.worktrees/`, and waits for nginx's new workers; a checkout that does not build is not served. `--watcher` moves the workspace's frontend watch to it instead, and serving any other checkout moves it back. One checkout is served at a time (D24, D54, D57). |
 | Who owns startup | pdv, for its starts; the image's `start-tmux.sh` stays `manage.sh`'s. The windows run pdv's watch scripts, or the branch's own when its recipe differs from develop's (D52, D53). |
 | tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with `ref/pdv`, is not taken now. |
 | Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file, only each compile's duration, recorded when a log is read. States `stopped`, `installing`, `starting`, `ready`, `failed`; a table for people, JSON for tools; exit 1 only when something failed or the workspace is down (sections 5.4, 5.5; D29). |
 | Branch changes | `pdv svc status` names the services whose dependency or environment files changed since they started. Nothing restarts by itself. |
 | Penpot flags | One list for backend and frontend, from a `flags` key in every layer and in profiles, edited by hand. The devenv's backend flags stay in `_env` as the base. `config.js` is written from the list once a layer sets flags; until then a hand-written line is left alone. No picker. |
-| Host requirements | Python 3.11 for `pdv`, from phase 2. Nothing else new. |
+| Host requirements | Python 3.11 for `pdv`, from phase 2; git 2.48 or later for worktrees (phase 4G, D55). Nothing else new. |
 | The developer's file | `~/.config/pdv/config.toml`, outside every checkout; workdir mode and the opencode configuration are keys of it as well as flags (D23). |
 | What starts by default | The same services as today, on every workspace. Fewer services through `--services`, later profiles. Memory and compile improvements apply to everyone. |
 | Where agents run | Both host and container. `pdv svc` is first-class on both sides; logs live inside the repository mount. |
@@ -3900,8 +3998,8 @@ devenv image, and stays on the reference and rootless machines.
 | Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A); Penpot has done that. |
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
 | Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). |
-| Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree by hand keeps working. |
-| Several checkouts in one container | Supported in workdir mode: `pdv serve` makes nginx serve a built checkout against the running backend (item 3.10, D24). How a checkout's frontend is rebuilt after a change is open (spike 0.32). |
+| Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree keeps working. |
+| Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |
 | Workspace copies | `.git` and the working files with uncommitted and untracked ones, never git-ignored files: a copy starts cold. `pdv ws start` returns once the session exists, `--wait` for readiness; it warns, and starts, when memory looks short (D30). |
 | Databases | Shared by default, as today. `own` (empty, `penpot_wsN`) or a database named by the developer, each with its own bucket, as opt-in. A copy of the current data (`db clone`) comes after, once its checks are designed. Nothing is dropped without `db reset` or `db drop`; unused databases are listed. |

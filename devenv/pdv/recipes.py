@@ -20,7 +20,8 @@ from pathlib import Path
 from . import devenv_dir
 
 SCRIPTS = Path(__file__).parent / "scripts"
-INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "backend-start", "frontend-build")
+INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "backend-start", "frontend-build",
+             "select-worktree")
 CONTAINER_BIN = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/bin"
 
 # What pdv's scripts copy from develop, as develop has it.
