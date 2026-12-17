@@ -124,11 +124,13 @@ def resolve_start(args, environ, dev_config=None,
 
 
 def session_env(args, environ, selected: list[str] | None = None,
-                *, penpot_flags: str | None = None) -> list[tuple[str, str]]:
+                *, penpot_flags: str | None = None,
+                from_config: list[tuple[str, str]] | None = None) -> list[tuple[str, str]]:
     """The variables the start script receives, in the order they are passed.
 
     `penpot_flags` is the resolved list (config + mcp + env). When None, keeps
     the older behaviour: only set PENPOT_FLAGS when mcp/agentic needs enable-mcp.
+    `from_config` are PENPOT_DEVENV_* pairs from config.toml (heaps, clean_cache).
     """
     env = [("PENPOT_TMUX_ATTACH", "false")]
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
@@ -152,8 +154,14 @@ def session_env(args, environ, selected: list[str] | None = None,
             and k not in (services.VARIABLE, "PENPOT_FLAGS")]
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
+    # Flag wins over [frontend] clean_cache from the file.
+    config_pairs = [(k, v) for k, v in (from_config or ())
+                    if not (args.clean and k == "PENPOT_DEVENV_CLEAN_CACHE")]
+    env += config_pairs
     given = parse_env_args(args.env)
-    set_here = {k for k, _ in given} | ({"PENPOT_DEVENV_CLEAN_CACHE"} if args.clean else set())
+    set_here = ({k for k, _ in given}
+                | ({"PENPOT_DEVENV_CLEAN_CACHE"} if args.clean else set())
+                | {k for k, _ in config_pairs})
     env += settings.defaults(environ, set_here)
     env += given
     return env
@@ -251,7 +259,12 @@ def run(ctx, args):
         environ=ctx.environ,
     )
     penpot_flags = flag_setting.value  # None when nothing contributes
-    session = session_env(args, ctx.environ, selected, penpot_flags=penpot_flags)
+    # --clean / --no-clean stay in session_env; only file/env layers here.
+    from_config = cfg.devenv_pairs(
+        ctx.config, n, profile_name=profile_name, environ=ctx.environ)
+    session = session_env(
+        args, ctx.environ, selected,
+        penpot_flags=penpot_flags, from_config=from_config)
     # Remote API: no local backend JVM and no shared infra for this start.
     needs_infra = backend_uri is None
 

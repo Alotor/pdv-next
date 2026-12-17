@@ -58,7 +58,7 @@ services = ["backend"]
         self.write("[ws.1]\n")
         with self.assertRaises(PdvError) as cm:
             config.load(self.box.env)
-        self.assertIn("profile, services or flags", str(cm.exception))
+        self.assertIn("resource key", str(cm.exception))
 
     def test_resolve_ws_override_beats_defaults(self):
         self.write("""
