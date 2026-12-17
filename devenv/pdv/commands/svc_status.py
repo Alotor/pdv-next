@@ -26,7 +26,7 @@ def format_text(ws_name: str, rows: list[services.StatusRow]) -> str:
 
 def run(ctx, args):
     inst, shell = ctx.require_svc(args.ws)
-    rows = services.status_rows(shell, source=inst.source_path, ports=inst.ports)
+    rows = services.status_rows(shell, source=inst.source_path)
     if rows is None:
         raise PdvError(f"[{inst.name}] has no tmux session yet.", 1)
 

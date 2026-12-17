@@ -1,6 +1,7 @@
 import unittest
 
 from pdv import readiness
+from pdv.runner import Result
 
 
 class LastShadowBuildsTest(unittest.TestCase):
@@ -50,3 +51,22 @@ class LastShadowBuildsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProbedUrlTest(unittest.TestCase):
+    """The probes run inside the container, so they ask for its own ports, whatever the slot."""
+
+    def curled(self, name):
+        urls = []
+
+        class Shell:
+            def exec(self, *command, env=(), capture=False):
+                urls.append(command[-1])
+                return Result(7)
+
+        readiness.probe(name, Shell(), "window")
+        return urls
+
+    def test_storybook_and_mcp_are_probed_on_the_containers_ports(self):
+        self.assertEqual(self.curled("storybook"), ["http://127.0.0.1:3451"])
+        self.assertEqual(self.curled("mcp"), ["http://127.0.0.1:4401/mcp"])

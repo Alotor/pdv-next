@@ -20,7 +20,6 @@ from pathlib import Path
 from . import devenv_dir, locks, logs, readiness, recipes, tmux
 from .command import PdvError
 from .docker import Docker
-from .instance import Ports
 from .shell import DockerShell, Shell
 
 # Names `--services` accepts. Modes (`frontend:static`) come later in phase 3.
@@ -255,7 +254,7 @@ def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None)
 
 
 def _classify(shell: Shell, name: str, window: tmux.Window | None,
-              source: Path | None = None, ports: Ports | None = None) -> StatusRow:
+              source: Path | None = None) -> StatusRow:
     if window is None:
         return StatusRow(name, "stopped")
     if tmux.pane_dead(shell, window.name) is True:
@@ -263,14 +262,13 @@ def _classify(shell: Shell, name: str, window: tmux.Window | None,
     # Typed start leaves a shell in the window; Ctrl-C / crash leaves it idle.
     if tmux.pane_busy(shell, window.name) is False:
         return StatusRow(name, "failed", window.name, window.panes)
-    probe = readiness.probe(name, shell, window.name, source=source, ports=ports)
+    probe = readiness.probe(name, shell, window.name, source=source)
     return StatusRow(name, probe.state, window.name, window.panes,
                      build=probe.build, waiting_for=probe.waiting_for)
 
 
 def status_rows(shell: Shell,
-                source: Path | None = None,
-                ports: Ports | None = None) -> list[StatusRow] | None:
+                source: Path | None = None) -> list[StatusRow] | None:
     """One row per known service from the tmux session, or None if there is none."""
     windows = tmux.list_windows(shell)
     if windows is None:
@@ -280,7 +278,7 @@ def status_rows(shell: Shell,
         name = WINDOW_TO_SERVICE.get(window.name)
         if name and name not in by_service:
             by_service[name] = window
-    return [_classify(shell, name, by_service.get(name), source, ports)
+    return [_classify(shell, name, by_service.get(name), source)
             for name in KNOWN]
 
 
@@ -423,10 +421,9 @@ def start(shell: Shell, names: list[str],
 
 
 def _service_row(shell: Shell, name: str,
-                 source: Path | None = None,
-                 ports: Ports | None = None) -> StatusRow:
+                 source: Path | None = None) -> StatusRow:
     by_service = _windows_by_service(shell) or {}
-    return _classify(shell, name, by_service.get(name), source, ports)
+    return _classify(shell, name, by_service.get(name), source)
 
 
 def _log_tail(source: Path | None, name: str) -> str | None:
@@ -450,11 +447,10 @@ def _ensure_failed(name: str, source: Path | None) -> EnsureResult:
 
 def _ensure_one(shell: Shell, name: str,
                 environ: dict[str, str] | None, timeout: float,
-                url: str | None, source: Path | None,
-                ports: Ports | None) -> EnsureResult:
+                url: str | None, source: Path | None) -> EnsureResult:
     hold = locks.service_lock(source, name) if source is not None else nullcontext()
     with hold:
-        row = _service_row(shell, name, source, ports)
+        row = _service_row(shell, name, source)
         if row.state == "ready":
             return _ensure_exit_for_ready(row, url)
         if row.state == "failed":
@@ -466,7 +462,7 @@ def _ensure_one(shell: Shell, name: str,
         deadline = time.monotonic() + timeout
         try:
             while True:
-                row = _service_row(shell, name, source, ports)
+                row = _service_row(shell, name, source)
                 if row.state == "ready":
                     return _ensure_exit_for_ready(row, url)
                 if row.state in ("failed", "stopped"):
@@ -492,8 +488,7 @@ def ensure(shell: Shell, names: list[str],
            environ: dict[str, str] | None = None,
            timeout: float = DEFAULT_ENSURE_TIMEOUT,
            urls: dict[str, str] | None = None,
-           source: Path | None = None,
-           ports: Ports | None = None) -> list[EnsureResult]:
+           source: Path | None = None) -> list[EnsureResult]:
     """Start each service if needed and wait until ready (needs first)."""
     names = with_needs(names)
     if source is not None:
@@ -502,5 +497,5 @@ def ensure(shell: Shell, names: list[str],
     results = []
     for name in names:
         url = urls.get(name)
-        results.append(_ensure_one(shell, name, environ, timeout, url, source, ports))
+        results.append(_ensure_one(shell, name, environ, timeout, url, source))
     return results

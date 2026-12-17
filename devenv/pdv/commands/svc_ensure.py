@@ -56,7 +56,7 @@ def run(ctx, args):
     try:
         results = services.ensure(shell, wanted, ctx.environ,
                                   timeout=args.timeout, urls=ensure_urls(inst),
-                                  source=inst.source_path, ports=inst.ports)
+                                  source=inst.source_path)
     except KeyboardInterrupt:
         print(f"[{inst.name}] interrupted; stopped {', '.join(wanted)}.", flush=True)
         return 130

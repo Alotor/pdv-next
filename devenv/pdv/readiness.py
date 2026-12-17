@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import devenv_dir, logs, tmux
-from .instance import Ports
 from .shell import Shell
 
 # Inside the container (defaults.env / nginx / shadow-cljs.edn / start scripts).
@@ -14,6 +13,9 @@ SHADOW_HTTP = "http://127.0.0.1:3448"
 EXPORTER_HTTP = "http://127.0.0.1:6061"
 MEDIA_PROCESSOR_HTTP = "http://127.0.0.1:6065"
 SERENA_HTTP = "http://127.0.0.1:14281"
+# Compose publishes these on each workspace's own host port; inside the container they are fixed.
+STORYBOOK_HTTP = "http://127.0.0.1:3451"
+MCP_HTTP = "http://127.0.0.1:4401/mcp"
 FRONTEND_BUILDS = ("main", "worker")
 STORYBOOK_BUILDS = ("storybook",)
 
@@ -127,10 +129,9 @@ def frontend_probe(shell: Shell, window: str,
                          FRONTEND_BUILDS, SHADOW_HTTP)
 
 
-def storybook_probe(shell: Shell, window: str,
-                    source: Path | None, storybook_port: int) -> Probe:
-    # Storybook UI on 3451 (+ offset); cljs may still log [:storybook] Build….
-    url = f"http://127.0.0.1:{storybook_port}"
+def storybook_probe(shell: Shell, window: str, source: Path | None) -> Probe:
+    # Storybook UI; cljs may still log [:storybook] Build….
+    url = STORYBOOK_HTTP
     if not http_up(shell, url):
         return Probe("starting", waiting_for=url)
     builds = _shadow_log_builds(shell, window, source, "storybook")
@@ -169,7 +170,7 @@ def log_probe(shell: Shell, window: str, source: Path | None,
 
 
 def probe(name: str, shell: Shell, window: str,
-          source: Path | None = None, ports: Ports | None = None) -> Probe:
+          source: Path | None = None) -> Probe:
     """Classify a live (busy) service window."""
     if name == "backend":
         if backend_ready(shell):
@@ -178,13 +179,11 @@ def probe(name: str, shell: Shell, window: str,
     if name == "frontend":
         return frontend_probe(shell, window, source=source)
     if name == "storybook":
-        port = ports.storybook if ports is not None else 3451
-        return storybook_probe(shell, window, source, port)
+        return storybook_probe(shell, window, source)
     if name == "exporter":
         return port_probe(shell, EXPORTER_HTTP)
     if name == "mcp":
-        port = ports.mcp if ports is not None else 4401
-        return port_probe(shell, f"http://127.0.0.1:{port}/mcp")
+        return port_probe(shell, MCP_HTTP)
     if name == "serena":
         return port_probe(shell, SERENA_HTTP)
     if name == "media-processor":
