@@ -233,12 +233,23 @@ def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
         tmux.select_window(shell, SERVICE_TO_WINDOW[started[0]])
 
 
-def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None) -> list[str]:
+# A watcher for another checkout, which `pdv serve --watcher` has prepared:
+# installed, with its renderer output, so the watch does neither.
+OTHER_FRONTEND = ("PENPOT_DEVENV_WATCH_INSTALL=false PENPOT_DEVENV_WASM_BUILD=false "
+                  f"{recipes.CONTAINER_BIN}/frontend-watch app")
+
+
+def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None,
+                checkout: str | None = None) -> list[str]:
     """The shell lines that start a service in its window, its setup first.
 
     With the checkout's `tree`, where pdv's scripts are installed, a service they
-    cover runs them while the branch's recipe is the one they copy.
+    cover runs them while the branch's recipe is the one they copy. A frontend
+    `checkout` other than the workspace's, by its container path, runs pdv's
+    watch there (`pdv serve --watcher`).
     """
+    if name == "frontend" and checkout is not None:
+        return [f"cd {checkout}/frontend", OTHER_FRONTEND]
     if name == "serena":
         context = environ.get("SERENA_CONTEXT", "desktop-app")
         lines = [f"serena start-mcp-server --transport streamable-http --port 14281 "
@@ -369,13 +380,15 @@ def start(shell: Shell, names: list[str],
           environ: dict[str, str] | None = None,
           source: Path | None = None,
           locked: bool = False,
-          first_in_shell: bool = False) -> list[str]:
+          first_in_shell: bool = False,
+          frontend_checkout: str | None = None) -> list[str]:
     """Open tmux windows for stopped services and send their start lines. Returns started names.
 
     Needs are started first (storybook → frontend). Exporter pipes both panes
     into the same log; the service is failed when either pane goes idle.
     With `first_in_shell`, the first service renames the new session's `shell`
-    window instead of opening one.
+    window instead of opening one. `frontend_checkout` makes the frontend window
+    watch another checkout, by its container path.
     """
     names = with_needs(names)
     environ = environ or {}
@@ -399,7 +412,7 @@ def start(shell: Shell, names: list[str],
             if not opened:
                 raise PdvError(f"could not create the tmux window for {name}")
             logs.rotate_and_pipe(shell, name, window, pane=0)
-            for line in start_lines(name, environ, source):
+            for line in start_lines(name, environ, source, frontend_checkout):
                 if not tmux.send_line(shell, window, line):
                     raise PdvError(f"could not send start commands to {name}")
             if name == "exporter":
@@ -418,6 +431,16 @@ def start(shell: Shell, names: list[str],
             started.append(name)
             by_service[name] = tmux.Window(0, window, 2 if name == "exporter" else 1)
     return started
+
+
+def watched_checkout(shell: Shell) -> str | None:
+    """The checkout the frontend window runs in, by its container path; None without the window."""
+    r = shell.exec("sudo", "-EH", "-u", "penpot", "tmux", "display-message", "-p",
+                   "-t", tmux.target(SERVICE_TO_WINDOW["frontend"]), "#{pane_current_path}", capture=True)
+    path = r.stdout.strip() if r.ok else ""
+    if not path:
+        return None
+    return path[:-len("/frontend")] if path.endswith("/frontend") else path
 
 
 def _service_row(shell: Shell, name: str,

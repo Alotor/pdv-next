@@ -3884,6 +3884,7 @@ devenv image, and stays on the reference and rootless machines.
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
 | Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. A profile with no services gives a shell with nothing started (D26). `pdv profiles list` shows each one with its services and estimated memory (D28). |
 | The `mcp` service and its flag | They go together: the service adds `enable-mcp`, and the flag adds the service, as today. |
+| Serving another checkout | `pdv serve NAME` prepares and builds the checkout's frontend once, then runs Penpot's `select-worktree`; a checkout that does not build is not served. `--watcher` moves the workspace's frontend watch to it instead, and serving any other checkout moves it back. One checkout is served at a time (D24, D54). |
 | Who owns startup | pdv, for its starts; the image's `start-tmux.sh` stays `manage.sh`'s. The windows run pdv's watch scripts, or the branch's own when its recipe differs from develop's (D52, D53). |
 | tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with `ref/pdv`, is not taken now. |
 | Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file, only each compile's duration, recorded when a log is read. States `stopped`, `installing`, `starting`, `ready`, `failed`; a table for people, JSON for tools; exit 1 only when something failed or the workspace is down (sections 5.4, 5.5; D29). |
@@ -3938,11 +3939,6 @@ devenv image, and stays on the reference and rootless machines.
   as `select-worktree` does for the checkout: less to fill and
   validate, but a route change waits for an image release. Spike 0.15
   tries both by hand. Decided in phase 3, with item 3.7.
-- **Building a served checkout's frontend** (section 5.11, D24). A
-  compile from the checkout's kept cache after each change, a watcher
-  started on demand and stopped when idle, or a watcher per checkout.
-  Spike 0.32 measures the first two; decided with item 3.10. A second
-  nginx server for two checkouts at once is decided with it.
 - **The devenv's base flags and the frontend.** The words in `_env`
   reach the backend only, as today. So the two sides disagree on
   `subscriptions` and `login-with-ldap` until someone sets them.

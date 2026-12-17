@@ -17,11 +17,12 @@
 # value of a variable. Each cache NAME has a stamp in .devenv/run/: a hash of
 # its inputs, written to a temporary name and renamed.
 #
-# pdv installs this script in the checkout's .devenv/bin/; the stamps go in
-# the .devenv/run/ beside it.
+# It runs from a module of a checkout (frontend/, exporter/), and the stamps
+# go in that checkout's .devenv/run/, so each checkout pdv builds or serves
+# keeps its own.
 set -euo pipefail
 
-RUN_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/run
+RUN_DIR=$PWD/../.devenv/run
 
 stamp() {
     local input var
