@@ -1,23 +1,23 @@
 """Service names for `--services`, and `pdv svc` start / stop / status / ensure.
 
-A selection runs the branch's start-workspace.sh through the image's stub
-when both support the same start version and the branch script knows every
-selected service; otherwise it runs pdv's own start script inside the
-container. A plain start uses the image's `/home/start-tmux.sh`.
+pdv opens every start's windows itself, a plain start's included, with the
+lines below (D52, D53). The frontend, storybook and exporter windows run
+pdv's watch scripts while the branch's recipe is develop's (`recipes`), and
+the branch's own `./scripts/watch` otherwise; the backend window runs
+`start-dev` through pdv's `backend-start`.
 
 Status: a missing window is `stopped`. A live window is `starting` /
 `ready` / `failed` (pane dead or idle shell) via readiness probes.
 Ensure waits on readiness for every known service.
 """
 
-import re
 import time
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import devenv_dir, locks, logs, readiness, tmux
+from . import devenv_dir, locks, logs, readiness, recipes, tmux
 from .command import PdvError
 from .docker import Docker
 from .instance import Ports
@@ -41,7 +41,7 @@ DEFAULT_ENSURE_TIMEOUT = 300.0
 ENSURE_POLL = 1.0
 LOG_TAIL_LINES = 40
 
-# tmux window name → service (as start-tmux.sh / start-workspace.sh name them).
+# tmux window name → service (as the image's start-tmux.sh names them).
 WINDOW_TO_SERVICE = {
     "frontend watch": "frontend",
     "frontend storybook": "storybook",
@@ -68,7 +68,7 @@ NEEDS = {
 }
 
 # Shell lines sent into a new window. Use ~/… : tmux new-window from docker exec
-# starts in /, while start-workspace.sh has already cd'd to ~.
+# starts in /.
 START_LINES = {
     "frontend": ("cd ~/penpot/frontend", "./scripts/watch app"),
     "storybook": ("cd ~/penpot/frontend", "./scripts/watch storybook"),
@@ -87,6 +87,17 @@ START_LINES = {
 }
 EXPORTER_SECOND_PANE = ("cd ~/penpot/exporter", "./scripts/wait-and-start.sh")
 
+# The lines that replace START_LINES' when pdv's scripts are installed (recipes).
+PDV_LINES = {
+    "frontend": ("cd ~/penpot/frontend", f"{recipes.CONTAINER_BIN}/frontend-watch app"),
+    "storybook": ("cd ~/penpot/frontend", f"{recipes.CONTAINER_BIN}/frontend-watch storybook"),
+    "exporter": ("cd ~/penpot/exporter", "rm -f target/app.js*", f"{recipes.CONTAINER_BIN}/exporter-watch"),
+    "backend": ("cd ~/penpot/backend", f"{recipes.CONTAINER_BIN}/backend-start"),
+}
+
+# What a start with no selection opens, as the image's start-tmux.sh does; mcp and serena when asked for.
+PLAIN = ("frontend", "storybook", "exporter", "backend")
+
 # Run before a service's start line, which runs only when it succeeds. The lock
 # keeps two windows of one folder from installing its dependencies at once.
 _FRONTEND_SETUP = "flock /tmp/pdv-setup-frontend ./scripts/setup"
@@ -101,17 +112,6 @@ SETUP = {
 }
 
 VARIABLE = "PENPOT_DEVENV_SERVICES"
-
-# The branch's start script, its version line, and the image label that names the version it runs.
-BRANCH_START = "docker/devenv/files/start-workspace.sh"
-VERSION_LABEL = "penpot.devenv.start-version"
-VERSION_LINE = re.compile(r"^# devenv-start-version: (\d+)$", re.M)
-# The start versions whose variables this pdv sets.
-SUPPORTED = {1}
-# The services the branch's start script (version 1) can open.
-BRANCH_KNOWN = frozenset(("frontend", "storybook", "exporter", "backend", "mcp", "serena"))
-
-IMAGE_START = "/home/start-tmux.sh"
 
 
 @dataclass(frozen=True)
@@ -209,55 +209,44 @@ def encode(names: list[str]) -> str:
     return ",".join(names)
 
 
-def branch_version(tree: Path) -> int | None:
-    """The start version the branch's start-workspace.sh declares, or None."""
-    try:
-        match = VERSION_LINE.search((tree / BRANCH_START).read_text())
-    except OSError:
-        return None
-    return int(match.group(1)) if match else None
-
-
-def image_version(docker: Docker, image: str) -> int | None:
-    label = docker.image_label(image, VERSION_LABEL)
-    return int(label) if label and label.isdigit() else None
-
-
-def branch_start(docker: Docker, image: str, tree: Path, selected: list[str]) -> bool:
-    """Whether the image's stub can run the branch's start script for this selection.
-
-    True when the image and the branch declare the same supported start version and
-    the branch script knows every selected service.
-    """
-    if not set(selected) <= BRANCH_KNOWN:
-        return False
-    version = branch_version(tree)
-    return version in SUPPORTED and image_version(docker, image) == version
+def plain(environ: Mapping[str, str], agentic: bool) -> list[str]:
+    """The services a start with no selection opens: the image's start-tmux.sh's set."""
+    names = list(PLAIN)
+    if agentic or "enable-mcp" in environ.get("PENPOT_FLAGS", "").split():
+        names.append("mcp")
+    if agentic or environ.get("SERENA_ENABLED") == "true":
+        names.append("serena")
+    return names
 
 
 def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
-                  selected: list[str] | None, use_branch: bool = False,
-                  source: Path | None = None) -> None:
-    """Run the image's start, or open the selected services' windows as `pdv svc start` does.
+                  names: list[str], source: Path | None = None,
+                  first_in_shell: bool = False) -> None:
+    """Open the services' windows in a new session, as `pdv svc start` does.
 
-    The image's start runs the branch's start script when the branch has one.
+    With `first_in_shell`, the first service takes the session's first window,
+    as in the image's start, instead of a window after a `shell` one.
     """
-    if selected is None or use_branch:
-        docker.exec(container, "sudo", "-EH", "-u", "penpot", IMAGE_START, env=env, detach=True)
-        return
     shell = DockerShell(docker, container)
-    tmux.ensure_session(shell, env)
-    started = start(shell, selected, dict(env), source=source)
+    created = tmux.ensure_session(shell, env)
+    started = start(shell, names, dict(env), source=source, first_in_shell=first_in_shell and created)
     if started:
         tmux.select_window(shell, SERVICE_TO_WINDOW[started[0]])
 
 
-def start_lines(name: str, environ: Mapping[str, str]) -> list[str]:
-    """The shell lines that start a service in its window, its setup first."""
+def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None) -> list[str]:
+    """The shell lines that start a service in its window, its setup first.
+
+    With the checkout's `tree`, where pdv's scripts are installed, a service they
+    cover runs them while the branch's recipe is the one they copy.
+    """
     if name == "serena":
         context = environ.get("SERENA_CONTEXT", "desktop-app")
         lines = [f"serena start-mcp-server --transport streamable-http --port 14281 "
                  f"--project penpot --context {context} --host 0.0.0.0"]
+    elif tree is not None and name in PDV_LINES and (
+            name not in recipes.MODULE or recipes.matches(tree, recipes.MODULE[name])):
+        lines = list(PDV_LINES[name])
     else:
         lines = list(START_LINES[name])
     if name in SETUP:
@@ -381,16 +370,20 @@ def stop(shell: Shell, names: list[str]) -> list[str]:
 def start(shell: Shell, names: list[str],
           environ: dict[str, str] | None = None,
           source: Path | None = None,
-          locked: bool = False) -> list[str]:
+          locked: bool = False,
+          first_in_shell: bool = False) -> list[str]:
     """Open tmux windows for stopped services and send their start lines. Returns started names.
 
     Needs are started first (storybook → frontend). Exporter pipes both panes
     into the same log; the service is failed when either pane goes idle.
+    With `first_in_shell`, the first service renames the new session's `shell`
+    window instead of opening one.
     """
     names = with_needs(names)
     environ = environ or {}
     if source is not None:
         devenv_dir.ensure_layout(source)
+        recipes.install(source)
     tmux.ensure_session(shell)
     by_service = _windows_by_service(shell) or {}
 
@@ -401,10 +394,14 @@ def start(shell: Shell, names: list[str],
         hold = nullcontext() if locked or source is None else locks.service_lock(source, name)
         with hold:
             window = SERVICE_TO_WINDOW[name]
-            if not tmux.new_window(shell, window):
+            if first_in_shell and not started:
+                opened = tmux.rename_window(shell, tmux.FIRST_WINDOW, window)
+            else:
+                opened = tmux.new_window(shell, window)
+            if not opened:
                 raise PdvError(f"could not create the tmux window for {name}")
             logs.rotate_and_pipe(shell, name, window, pane=0)
-            for line in start_lines(name, environ):
+            for line in start_lines(name, environ, source):
                 if not tmux.send_line(shell, window, line):
                     raise PdvError(f"could not send start commands to {name}")
             if name == "exporter":

@@ -37,7 +37,7 @@ COMMAND = Command(
     path=("svc", "start"),
     summary="start services in new tmux windows",
     description="Start one or more services in a running workspace: create each missing tmux\n"
-                "window and send the same commands start-workspace.sh uses. Needs are started\n"
+                "window and send the lines `pdv ws start` sends. Needs are started\n"
                 "first (storybook / frontend-tests → frontend). Already-running services are\n"
                 "left alone. Returns immediately (no readiness wait).",
     run=run,

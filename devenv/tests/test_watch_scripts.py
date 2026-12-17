@@ -1,0 +1,107 @@
+"""pdv's watch scripts, run with stand-ins for pnpm, clojure and start-dev that log their calls."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from pdv import recipes
+
+STUB = """#!/usr/bin/env bash
+printf '%s|%s|%s\\n' "$(basename "$0")" "$*" "${JAVA_OPTS:-}/${JDK_JAVA_OPTIONS:-}" >> "$CALLS"
+"""
+
+
+@unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")
+class WatchScriptTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="pdv-watch-"))
+        self.addCleanup(shutil.rmtree, self.root)
+        recipes.install(self.root)
+        stubs = self.root / "stubs"
+        stubs.mkdir()
+        for name in ("pnpm", "clojure"):
+            (stubs / name).write_text(STUB)
+            (stubs / name).chmod(0o755)
+        for module in ("frontend", "exporter", "backend", "common", "render-wasm"):
+            (self.root / module).mkdir()
+        (self.root / "backend" / "scripts").mkdir()
+        (self.root / "backend" / "scripts" / "start-dev").write_text(STUB)
+        (self.root / "backend" / "scripts" / "start-dev").chmod(0o755)
+        (self.root / "frontend" / "deps.edn").write_text("{}")
+        self.calls = self.root / "calls"
+        self.stubs = stubs
+
+    def run_script(self, name, *args, cwd, **env):
+        base = {k: v for k, v in os.environ.items()
+                if not k.startswith("PENPOT_DEVENV_") and k not in ("JAVA_OPTS", "JDK_JAVA_OPTIONS")}
+        base.update(PATH=f"{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls), **env)
+        self.calls.write_text("")
+        r = subprocess.run([str(self.root / ".devenv" / "bin" / name), *args], cwd=self.root / cwd,
+                           env=base, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [line.split("|") for line in self.calls.read_text().splitlines()]
+
+    def test_unset_the_frontend_watch_does_what_develops_does(self):
+        calls = self.run_script("frontend-watch", "app", cwd="frontend")
+        self.assertEqual([c[:2] for c in calls], [
+            ["pnpm", "install"],
+            ["pnpm", "run clear:shadow-cache"],
+            ["pnpm", "run clear:wasm"],
+            ["pnpm", "run build:wasm"],
+            ["pnpm", "exec concurrently --kill-others-on-fail pnpm run watch:app:assets "
+                     "clojure -M:dev:shadow-cljs watch main worker storybook pnpm run watch:app:libs"],
+        ])
+        self.assertFalse((self.root / ".devenv" / "run").exists())
+
+    def test_pdvs_settings_shape_the_frontend_watch(self):
+        settings = dict(PENPOT_DEVENV_SERVICES="frontend,backend", PENPOT_DEVENV_FRONTEND_HEAP="1152m",
+                        PENPOT_DEVENV_FRONTEND_JVM_OPTS="-XX:+UseG1GC", PENPOT_DEVENV_WATCH_INSTALL="false",
+                        PENPOT_DEVENV_CLEAN_CACHE="auto", JAVA_OPTS="-Dmine=1")
+        calls = self.run_script("frontend-watch", "app", cwd="frontend", **settings)
+        self.assertEqual([c[1] for c in calls][:3], ["run clear:shadow-cache", "run clear:wasm", "run build:wasm"])
+        self.assertIn("watch main worker pnpm", calls[-1][1])
+        self.assertEqual(calls[-1][2], "-Xmx1152m -XX:+UseG1GC -Dmine=1/")
+        # The second start finds the stamps and keeps both caches; the renderer is still built.
+        calls = self.run_script("frontend-watch", "app", cwd="frontend", **settings)
+        self.assertEqual([c[1] for c in calls][:1], ["run build:wasm"])
+        # A changed dependency file clears that cache alone.
+        (self.root / "frontend" / "deps.edn").write_text("{:changed true}")
+        calls = self.run_script("frontend-watch", "app", cwd="frontend", **settings)
+        self.assertEqual([c[1] for c in calls][:2], ["run clear:shadow-cache", "run build:wasm"])
+
+    def test_wasm_build_false_keeps_the_renderer_output(self):
+        calls = self.run_script("frontend-watch", "app", cwd="frontend", PENPOT_DEVENV_WASM_BUILD="false",
+                                PENPOT_DEVENV_WATCH_INSTALL="false")
+        self.assertNotIn("run clear:wasm", [c[1] for c in calls])
+        self.assertNotIn("run build:wasm", [c[1] for c in calls])
+
+    def test_the_storybook_target_runs_its_step(self):
+        calls = self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false")
+        self.assertEqual([c[:2] for c in calls], [["pnpm", "run watch:storybook"]])
+
+    def test_the_exporter_watch(self):
+        calls = self.run_script("exporter-watch", cwd="exporter")
+        self.assertEqual([c[:2] for c in calls], [["pnpm", "run build:wasm"], ["pnpm", "run clear:shadow-cache"],
+                                                  ["clojure", "-M:dev:shadow-cljs watch main"]])
+        calls = self.run_script("exporter-watch", cwd="exporter", PENPOT_DEVENV_EXPORTER_HEAP="1152m",
+                                PENPOT_DEVENV_EXPORTER_JVM_OPTS="-XX:+UseShenandoahGC",
+                                PENPOT_DEVENV_CLEAN_CACHE="never")
+        self.assertEqual([c[:2] for c in calls], [["pnpm", "run build:wasm"],
+                                                  ["clojure", "-M:dev:shadow-cljs watch main"]])
+        self.assertEqual(calls[-1][2], "-Xmx1152m -XX:+UseShenandoahGC/")
+
+    def test_the_backend_start_passes_its_jvm_settings_to_the_launcher(self):
+        [call] = self.run_script("backend-start", cwd="backend")
+        self.assertEqual(call[2], "/")
+        [call] = self.run_script("backend-start", cwd="backend", PENPOT_DEVENV_BACKEND_HEAP="2g",
+                                 PENPOT_DEVENV_BACKEND_JVM_OPTS="-XX:+UseZGC")
+        self.assertEqual(call[2], "/-Xmx2g -XX:+UseZGC")
+        [call] = self.run_script("backend-start", cwd="backend", PENPOT_DEVENV_BACKEND_JVM_OPTS="-XX:+UseZGC")
+        self.assertEqual(call[2], "/-XX:+UseZGC")
+
+
+if __name__ == "__main__":
+    unittest.main()

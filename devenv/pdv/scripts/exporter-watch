@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# pdv's exporter watch: develop's exporter/scripts/watch and the watch:app
+# step of exporter/package.json, with pdv's settings. pdv installs it in the
+# checkout's .devenv/bin/ and runs it from exporter/, only while the branch's
+# recipe is the one pdv knows (devenv/pdv/recipes.py); otherwise the
+# branch's own ./scripts/watch runs.
+#
+# Each variable left unset keeps what develop's scripts do:
+#
+#   PENPOT_DEVENV_EXPORTER_HEAP     the -Xmx of the shadow-cljs JVM
+#   PENPOT_DEVENV_EXPORTER_JVM_OPTS more options for that JVM, such as its collector
+#   PENPOT_DEVENV_CLEAN_CACHE       always, auto or never: see watch-cache
+BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+set -ex
+
+# The heap limit goes first and the caller's JAVA_OPTS last, so an -Xmx there wins.
+if [ -n "${PENPOT_DEVENV_EXPORTER_JVM_OPTS:-}" ]; then
+    export JAVA_OPTS="$PENPOT_DEVENV_EXPORTER_JVM_OPTS${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+if [ -n "${PENPOT_DEVENV_EXPORTER_HEAP:-}" ]; then
+    export JAVA_OPTS="-Xmx$PENPOT_DEVENV_EXPORTER_HEAP${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+
+pnpm run build:wasm
+
+shadow=(deps.edn ../common/deps.edn shadow-cljs.edn pnpm-lock.yaml ../pnpm-lock.yaml)
+if [ "$("$BIN/watch-cache" check exporter-shadow "${shadow[@]}")" = clear ]; then
+    pnpm run clear:shadow-cache
+    "$BIN/watch-cache" record exporter-shadow "${shadow[@]}"
+fi
+
+exec clojure -M:dev:shadow-cljs watch main

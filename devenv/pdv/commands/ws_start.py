@@ -11,12 +11,8 @@ from ..shell import DockerShell
 
 NGINX_READY_URL = "http://127.0.0.1:8082/stub_status"
 NVIDIA_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
-# The script that lets the watches keep their caches, on a branch that has it.
-CACHE_SCRIPT = "scripts/watch-cache"
-
-# Caller variables that reach the start script, for the heap and cache settings.
+# Caller variables that reach the session, for the heap and cache settings.
 FORWARDED_PREFIXES = ("PENPOT_DEVENV_",)
-FORWARDED_NAMES = ("JAVA_OPTS",)
 
 
 def arguments(parser):
@@ -126,13 +122,13 @@ def resolve_start(args, environ, dev_config=None,
 def session_env(args, environ, selected: list[str] | None = None,
                 *, penpot_flags: str | None = None,
                 from_config: list[tuple[str, str]] | None = None) -> list[tuple[str, str]]:
-    """The variables the start script receives, in the order they are passed.
+    """The variables the session's windows receive, in the order they are passed.
 
     `penpot_flags` is the resolved list (config + mcp + env). When None, keeps
     the older behaviour: only set PENPOT_FLAGS when mcp/agentic needs enable-mcp.
     `from_config` are PENPOT_DEVENV_* pairs from config.toml (heaps, clean_cache).
     """
-    env = [("PENPOT_TMUX_ATTACH", "false")]
+    env = []
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
     want_serena = args.agentic or (selected is not None and "serena" in selected)
     if penpot_flags is not None:
@@ -150,8 +146,7 @@ def session_env(args, environ, selected: list[str] | None = None,
     if selected is not None:
         env.append((services.VARIABLE, services.encode(selected)))
     env += [(k, v) for k, v in environ.items()
-            if (k.startswith(FORWARDED_PREFIXES) or k in FORWARDED_NAMES)
-            and k not in (services.VARIABLE, "PENPOT_FLAGS")]
+            if k.startswith(FORWARDED_PREFIXES) and k not in (services.VARIABLE, "PENPOT_FLAGS")]
     if args.clean:
         env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
     # Flag wins over [frontend] clean_cache from the file.
@@ -319,13 +314,6 @@ def run(ctx, args):
     image_name = image.name(ctx.host.devenv_tag)
     if not docker.image_exists(image_name) and not docker.pull(image_name).ok:
         raise PdvError(f"could not pull {image_name}")
-    # The tree the container will mount: the checkout when a copy is about to be made from it.
-    tree = ctx.checkout if copy_needed or workdir else inst.source_path
-    use_branch = selected is not None and services.branch_start(docker, image_name, tree, selected)
-    if args.clean == "never" and not (tree / CACHE_SCRIPT).is_file():
-        print(f"[{inst.name}] note: this branch has no {CACHE_SCRIPT}, so its watches clear their "
-              "compile caches at every start and --no-clean has no effect; the branch needs "
-              "Penpot's devenv scripts (penpot/penpot#13835).")
     network_before = docker.network_id()
     docker.ensure_network()
     reason = recreate_reason(args, docker, inst.container, state, network_before)
@@ -390,7 +378,10 @@ def run(ctx, args):
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
-    services.start_session(docker, inst.container, session, selected, use_branch, inst.source_path)
+    # The session's PENPOT_FLAGS are the resolved ones, config.toml's included, as the image's start read them.
+    names = selected if selected is not None else services.plain({**ctx.environ, **dict(session)}, args.agentic)
+    services.start_session(docker, inst.container, session, names, inst.source_path,
+                           first_in_shell=selected is None)
     print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:
@@ -414,9 +405,9 @@ COMMAND = Command(
                 "[container] workdir and opencode_config apply like --workdir / --opencode-config.\n"
                 "With --backend-uri URL and a selection without a local backend, nginx proxies\n"
                 "API traffic to that deployed backend and no local backend window starts.\n"
-                "A plain start uses the image's start script. A selection uses the branch's\n"
-                "start-workspace.sh through the image when both support it, and pdv's own\n"
-                "windows otherwise. Returns once the session is started, and prints the URLs.",
+                "pdv opens the windows itself, those of the image's start when no list is given, and\n"
+                "runs its own watch scripts while the branch's watch recipe is develop's.\n"
+                "Returns once the session is started, and prints the workspace's URLs.",
     run=run,
     arguments=arguments,
     order=1,

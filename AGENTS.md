@@ -2,8 +2,9 @@
 
 The repository of the new Penpot devenv, a command called **pdv**,
 written in Python. It holds the plans and pdv's code, which stays here
-(D39). Penpot gets pull requests only for its own files: the image, the
-start path, the watch scripts and what they read.
+(D39), and so do the devenv's changes to Penpot's scripts: pdv runs
+watch scripts of its own (D53). Penpot gets no devenv pull request; the
+image is the one Penpot file the plan still changes (D48).
 
 The name tells it apart from the reference repository it builds on,
 [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper
@@ -15,7 +16,7 @@ around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
 | Path | What it is | Rules |
 |---|---|---|
 | `ref/pdv/` | Submodule: the colleague's tool, `ref/pdv` in the plans | Reference only. Read it, do not edit or commit in it. |
-| `ref/penpot/` | Submodule: Penpot | Reference for the code the devenv changes (`manage.sh`, `docker/devenv/`, `scripts/`), on the branch `alotor-pdv-changes`, which holds the Penpot-side changes (penpot/penpot#13835) on top of `develop`. Those changes are made there and only there. |
+| `ref/penpot/` | Submodule: Penpot | Reference for the code the devenv starts (`manage.sh`, `docker/devenv/`, `scripts/`), on `develop`. Read it, do not edit or commit in it: the devenv's changes to Penpot's scripts live in pdv (D53). |
 | `plans/` | The research, design and execution plans | See below. |
 | top level, or a subfolder | The new code | pdv's code lives here, not in Penpot (D39). |
 | `devenv/` | pdv's code, tests and launcher | See `devenv/README.md`. `python3 -m unittest discover -s devenv` passes before each commit. |
@@ -26,8 +27,7 @@ around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
 To read a different version of a submodule, update it on purpose and record
 the new commit: `git -C ref/penpot pull`, then `git add ref/penpot` and
 commit. Do not leave a submodule moved without committing it.
-`ref/penpot` follows `alotor-pdv-changes` (`branch` in `.gitmodules`):
-push a new commit of that branch before recording it here.
+`ref/penpot` follows `develop` (`branch` in `.gitmodules`).
 
 ## Plans
 
@@ -60,15 +60,18 @@ How the plans work:
   what each phase contains; the execution plan says the tasks, files and
   commands.
 - **`ref/pdv`'s place in the design** is section 5.16: it is the
-  starting point, its workarounds go into Penpot or into pdv, and it
+  starting point, its workarounds go into pdv, and it
   must keep working until each replacement ships.
 - **`manage.sh` is frozen** (D22). New work goes into pdv; a change to a
   file both share must not break `./manage.sh run-devenv` while it
   exists.
-- **Penpot's scripts change behind a variable** (D43). A change to a
-  script in Penpot is selected by a variable whose default is today's
-  behaviour; pdv sets the value. A plain bug fix in Penpot's own code
-  needs none.
+- **pdv carries the devenv's script changes** (D53, superseding D43).
+  pdv's watch scripts in `devenv/pdv/scripts/` copy develop's watch
+  recipe (`devenv/pdv/recipes.py`) and read `PENPOT_DEVENV_*`
+  variables whose default is develop's behaviour; pdv sets the values.
+  When develop's recipe changes, update the copy with it: the recipe
+  test against `ref/penpot` fails until then. A plain bug fix in
+  Penpot's own code goes to Penpot as usual.
 
 Terms the plans use:
 

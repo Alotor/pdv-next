@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# pdv's backend start: the branch's backend/scripts/start-dev, with pdv's JVM
+# settings in JDK_JAVA_OPTIONS, which the java launcher reads and which
+# neither bashrc nor backend/scripts/_env replaces. pdv installs it in the
+# checkout's .devenv/bin/ and runs it from backend/.
+#
+#   PENPOT_DEVENV_BACKEND_HEAP      the -Xmx of the backend's JVMs
+#   PENPOT_DEVENV_BACKEND_JVM_OPTS  more options for them
+#
+# The java launcher puts JDK_JAVA_OPTIONS before the command line, so an
+# option _env or deps.edn also sets wins over the one given here. Unset,
+# the backend starts as develop's start-dev starts it.
+opts="${PENPOT_DEVENV_BACKEND_HEAP:+-Xmx$PENPOT_DEVENV_BACKEND_HEAP}"
+opts="$opts${PENPOT_DEVENV_BACKEND_JVM_OPTS:+ $PENPOT_DEVENV_BACKEND_JVM_OPTS}"
+opts="${opts# }"
+if [ -n "$opts" ]; then
+    export JDK_JAVA_OPTIONS="$opts${JDK_JAVA_OPTIONS:+ $JDK_JAVA_OPTIONS}"
+fi
+
+exec ./scripts/start-dev "$@"

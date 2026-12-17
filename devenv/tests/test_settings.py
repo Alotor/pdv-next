@@ -4,7 +4,7 @@ from pdv import settings
 
 from .fake import Sandbox, has
 from .test_more_commands import running
-from .test_ws_start import detached_execs, env_of, fresh_runner
+from .test_ws_start import env_of, fresh_runner, session_starts
 
 FRONTEND, EXPORTER, BACKEND, TEST = ("PENPOT_DEVENV_FRONTEND_HEAP", "PENPOT_DEVENV_EXPORTER_HEAP",
                                      "PENPOT_DEVENV_BACKEND_HEAP", "PENPOT_DEVENV_TEST_HEAP")
@@ -49,7 +49,7 @@ class WsStartHeapTest(unittest.TestCase):
         r = fresh_runner()
         status, _, err = self.box.run(r, "ws", "start", "--ws", "1", *args, env=env)
         self.assertEqual(status, 0, err)
-        return env_of(detached_execs(r)[0])
+        return env_of(session_starts(r)[0])
 
     def test_a_plain_start_caps_the_shadow_cljs_jvms(self):
         env = self.start()
@@ -70,14 +70,14 @@ class WsStartHeapTest(unittest.TestCase):
         for flag, value in (("--clean", "always"), ("--no-clean", "never")):
             r = fresh_runner()
             self.box.run(r, "ws", "start", "--ws", "1", flag)
-            [start] = detached_execs(r)
+            [start] = session_starts(r)
             values = [start[i + 1] for i, a in enumerate(start) if a == "-e" and start[i + 1].startswith(CLEAN)]
             self.assertEqual(values, [f"{CLEAN}={value}"])
 
     def test_dash_e_wins_over_the_default(self):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "-e", f"{FRONTEND}=2g")
-        [start] = detached_execs(r)
+        [start] = session_starts(r)
         values = [start[i + 1] for i, a in enumerate(start) if a == "-e" and start[i + 1].startswith(FRONTEND)]
         self.assertEqual(values, [f"{FRONTEND}=2g"])
 
@@ -89,6 +89,18 @@ class WsExecHeapTest(unittest.TestCase):
         env = exec_env(r.find(has("bash", "-c"))[0].argv)
         self.assertEqual(env, {BACKEND: "2g", FRONTEND: "3g", EXPORTER: "1152m", TEST: "1536m",
                                EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false", CLEAN: "auto"})
+
+    def test_scripts_ci_gets_the_test_heap_in_jdk_java_options(self):
+        for command in (["scripts/ci", "--test"], ["./scripts/ci"], ["/home/penpot/penpot/scripts/ci"]):
+            box, r = Sandbox(), running()
+            box.run(r, "ws", "exec", "--ws", "1", "--", *command)
+            self.assertEqual(exec_env(r.find(has("bash", "-c"))[0].argv)["JDK_JAVA_OPTIONS"], "-Xmx1536m")
+        box, r = Sandbox(), running()
+        box.run(r, "ws", "exec", "--ws", "1", "--", "pnpm", "test")
+        self.assertNotIn("JDK_JAVA_OPTIONS", exec_env(r.find(has("bash", "-c"))[0].argv))
+        box, r = Sandbox(), running()
+        box.run(r, "ws", "exec", "--ws", "1", "--", "scripts/ci", env={TEST: ""})
+        self.assertNotIn("JDK_JAVA_OPTIONS", exec_env(r.find(has("bash", "-c"))[0].argv))
 
     def test_exec_leaves_the_service_selection_out(self):
         box, r = Sandbox(), running()

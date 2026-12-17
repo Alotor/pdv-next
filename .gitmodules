@@ -4,4 +4,4 @@
 [submodule "penpot"]
 	path = ref/penpot
 	url = git@github.com:penpot/penpot.git
-	branch = alotor-pdv-changes
+	branch = develop
