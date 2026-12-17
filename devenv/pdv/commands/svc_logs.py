@@ -15,8 +15,10 @@ def arguments(parser):
 
 
 def run(ctx, args):
-    n = ctx.ws(args.ws)
-    inst = ctx.instance(n)
+    # Logs are files on the checkout; readable when the container is stopped.
+    # Inside, there is one workspace (`--ws` ignored).
+    inst = (ctx.instance(ctx.default_ws) if ctx.in_container
+            else ctx.instance(ctx.ws(args.ws)))
     name = services.require_known([args.name])[0]
     path = devenv_dir.log_file(inst.source_path, name)
     if not path.is_file():

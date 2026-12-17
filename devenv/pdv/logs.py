@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import devenv_dir, tmux
 from .command import PdvError
-from .docker import Docker
+from .shell import Shell
 
 # CSI / OSC / CR — enough to make shadow-cljs / clojure lines readable.
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r")
@@ -78,7 +78,7 @@ def lines_since(lines: list[str], since: timedelta,
     return kept, saw_ts
 
 
-def rotate_and_pipe(docker: Docker, container: str, name: str, window: str,
+def rotate_and_pipe(shell: Shell, name: str, window: str,
                     pane: int | None = None) -> None:
     """Start a fresh log file in the container and attach pipe-pane to it.
 
@@ -94,10 +94,10 @@ def rotate_and_pipe(docker: Docker, container: str, name: str, window: str,
         f': > "{log}"'
     )
     # Same user as tmux / pipe-pane, so the append is allowed.
-    r = docker.exec(container, "sudo", "-EH", "-u", "penpot", "bash", "-c", script, capture=True)
+    r = shell.exec("sudo", "-EH", "-u", "penpot", "bash", "-c", script, capture=True)
     if not r.ok:
         raise PdvError(f"could not prepare the log for {name}: {r.stderr or r.stdout}")
-    if not tmux.pipe_pane(docker, container, window, log, pane=pane):
+    if not tmux.pipe_pane(shell, window, log, pane=pane):
         raise PdvError(f"could not attach pipe-pane for {name}")
 
 

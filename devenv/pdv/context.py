@@ -12,6 +12,7 @@ from .defaults import load_defaults
 from .docker import Docker
 from .instance import Instance, Ports, bases_from_defaults, parse_ws
 from .runner import Runner
+from .shell import DockerShell, LocalShell, Shell
 
 
 def workspaces_dir(environ: Mapping[str, str]) -> Path:
@@ -93,12 +94,49 @@ class Context:
     def docker(self) -> Docker:
         return Docker(self.run)
 
+    @cached_property
+    def in_container(self) -> bool:
+        """True when pdv runs inside the devenv container (no Docker CLI)."""
+        override = self.environ.get("PDV_IN_CONTAINER")
+        if override is not None:
+            return override.strip().lower() in ("1", "true", "yes")
+        return Path("/.dockerenv").is_file()
+
     def ws(self, raw: str | int | None) -> int:
         """The workspace a --ws value names; the default when it is None."""
         return self.default_ws if raw is None else parse_ws(raw, self.bases)
 
     def instance(self, n: int) -> Instance:
         return Instance(n, self.bases, self.checkout, self.workspaces_dir)
+
+    def shell_for(self, container: str) -> Shell:
+        """Exec into `container` on the host; run locally when already inside."""
+        if self.in_container:
+            return LocalShell(self.run, self.environ)
+        return DockerShell(self.docker, container)
+
+    def require_svc(self, ws_raw: str | int | None) -> tuple[Instance, Shell]:
+        """The workspace instance and shell for a `pdv svc` command.
+
+        Inside the container there is one workspace: `--ws` is ignored and
+        Docker is not consulted. On the host the named (or default) workspace
+        must be running.
+        """
+        from .command import PdvError
+
+        if self.in_container:
+            inst = self.instance(self.default_ws)
+            return inst, LocalShell(self.run, self.environ)
+        n = self.ws(ws_raw)
+        inst = self.instance(n)
+        state = self.docker.state(inst.container)
+        if state != "running":
+            raise PdvError(
+                f"[{inst.name}] is not running"
+                + ("." if state is None else f" (state: {state})."),
+                1,
+            )
+        return inst, DockerShell(self.docker, inst.container)
 
     def compose_infra(self, *args: str) -> compose.ComposeCall:
         return compose.infra(self.checkout, self.host, *args)

@@ -25,15 +25,8 @@ def format_text(ws_name: str, rows: list[services.StatusRow]) -> str:
 
 
 def run(ctx, args):
-    n = ctx.ws(args.ws)
-    inst = ctx.instance(n)
-    state = ctx.docker.state(inst.container)
-    if state != "running":
-        raise PdvError(f"[{inst.name}] is not running"
-                       + ("." if state is None else f" (state: {state})."), 1)
-
-    rows = services.status_rows(ctx.docker, inst.container,
-                                source=inst.source_path, ports=inst.ports)
+    inst, shell = ctx.require_svc(args.ws)
+    rows = services.status_rows(shell, source=inst.source_path, ports=inst.ports)
     if rows is None:
         raise PdvError(f"[{inst.name}] has no tmux session yet.", 1)
 

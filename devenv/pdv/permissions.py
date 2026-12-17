@@ -1,8 +1,8 @@
 """Make build and cache paths writable by `penpot` again."""
 
 from . import devenv_dir
-from .docker import Docker
 from .command import PdvError
+from .shell import Shell
 
 # Relative to the container checkout. Only build/cache/runtime dirs that a
 # root `docker exec` (problem 24) commonly pollutes — not the whole tree.
@@ -26,6 +26,7 @@ BUILD_PATHS = (
 # unwritable for penpot (`ref/pdv`'s testjvm repair).
 EXTRA_PATHS = (
     "/tmp/penpot",
+    "/opt/cargo",  # problem 40: CARGO_HOME for docker exec (no bashrc → ~/.cargo)
 )
 
 # As root: walk the listed trees, and for each path penpot cannot write,
@@ -91,15 +92,15 @@ fi
 """
 
 
-def fix(docker: Docker, container: str) -> str:
-    """Repair unwritable build paths inside `container`; return the summary line."""
+def fix(shell: Shell) -> str:
+    """Repair unwritable build paths inside the workspace; return the summary line."""
     argv = [
         "bash", "-c", _FIX_SCRIPT, "pdv-fix-permissions",
         devenv_dir.CONTAINER_PENPOT,
         *BUILD_PATHS,
         *EXTRA_PATHS,
     ]
-    r = docker.exec(container, *argv, capture=True)
+    r = shell.exec(*argv, capture=True)
     if not r.ok:
         detail = (r.stderr or r.stdout or "").strip() or f"exit {r.returncode}"
         raise PdvError(f"fix-permissions failed: {detail}", 1)
