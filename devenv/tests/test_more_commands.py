@@ -74,7 +74,8 @@ class WsDropTest(unittest.TestCase):
     def runner(self, all_=()):
         return (FakeRunner()
                 .on(starts("docker", "ps", "-a"), stdout="".join(f"penpotdev-{p}\n" for p in all_))
-                .on(starts("docker", "images"), stdout="img1\nimg2\nimg1\n"))
+                .on(starts("docker", "images"), stdout="latest\nlocal\n")
+                .on(starts("docker", "rmi"), Result(0)))
 
     def rmi(self, r):
         return [a for a in r.argvs() if a[:2] == ["docker", "rmi"]]
@@ -83,7 +84,21 @@ class WsDropTest(unittest.TestCase):
         box, r = Sandbox(), self.runner(["ws0"])
         status, _, _ = box.run(r, "ws", "drop")
         self.assertEqual(status, 0)
-        self.assertEqual(self.rmi(r), [["docker", "rmi", "img1", "img2"]])
+        self.assertEqual(self.rmi(r), [["docker", "rmi", "penpotapp/devenv:latest"]])
+
+    def test_a_local_build_is_kept_and_named(self):
+        box, r = Sandbox(), self.runner(["ws0"])
+        status, out, _ = box.run(r, "ws", "drop")
+        self.assertEqual(status, 0)
+        self.assertIn("Kept penpotapp/devenv:local", out)
+
+    def test_a_failed_removal_is_reported(self):
+        box = Sandbox()
+        r = self.runner(["ws0"])
+        r.rules.insert(0, (starts("docker", "rmi"), Result(1, "", "image is being used")))
+        status, _, err = box.run(r, "ws", "drop")
+        self.assertEqual(status, 1)
+        self.assertIn("could not remove", err)
 
     def test_a_single_wsn_keeps_the_images(self):
         box, r = Sandbox(), self.runner(["ws0", "ws2"])

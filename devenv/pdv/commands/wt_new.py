@@ -1,10 +1,11 @@
 """`pdv wt new`: a worktree of the workspace's checkout, ready to build in seconds."""
 
 from .. import worktrees
-from ..command import Command, PdvError
+from ..command import Command, PdvError, add_ws
 
 
 def arguments(parser):
+    add_ws(parser)
     parser.add_argument("name", metavar="NAME", help="the worktree's folder in <checkout>/.worktrees/")
     parser.add_argument("ref", nargs="?", metavar="REF",
                         help="what to check out; default: a new branch NAME from the checkout's HEAD")
@@ -16,14 +17,14 @@ def arguments(parser):
 def run(ctx, args):
     if args.pr is not None and (args.ref or args.branch):
         raise PdvError("--pr picks what to check out; it cannot go with REF or --branch", 2)
-    lay = worktrees.layout(ctx)
+    lay = worktrees.layout(ctx, args.ws)
     path = worktrees.check_name(lay, args.name)
     worktrees.check_git(ctx, lay)
     ref, branch = args.ref, args.branch
     if args.pr is not None:
         branch, ref = f"pr/{args.pr}", "FETCH_HEAD"
         if worktrees.git(ctx, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=lay.checkout).ok:
-            raise PdvError(f"the branch {branch} exists; check it out with: pdv wt new {args.name} {branch}")
+            raise PdvError(f"the branch {branch} exists; check it out with: pdv wt new{lay.flag} {args.name} {branch}")
         print(f"Fetching pull request {args.pr} from {args.remote}...")
         if not ctx.run(["git", "-C", str(lay.checkout), "fetch", args.remote, f"pull/{args.pr}/head"]).ok:
             raise PdvError(f"could not fetch pull request {args.pr} from {args.remote}")

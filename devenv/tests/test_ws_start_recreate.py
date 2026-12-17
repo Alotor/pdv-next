@@ -25,6 +25,11 @@ def first(runner, *rules):
     return runner
 
 
+
+def sent_lines(r):
+    """Every line sent into a window with send-keys."""
+    return [a for argv in r.argvs() if "send-keys" in argv for a in argv]
+
 class RecreateTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()
@@ -126,6 +131,45 @@ class KeptOptionsTest(unittest.TestCase):
         self.assertNotIn("keeping", out)
 
 
+class KeptOptionsChangeTest(KeptOptionsTest):
+    """Kept options can be left: a new selection drops a kept --backend-uri, --fresh drops them all."""
+
+    def test_a_new_selection_drops_a_kept_backend_uri(self):
+        from types import SimpleNamespace
+        from pdv import last_start
+        args = SimpleNamespace(**dict(last_start.KEPT), no_services=False)
+        args.services, args.backend_uri = "frontend,backend:remote", "https://example.test"
+        last_start.save(self.box.env, "penpot-devenv-ws1-main", args)
+        _, out = self.start("--recreate", "--services", "frontend,backend", state="running")
+        self.assertEqual(self.starting(out), "Starting ws1 (frontend, backend)...")
+
+    def test_fresh_keeps_nothing(self):
+        self.start("--services", "frontend", "--agentic")
+        _, out = self.start("--recreate", "--fresh", state="running")
+        self.assertNotIn("keeping", out)
+        self.assertNotIn("serena", self.starting(out))
+
+    def test_the_kept_line_names_fresh(self):
+        self.start("--services", "frontend")
+        _, out = self.start("--recreate", state="running")
+        self.assertIn("(--fresh leaves them)", out)
+
+
+class LastStartRecordTest(unittest.TestCase):
+    def test_a_record_of_another_container_is_not_used(self):
+        import tempfile
+        from types import SimpleNamespace
+        from pdv import last_start
+        environ = {"XDG_STATE_HOME": tempfile.mkdtemp()}
+        args = SimpleNamespace(**{k: v for k, v in last_start.KEPT.items()}, no_services=False)
+        args.services = "frontend"
+        last_start.save(environ, "c", args, "id-1")
+        self.assertEqual(last_start.load(environ, "c", "id-1")["services"], "frontend")
+        self.assertEqual(last_start.load(environ, "c", "id-2"), {})
+        last_start.forget(environ, "c")
+        self.assertEqual(last_start.load(environ, "c", "id-1"), {})
+
+
 class ImageNoticeTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()
@@ -183,7 +227,8 @@ class CleanTest(unittest.TestCase):
             with self.subTest(flag=flag):
                 r = fresh_runner()
                 self.box.run(r, "ws", "start", "--ws", "1", flag)
-                self.assertEqual(env_of(session_starts(r)[0])["PENPOT_DEVENV_CLEAN_CACHE"], value)
+                self.assertEqual(env_of(session_starts(r)[0])["PENPOT_DEVENV_CLEAN_CACHE"], "auto")
+                self.assertIn(f"export PENPOT_DEVENV_CLEAN_CACHE={value}", sent_lines(r))
 
     def test_clean_and_no_clean_together_are_refused(self):
         r = fresh_runner()

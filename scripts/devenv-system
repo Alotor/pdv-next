@@ -1,0 +1,552 @@
+#!/usr/bin/env python3
+"""devenv-system: run pdv's commands end to end against a real workspace.
+
+The unit tests (`python3 -m unittest discover -s devenv`) run every command
+against a fake Docker. This suite runs them for real, in order, on one
+workspace slot: start, readiness, the services, the web UI through nginx,
+the watch scripts and their caches, a selective start and the options a
+start keeps, serving another checkout, worktrees, the coding agent's MCP
+wiring, the parity harness, and stop.
+
+  devenv-system --ws N --repo CHECKOUT [--pdv PDV] [--replace] [--keep]
+                [--only STEPS] [--skip STEPS] [--drop] [--list]
+
+It takes the workspace over: the container is removed before and after, so
+use a slot nobody is using; a running one is refused without --replace. The
+volumes and images are kept. CHECKOUT is the slot's checkout (`pdv ws
+link` makes a slot of any checkout); the suite writes only in its .devenv/
+and its .worktrees/, and removes what it made. DEVENV_TAG picks the image.
+
+Each step prints ok, FAIL with the reason, or skip with the reason; a step
+whose prerequisite failed is skipped. Exit status: 0 when no step failed,
+1 when one did, 2 on bad usage.
+"""
+
+import argparse
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import ssl
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+SOURCE = "/home/penpot/penpot"
+# What a plain start opens, as tmux window names.
+PLAIN_WINDOWS = {"frontend watch", "frontend storybook", "exporter", "backend"}
+SCRATCH = "/home/penpot/workdir/pdv-system"
+WORKTREE = "pdv-system-wt"
+MARKER = "frontend/.shadow-cljs/pdv-system-marker"
+INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "backend-start", "frontend-build")
+MIN_GIT = (2, 48)
+
+
+class Fail(Exception):
+    pass
+
+
+class Skip(Exception):
+    pass
+
+
+class Usage(Exception):
+    pass
+
+
+def run(argv, *, cwd=None, env=None, timeout=900, check=False):
+    full = {**os.environ, **(env or {})}
+    try:
+        r = subprocess.run(argv, cwd=cwd, env=full, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Fail(f"timed out after {timeout}s: {shlex.join(argv)}")
+    if check and r.returncode != 0:
+        raise Fail(f"exit {r.returncode}: {shlex.join(argv)}\n{tail(r.stdout + r.stderr)}")
+    return r
+
+
+def tail(text, n=12):
+    lines = [l for l in text.splitlines() if l.strip()]
+    return "\n".join("       | " + l for l in lines[-n:])
+
+
+def json_values(text):
+    """Every JSON value in text, one after the other, indented or not."""
+    decoder, values, i = json.JSONDecoder(), [], 0
+    text = text.strip()
+    while i < len(text):
+        try:
+            value, i = decoder.raw_decode(text, i)
+        except ValueError:
+            raise Fail(f"not JSON at {i}:\n{tail(text[i:])}")
+        values.append(value)
+        while i < len(text) and text[i].isspace():
+            i += 1
+    return values
+
+
+def expect(cond, message):
+    if not cond:
+        raise Fail(message)
+
+
+class System:
+    def __init__(self, args):
+        self.n = args.ws
+        self.repo = Path(args.repo).resolve()
+        self.pdv_path = args.pdv
+        self.container = f"penpot-devenv-ws{self.n}-main"
+        self.home = Path(tempfile.mkdtemp(prefix="pdv-system-"))
+        self.notes = []
+
+    # Commands -----------------------------------------------------------------
+
+    def pdv(self, *args, check=True, timeout=900, env=None, cwd=None):
+        return run([self.pdv_path, "--repo", str(self.repo), *args], check=check,
+                   timeout=timeout, env=env, cwd=cwd or self.repo)
+
+    def ws(self, *args, **kw):
+        return self.pdv(*args, "--ws", str(self.n), **kw)
+
+    def sh(self, script, *, user="penpot", check=True, timeout=600):
+        return run(["docker", "exec", "-u", user, self.container, "bash", "-c", script],
+                   check=check, timeout=timeout)
+
+    def state(self):
+        r = run(["docker", "inspect", "-f", "{{.State.Status}}", self.container])
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    def windows(self):
+        r = self.sh("tmux list-windows -t penpot -F '#{window_name}'", check=False)
+        return set(r.stdout.split("\n")) - {""} if r.returncode == 0 else set()
+
+    def wait_windows(self, want, timeout=120):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.windows() >= want:
+                return
+            time.sleep(2)
+        raise Fail(f"windows {sorted(self.windows())}, wanted {sorted(want)}")
+
+    def status(self):
+        r = self.ws("svc", "status", "--json", check=False)
+        try:
+            return {row["name"]: row for row in json.loads(r.stdout)}
+        except ValueError:
+            raise Fail(f"svc status --json is not JSON:\n{tail(r.stdout + r.stderr)}")
+
+    def host_port(self, container_port):
+        r = run(["docker", "port", self.container, f"{container_port}/tcp"])
+        m = re.search(r":(\d+)\s*$", r.stdout.strip().splitlines()[0]) if r.returncode == 0 and r.stdout else None
+        if not m:
+            raise Fail(f"container port {container_port} is not published")
+        return int(m.group(1))
+
+    def container_git(self):
+        r = self.sh("git --version", check=False)
+        m = re.search(r"(\d+)\.(\d+)", r.stdout)
+        return (int(m.group(1)), int(m.group(2))) if m else None
+
+    def has_select_worktree(self):
+        return self.sh("test -x /usr/local/bin/select-worktree", check=False).returncode == 0
+
+    def served(self):
+        r = self.sh("cat /etc/nginx/penpot-checkout.conf", check=False)
+        m = re.search(r'\$penpot_checkout\s+"?([^";]+)', r.stdout)
+        return m.group(1) if m else None
+
+
+def fetch(url, timeout=20):
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    req = urllib.request.Request(url, headers={"User-Agent": "devenv-system"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+    except OSError as e:
+        raise Fail(f"{url}: {e}")
+
+
+# Steps -------------------------------------------------------------------------
+# Each takes the System; returns a note (or None), raises Fail or Skip.
+
+def step_cli(s):
+    """Help for every command; a mistyped one is refused with a suggestion; JSON outputs parse."""
+    top = s.pdv("help").stdout
+    groups = re.findall(r"^    (\w+)\s", top, re.M)
+    expect({"ws", "svc", "wt", "serve", "agent", "image", "config", "profiles"} <= set(groups),
+           f"pdv help lists {groups}")
+    count = 0
+    for group in groups:
+        sub = s.pdv("help", group).stdout
+        for name in re.findall(r"^    ([\w-]+)\s", sub, re.M) or [None]:
+            s.pdv(*(["help", group] + ([name] if name else [])))
+            count += 1
+    r = s.pdv("wz", check=False)
+    expect(r.returncode == 2, f"`pdv wz` exited {r.returncode}, wanted 2")
+    expect("did you mean" in r.stderr + r.stdout, f"`pdv wz` suggests nothing:\n{tail(r.stderr)}")
+    json.loads(s.pdv("profiles", "list", "--json").stdout)
+    json.loads(s.ws("config", "--json").stdout)
+    return f"{count} help pages"
+
+
+def step_start(s):
+    """A plain start: the container runs, the image's four windows open, the image is DEVENV_TAG's."""
+    s.ws("ws", "start", timeout=900)
+    expect(s.state() == "running", f"container state {s.state()}")
+    s.wait_windows(PLAIN_WINDOWS)
+    image = run(["docker", "inspect", "-f", "{{.Config.Image}}", s.container]).stdout.strip()
+    tag = os.environ.get("DEVENV_TAG") or "latest"
+    expect(image.endswith(f":{tag}"), f"image {image}, wanted tag {tag}")
+    return image
+
+
+def step_ready(s):
+    """svc ensure brings frontend, backend and exporter to ready, as JSON."""
+    t = time.time()
+    r = s.ws("svc", "ensure", "--json", "--timeout", "900", "frontend", "backend", "exporter",
+             check=False, timeout=1000)
+    rows = [v for value in json_values(r.stdout) for v in (value if isinstance(value, list) else [value])]
+    states = {row.get("name"): row.get("state") for row in rows}
+    expect(r.returncode == 0 and set(states.values()) == {"ready"},
+           f"ensure exit {r.returncode}, states {states}\n{tail(r.stderr)}")
+    return f"in {time.time() - t:.0f}s"
+
+
+def step_status(s):
+    """ws status, ws list and svc status agree that the workspace and its services run."""
+    row = json.loads(s.ws("ws", "status", "--json").stdout)
+    text = json.dumps(row)
+    expect(f"ws{s.n}" in text, f"ws status names no ws{s.n}: {text[:200]}")
+    # Exit 1 when any workspace failed, another's included: the JSON is what this step checks.
+    rows = json.loads(s.pdv("ws", "list", "--json", check=False).stdout)
+    mine = [r for r in rows if r.get("name") == f"ws{s.n}" or r.get("workspace") == f"ws{s.n}"]
+    expect(mine, f"ws list has no ws{s.n}: {[r.get('name') for r in rows]}")
+    expect("running" in json.dumps(mine[0]), f"ws list row: {json.dumps(mine[0])[:300]}")
+    status = s.status()
+    for name in ("frontend", "backend", "exporter", "storybook"):
+        expect(status.get(name, {}).get("state") == "ready", f"svc status {name}: {status.get(name)}")
+    expect(status.get("mcp", {}).get("state") == "stopped", f"svc status mcp: {status.get('mcp')}")
+
+
+def step_web(s):
+    """The UI, its config.js, the renderer and the backend's API answer through nginx on the host."""
+    https, http = s.host_port(3449), s.host_port(3450)
+    base = f"https://localhost:{https}"
+    code, body = fetch(base + "/")
+    expect(code == 200 and "<html" in body.lower(), f"{base}/ answered {code}")
+    for path in ("/js/config.js", "/js/main.js", "/js/render-wasm.wasm"):
+        code, _ = fetch(base + path)
+        expect(code == 200, f"{base}{path} answered {code}")
+    code, body = fetch(base + "/api/main/methods/get-profile")
+    expect(code == 200, f"get-profile answered {code}: {body[:200]}")
+    code, _ = fetch(f"http://localhost:{http}/")
+    expect(code in (200, 301, 302, 308), f"http://localhost:{http}/ answered {code}")
+    return f"https {https}, http {http}"
+
+
+def step_scripts(s):
+    """pdv's watch scripts are installed in the checkout's .devenv/bin and run from there."""
+    bin_dir = s.repo / ".devenv" / "bin"
+    for name in INSTALLED:
+        f = bin_dir / name
+        expect(f.is_file() and os.access(f, os.X_OK), f"{f} missing or not executable")
+    ignore = (s.repo / ".devenv" / ".gitignore").read_text()
+    expect("bin/" in ignore, ".devenv/.gitignore does not ignore bin/")
+    # The scripts exec into pnpm and shadow-cljs: their mark is the heap limit they give its JVMs.
+    jvms = [l for l in s.sh("ps -eo args", check=False).stdout.splitlines() if "shadow.cljs" in l and "java" in l]
+    expect(jvms, "no shadow-cljs JVM running")
+    unlimited = [l[:120] for l in jvms if "-Xmx" not in l]
+    expect(not unlimited, f"shadow-cljs JVMs without pdv's heap limit (the branch's own recipe ran?): {unlimited}")
+    r = s.sh("cd ~/penpot && git status --porcelain --ignored=no -- .devenv | head", check=False)
+    expect(r.stdout.strip() in ("", "?? .devenv/"), f"git sees .devenv files:\n{tail(r.stdout)}")
+
+
+def step_svc(s):
+    """stop, start, restart and logs on single services; an unknown name is refused."""
+    s.ws("svc", "stop", "exporter")
+    expect(s.status()["exporter"]["state"] == "stopped", "exporter still has a window after stop")
+    s.ws("svc", "start", "exporter")
+    s.ws("svc", "ensure", "exporter", "--timeout", "600", timeout=700)
+    r = s.ws("svc", "logs", "exporter", "--since", "10m")
+    expect(r.stdout.strip(), "svc logs exporter printed nothing")
+    expect((s.repo / ".devenv" / "logs" / "exporter.log").is_file(), "no .devenv/logs/exporter.log on the host")
+    r = s.ws("svc", "ensure", "no-such-service", check=False)
+    expect(r.returncode == 2, f"ensure of an unknown service exited {r.returncode}, wanted 2")
+    r = s.ws("svc", "restart", "backend", timeout=700)
+    s.ws("svc", "ensure", "backend", "--timeout", "600", timeout=700)
+    # What the frontend's stop takes down comes back with it.
+    s.ws("svc", "ensure", "storybook", "--timeout", "600", timeout=700)
+    r = s.ws("svc", "restart", "frontend", timeout=700)
+    expect("storybook" in r.stdout.split("started", 1)[-1], f"restart frontend did not start storybook: {r.stdout}")
+    s.ws("svc", "ensure", "frontend", "storybook", "--timeout", "600", timeout=700)
+
+
+def step_exec(s):
+    """ws exec runs as penpot in the checkout; ws logs prints the container's log."""
+    r = s.ws("ws", "exec", "--", "bash", "-c", "whoami; pwd")
+    expect(r.stdout.split() == ["penpot", SOURCE], f"ws exec printed {r.stdout.split()}")
+    r = s.ws("ws", "exec", "--", "false", check=False)
+    expect(r.returncode != 0, "ws exec -- false exited 0")
+    s.ws("ws", "logs", "--tail", "5", "--no-follow", timeout=60)
+
+
+def step_cache(s):
+    """auto keeps the frontend's compile cache across a restart; --clean clears it."""
+    marker = s.repo / MARKER
+    expect(marker.parent.is_dir(), f"no {marker.parent}: the frontend never compiled")
+    s.sh(f"touch ~/penpot/{MARKER}")
+    s.ws("svc", "restart", "frontend", timeout=700)
+    s.ws("svc", "ensure", "frontend", "--timeout", "600", timeout=700)
+    expect(marker.exists(), "a plain restart cleared the cache; auto should keep it")
+    s.ws("svc", "restart", "frontend", "--clean", timeout=700)
+    s.ws("svc", "ensure", "frontend", "storybook", "--timeout", "900", timeout=1000)
+    expect(not marker.exists(), "restart --clean kept the cache")
+
+
+def step_selection(s):
+    """--services opens only those windows; a recreate keeps them; a start after stop does not."""
+    s.ws("ws", "start", "--recreate", "--services", "frontend,backend", timeout=900)
+    s.wait_windows({"frontend watch", "backend"})
+    time.sleep(5)
+    extra = s.windows() & {"exporter", "frontend storybook", "mcp", "serena"}
+    expect(not extra, f"--services frontend,backend also opened {sorted(extra)}")
+    s.ws("ws", "start", "--recreate", timeout=900)
+    s.wait_windows({"frontend watch", "backend"})
+    time.sleep(5)
+    extra = s.windows() & {"exporter", "frontend storybook"}
+    expect(not extra, f"a recreate without options did not keep --services: also {sorted(extra)}")
+    s.ws("ws", "stop", timeout=300)
+    expect(s.state() is None, f"ws stop left the container ({s.state()})")
+    s.ws("ws", "start", timeout=900)
+    s.wait_windows(PLAIN_WINDOWS)
+    s.ws("svc", "ensure", "frontend", "backend", "--timeout", "900", timeout=1000)
+    # Storybook's and the frontend's asset builds write the same sprites at once (Penpot's recipe).
+    raced = s.status()["storybook"]["state"] == "failed"
+    s.ws("svc", "ensure", "storybook", "--timeout", "600", timeout=700)
+    return "storybook failed at start and svc ensure restarted it" if raced else None
+
+
+def step_serve(s):
+    """serve builds a checkout under ~/workdir, nginx serves it, and serve penpot goes back."""
+    if not s.has_select_worktree():
+        raise Skip("the image has no select-worktree")
+    s.sh(f"rm -rf {SCRATCH} && mkdir -p $(dirname {SCRATCH}) && git clone -q --shared ~/penpot {SCRATCH}"
+         f" && sed -i 's/msgstr \"Projects\"/msgstr \"Projects (pdv-system)\"/' {SCRATCH}/frontend/translations/en.po")
+    name = Path(SCRATCH).name
+    try:
+        r = s.ws("serve", name, timeout=1200)
+        expect(s.served() == SCRATCH, f"nginx serves {s.served()}")
+        expect(SCRATCH in s.ws("serve").stdout, "pdv serve does not name the served checkout")
+        expect(SCRATCH in s.ws("svc", "status", check=False).stdout, "svc status does not name the served checkout")
+        code, body = fetch(f"https://localhost:{s.host_port(3449)}/js/translation.en.js")
+        expect(code == 200 and "Projects (pdv-system)" in body, "the served translation is not the checkout's")
+        r = s.ws("serve", "no-such-checkout", check=False)
+        expect(r.returncode != 0 and s.served() == SCRATCH, "an unknown checkout changed what is served")
+        s.ws("serve", name, "--watcher", timeout=900)
+        expect(SCRATCH in s.ws("serve").stdout, "the watch did not move")
+        expect(s.status()["storybook"]["state"] == "stopped", "storybook runs while the watch is away")
+        # A restart keeps the watch where nginx serves from; storybook waits for its return.
+        s.ws("svc", "restart", "frontend", timeout=700)
+        s.ws("svc", "ensure", "frontend", "--timeout", "600", timeout=700)
+        expect(f"the frontend watch runs in {SCRATCH}" in s.ws("serve").stdout, "svc restart took the watch home")
+        r = s.ws("svc", "start", "storybook", check=False)
+        expect(r.returncode != 0 and "pdv serve penpot" in r.stderr, "storybook started while the watch is away")
+    finally:
+        s.ws("serve", "penpot", timeout=900, check=False)
+        s.sh(f"rm -rf {SCRATCH}", check=False)
+    expect(s.served() == SOURCE, f"serve penpot left {s.served()} served")
+    st = s.status()
+    expect(st["frontend"]["state"] == "ready" and st["storybook"]["state"] == "ready",
+           f"after serve penpot: frontend {st['frontend']['state']}, storybook {st['storybook']['state']}")
+
+
+def step_worktrees(s):
+    """wt new, list, serve and rm, when both gits can read relative worktrees; refused otherwise."""
+    git = s.container_git()
+    path = s.repo / ".worktrees" / WORKTREE
+    if git is None or git < MIN_GIT:
+        r = s.pdv("wt", "new", WORKTREE, check=False)
+        expect(r.returncode != 0 and not path.exists(),
+               f"wt new with container git {git} exited {r.returncode}, made {path.exists()}")
+        expect("2.48" in r.stdout + r.stderr, f"the refusal does not say why:\n{tail(r.stderr)}")
+        raise Skip(f"container git {'.'.join(map(str, git or ()))} < 2.48: wt new refuses, as it should")
+    try:
+        s.pdv("wt", "new", WORKTREE, timeout=1200)
+        expect(path.is_dir(), f"no {path}")
+        rows = json.loads(s.pdv("wt", "list", "--json").stdout)
+        expect(any(r["name"] == WORKTREE for r in rows), f"wt list: {[r['name'] for r in rows]}")
+        s.sh(f"git -C ~/penpot/.worktrees/{WORKTREE} status --short")
+        if s.has_select_worktree():
+            s.ws("serve", WORKTREE, timeout=1200)
+            expect(s.served() == f"{SOURCE}/.worktrees/{WORKTREE}", f"nginx serves {s.served()}")
+            s.ws("serve", "penpot", timeout=900)
+        st = run(["git", "-C", str(path), "status", "--porcelain"]).stdout
+        expect(not st.strip(), f"a fresh worktree has changes:\n{tail(st)}")
+        s.pdv("wt", "rm", WORKTREE)
+    finally:
+        s.pdv("wt", "rm", "--force", WORKTREE, check=False)
+        run(["git", "-C", str(s.repo), "branch", "-D", WORKTREE])
+    expect(not path.exists(), f"wt rm left {path}")
+
+
+def step_agent(s):
+    """pdv agent starts mcp and serena, writes the MCP configs and passes Claude its own."""
+    stub = s.home / "claude-stub"
+    out = s.home / "claude-argv"
+    stub.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {out}\n")
+    stub.chmod(0o755)
+    s.pdv("agent", "claude", "--ws", str(s.n), "--bin", str(stub), "--", "-p", "hello", timeout=900)
+    argv = out.read_text().splitlines()
+    configs = [a.split("=", 1)[1] for a in argv if a.startswith("--mcp-config=")]
+    expect(len(configs) == 1, f"claude got {argv}")
+    expect(argv[-2:] == ["-p", "hello"], f"the prompt did not come last: {argv}")
+    # Claude runs in the checkout, so the path may be relative to it.
+    servers = json.loads((s.repo / configs[0]).read_text()).get("mcpServers", {})
+    expect({"penpot", "serena-devenv"} <= set(servers), f"MCP servers: {sorted(servers)}")
+    st = s.status()
+    expect(st["mcp"]["state"] == "ready" and st["serena"]["state"] == "ready",
+           f"mcp {st['mcp']['state']}, serena {st['serena']['state']}")
+    return f"servers {sorted(servers)}"
+
+
+def step_parity(s):
+    """The parity harness passes, plain and agentic (it removes the container)."""
+    if (os.environ.get("DEVENV_TAG") or "latest") != "latest":
+        raise Skip("the recordings name the latest image; DEVENV_TAG is set")
+    for extra in ([], ["--agentic"]):
+        r = run([str(HERE / "devenv-parity"), "check", "--cmd", "pdv", "--ws", str(s.n), "--replace",
+                 "--repo", str(s.repo), "--pdv", s.pdv_path, *extra], timeout=1200)
+        expect(r.returncode == 0, f"parity {extra or 'plain'}:\n{tail(r.stdout + r.stderr)}")
+
+
+def step_stop(s):
+    """ws stop removes the container and keeps the volumes; a second stop is harmless."""
+    if s.state() is None:
+        s.ws("ws", "start", timeout=900)
+    s.ws("ws", "stop", timeout=300)
+    expect(s.state() is None, f"container still there ({s.state()})")
+    vols = run(["docker", "volume", "ls", "-q", "--filter", f"name=ws{s.n}"]).stdout.split()
+    expect(vols, f"ws stop removed ws{s.n}'s volumes")
+    s.ws("ws", "stop", timeout=60)
+
+
+def step_drop(s):
+    """ws drop of a wsN removes its container and keeps its volumes and every image (only with --drop)."""
+    if s.n == 0:
+        raise Skip("ws drop of ws0 removes the image starts use; the suite does not")
+    images = run(["docker", "images", "penpotapp/devenv", "-q"]).stdout.split()
+    if s.state() is None:
+        s.ws("ws", "start", timeout=900)
+    s.ws("ws", "drop", timeout=300)
+    expect(s.state() is None, f"ws drop left the container ({s.state()})")
+    vols = [v for v in run(["docker", "volume", "ls", "-q"]).stdout.split() if re.search(rf"_ws{s.n}_", v)]
+    expect(vols, f"ws drop removed ws{s.n}'s volumes")
+    expect(run(["docker", "images", "penpotapp/devenv", "-q"]).stdout.split() == images, "ws drop removed images")
+
+
+STEPS = [
+    ("cli", step_cli, []),
+    ("start", step_start, []),
+    ("ready", step_ready, ["start"]),
+    ("status", step_status, ["ready"]),
+    ("web", step_web, ["ready"]),
+    ("scripts", step_scripts, ["ready"]),
+    ("svc", step_svc, ["ready"]),
+    ("exec", step_exec, ["start"]),
+    ("cache", step_cache, ["ready"]),
+    ("selection", step_selection, ["start"]),
+    ("serve", step_serve, ["selection"]),
+    ("worktrees", step_worktrees, ["start"]),
+    ("agent", step_agent, ["start"]),
+    ("parity", step_parity, []),
+    ("stop", step_stop, []),
+    ("drop", step_drop, ["stop"]),
+]
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="devenv-system", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--ws", type=int, help="the workspace slot to take over")
+    p.add_argument("--repo", help="the slot's Penpot checkout")
+    p.add_argument("--pdv", default=str(ROOT / "pdv"), help="the pdv to run (default: this repository's ./pdv)")
+    p.add_argument("--replace", action="store_true", help="also when the workspace is running")
+    p.add_argument("--keep", action="store_true", help="leave the workspace running at the end")
+    p.add_argument("--only", help="run only these steps (comma-separated), with no prerequisites")
+    p.add_argument("--skip", help="leave these steps out (comma-separated)")
+    p.add_argument("--drop", action="store_true", help="also check ws drop at the end (not on ws0)")
+    p.add_argument("--list", action="store_true", help="list the steps and exit")
+    args = p.parse_args(argv)
+
+    if args.list:
+        for name, fn, needs in STEPS:
+            print(f"{name:<10} {fn.__doc__}" + (f"  (after {', '.join(needs)})" if needs else ""))
+        return 0
+    if args.ws is None or not args.repo:
+        raise Usage("--ws and --repo are required")
+    known = {name for name, _, _ in STEPS}
+    only = set(args.only.split(",")) if args.only else None
+    skip = set(args.skip.split(",")) if args.skip else set()
+    for name in (only or set()) | skip:
+        if name not in known:
+            raise Usage(f"no step {name}; see --list")
+    if not args.drop:
+        skip.add("drop")
+    if args.keep:
+        skip |= {"stop", "drop"}
+
+    s = System(args)
+    if not (s.repo / "manage.sh").is_file():
+        raise Usage(f"{s.repo} is not a Penpot checkout")
+    if s.state() == "running" and not args.replace:
+        raise Usage(f"ws{s.n} is running; the suite removes its container. Use a slot nobody is using, "
+                    "or pass --replace")
+    if s.state() is not None and (only is None or "start" in only):
+        s.pdv("ws", "stop", "--ws", str(s.n), timeout=300, check=False)
+
+    print(f"devenv-system: ws{s.n}, {s.repo}, pdv {s.pdv_path}, image tag {os.environ.get('DEVENV_TAG') or 'latest'}")
+    done, failed = set(), []
+    total = time.time()
+    for name, fn, needs in STEPS:
+        if (only is not None and name not in only) or name in skip:
+            continue
+        missing = [n for n in needs if only is None and n not in done and n not in skip]
+        if missing:
+            print(f"skip {name}: after failed {', '.join(missing)}")
+            continue
+        t = time.time()
+        try:
+            note = fn(s)
+            done.add(name)
+            print(f"ok   {name} ({time.time() - t:.0f}s)" + (f": {note}" if note else ""), flush=True)
+        except Skip as e:
+            done.add(name)
+            print(f"skip {name}: {e}", flush=True)
+        except Fail as e:
+            failed.append(name)
+            print(f"FAIL {name} ({time.time() - t:.0f}s): {e}", flush=True)
+        except Exception as e:  # a bug in the step itself, or output it did not expect
+            failed.append(name)
+            print(f"FAIL {name} ({time.time() - t:.0f}s): {type(e).__name__}: {e}", flush=True)
+    if not args.keep and s.state() is not None and "stop" not in skip:
+        s.pdv("ws", "stop", "--ws", str(s.n), timeout=300, check=False)
+    print(f"devenv-system: {len(failed)} failed{': ' + ', '.join(failed) if failed else ''}, "
+          f"{time.time() - total:.0f}s")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Usage as e:
+        print(f"devenv-system: {e}", file=sys.stderr)
+        sys.exit(2)

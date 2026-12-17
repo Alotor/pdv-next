@@ -139,5 +139,37 @@ class PlainStartFlagsTest(unittest.TestCase):
         self.assertEqual(opened, ["frontend watch", "frontend storybook", "exporter", "backend", "mcp"])
 
 
+class McpFlagSelectionTest(unittest.TestCase):
+    """The flag brings the mcp service to any start with services, from the shell or the file; never to none."""
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def opened(self, *args, env=None, config_text=None):
+        from .test_ws_start import opened
+        if config_text:
+            cfg = self.box.root / "xdg" / "pdv"
+            cfg.mkdir(parents=True, exist_ok=True)
+            (cfg / "config.toml").write_text(config_text)
+            self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1", *args,
+                                      env={**self.box.env, **(env or {})})
+        self.assertEqual(status, 0, err)
+        return opened(r)
+
+    def test_no_services_stays_empty_with_the_flag_in_the_shell(self):
+        self.assertEqual(self.opened("--no-services", env={"PENPOT_FLAGS": "enable-mcp"}), [])
+
+    def test_the_configured_flag_adds_mcp_to_a_selection(self):
+        self.assertEqual(self.opened("--services", "backend", config_text='[defaults]\nflags = ["enable-mcp"]\n'),
+                         ["backend", "mcp"])
+
+    def test_the_shell_flag_adds_mcp_to_a_selection(self):
+        self.assertEqual(self.opened("--services", "backend", env={"PENPOT_FLAGS": "enable-mcp"}),
+                         ["backend", "mcp"])
+
+
 if __name__ == "__main__":
     unittest.main()

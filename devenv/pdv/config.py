@@ -463,8 +463,10 @@ def resolve_flags(dev: DeveloperConfig, n: int, *,
                   environ: Mapping[str, str] | None = None) -> tuple[Setting, bool]:
     """Joined Penpot flags for one workspace.
 
-    Returns (setting, configured). `configured` is true when a flags key or the
-    mcp service (or --agentic) contributes, so config.js may be taken over.
+    Returns (setting, configured). `configured` is true when a flags key of
+    config.toml contributes, so config.js may be taken over. The mcp service
+    (or --agentic) adds enable-mcp to the words, and leaves a hand-written
+    config.js to `config_js.add_words`.
     """
     from . import profiles
 
@@ -496,7 +498,6 @@ def resolve_flags(dev: DeveloperConfig, n: int, *,
         if "enable-mcp" not in words:
             words.append("enable-mcp")
         parts.append("mcp")
-        configured = True
 
     env_words = environ.get("PENPOT_FLAGS", "").split()
     if env_words:

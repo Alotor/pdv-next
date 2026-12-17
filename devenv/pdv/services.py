@@ -11,13 +11,14 @@ Status: a missing window is `stopped`. A live window is `starting` /
 Ensure waits on readiness for every known service.
 """
 
+import shlex
 import time
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import devenv_dir, locks, logs, readiness, recipes, tmux
+from . import config_env, devenv_dir, locks, logs, readiness, recipes, tmux
 from .command import PdvError
 from .docker import Docker
 from .shell import DockerShell, Shell
@@ -220,15 +221,17 @@ def plain(environ: Mapping[str, str], agentic: bool) -> list[str]:
 
 def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
                   names: list[str], source: Path | None = None,
-                  first_in_shell: bool = False) -> None:
+                  first_in_shell: bool = False, once: list[tuple[str, str]] = ()) -> None:
     """Open the services' windows in a new session, as `pdv svc start` does.
 
     With `first_in_shell`, the first service takes the session's first window,
-    as in the image's start, instead of a window after a `shell` one.
+    as in the image's start, instead of a window after a `shell` one. `once` are
+    variables for these windows only, not the session: a later start does not see them.
     """
     shell = DockerShell(docker, container)
     created = tmux.ensure_session(shell, env)
-    started = start(shell, names, dict(env), source=source, first_in_shell=first_in_shell and created)
+    started = start(shell, names, dict(env), source=source, first_in_shell=first_in_shell and created,
+                    once=once)
     if started:
         tmux.select_window(shell, SERVICE_TO_WINDOW[started[0]])
 
@@ -340,6 +343,11 @@ def _windows_by_service(shell: Shell) -> dict[str, tmux.Window] | None:
     return by_service
 
 
+def windows_by_service(shell: Shell) -> dict | None:
+    """The services that have a window; None when there is no session."""
+    return _windows_by_service(shell)
+
+
 def stop(shell: Shell, names: list[str]) -> list[str]:
     """Kill the tmux windows for `names` (and dependents). Returns what was stopped."""
     names = require_known(names)
@@ -376,12 +384,39 @@ def stop(shell: Shell, names: list[str]) -> list[str]:
     return stopped
 
 
+# Where the frontend watch runs while `pdv serve --watcher` has moved it to another
+# checkout: that checkout's container path. No file: the workspace's own checkout.
+WATCH_RECORD = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/run/frontend.checkout"
+# What runs on the frontend's shadow-cljs server, and so cannot start while it watches elsewhere.
+ON_FRONTEND_SERVER = ("storybook", "frontend-tests")
+
+
+def recorded_watch(shell: Shell) -> str | None:
+    """The checkout the frontend watch was moved to, while it is still there; None for the workspace's own."""
+    r = shell.exec("cat", WATCH_RECORD, capture=True)
+    path = r.stdout.strip() if r.ok else ""
+    if not path or path == devenv_dir.CONTAINER_PENPOT:
+        return None
+    return path if shell.exec("test", "-e", f"{path}/.git", capture=True).ok else None
+
+
+def record_watch(shell: Shell, checkout: str | None) -> None:
+    """Record where the frontend watch runs; None: the workspace's own checkout."""
+    if checkout is None or checkout == devenv_dir.CONTAINER_PENPOT:
+        shell.exec("rm", "-f", WATCH_RECORD, capture=True)
+    else:
+        shell.exec("sudo", "-EH", "-u", "penpot", "bash", "-c",
+                   f'mkdir -p "$(dirname {WATCH_RECORD})" && printf "%s\\n" "$1" > {WATCH_RECORD}',
+                   "pdv", checkout, capture=True)
+
+
 def start(shell: Shell, names: list[str],
           environ: dict[str, str] | None = None,
           source: Path | None = None,
           locked: bool = False,
           first_in_shell: bool = False,
-          frontend_checkout: str | None = None) -> list[str]:
+          frontend_checkout: str | None = None,
+          once: list[tuple[str, str]] = ()) -> list[str]:
     """Open tmux windows for stopped services and send their start lines. Returns started names.
 
     Needs are started first (storybook → frontend). Exporter pipes both panes
@@ -391,12 +426,24 @@ def start(shell: Shell, names: list[str],
     watch another checkout, by its container path.
     """
     names = with_needs(names)
-    environ = environ or {}
+    # The session's own settings, as its start resolved them, before the caller's:
+    # Serena's context, and the environment of a session that must be created again.
+    saved = config_env.session_settings(shell)
+    environ = {**(environ or {}), **dict(saved)}
     if source is not None:
         devenv_dir.ensure_layout(source)
         recipes.install(source)
-    tmux.ensure_session(shell)
+    tmux.ensure_session(shell, saved)
     by_service = _windows_by_service(shell) or {}
+    # A frontend started while `pdv serve --watcher` has the watch elsewhere starts there,
+    # so svc start, ensure and restart keep it where nginx serves from.
+    if frontend_checkout is None and "frontend" in names and "frontend" not in by_service:
+        frontend_checkout = recorded_watch(shell)
+    away = frontend_checkout or (recorded_watch(shell) if "frontend" in by_service else None)
+    blocked = [n for n in names if n in ON_FRONTEND_SERVER and n not in by_service]
+    if away and blocked:
+        raise PdvError(f"{', '.join(blocked)} runs on the frontend's shadow-cljs server, which watches "
+                       f"{away}; `pdv serve penpot` brings the watch back, and storybook with it")
 
     started = []
     for name in names:
@@ -412,7 +459,8 @@ def start(shell: Shell, names: list[str],
             if not opened:
                 raise PdvError(f"could not create the tmux window for {name}")
             logs.rotate_and_pipe(shell, name, window, pane=0)
-            for line in start_lines(name, environ, source, frontend_checkout):
+            exports = [f"export {k}={shlex.quote(v)}" for k, v in once]
+            for line in exports + start_lines(name, environ, source, frontend_checkout):
                 if not tmux.send_line(shell, window, line):
                     raise PdvError(f"could not send start commands to {name}")
             if name == "exporter":

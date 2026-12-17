@@ -169,7 +169,7 @@ def main(argv: list[str], environ: Mapping[str, str], code_dir: Path | None = No
     if runner is not None:
         ctx.run = runner
     try:
-        if ctx.in_container and cmd.path[0] in ("ws", "image"):
+        if ctx.in_container and cmd.path[0] in ("ws", "image", "agent"):
             raise PdvError(
                 f"`pdv {' '.join(cmd.path)}` only runs on the host "
                 "(no Docker CLI inside the container)",

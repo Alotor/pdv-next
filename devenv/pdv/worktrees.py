@@ -12,7 +12,7 @@ import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import config_js, image
+from . import config_js, devenv_dir, image
 from .command import PdvError
 from .context import copy_number
 
@@ -73,13 +73,37 @@ def git(ctx, *args: str, cwd: Path):
     return ctx.run(["git", "-C", str(cwd), *args], capture=True)
 
 
-def layout(ctx) -> Layout:
-    """The checkout whose worktrees pdv acts on, and its workspace; from a worktree, its checkout's."""
-    r = git(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=ctx.checkout)
-    if not r.ok:
-        raise PdvError(f"{ctx.checkout} is not a git checkout: {r.stderr.strip()}")
-    main = Path(r.stdout.strip()).parent.resolve()
+def layout(ctx, ws=None) -> Layout:
+    """The checkout whose worktrees pdv acts on, and its workspace; from a worktree, its checkout's.
+
+    With `ws`, the checkout of that workspace, as `--ws` names it in the other commands.
+    """
+    if ws is not None:
+        n = ctx.ws(ws)
+        source = ctx.instance(n).source_path
+        if not source.is_dir():
+            raise PdvError(f"ws{n} has no checkout at {source}")
+        return Layout(main_checkout(ctx, source), n)
+    main = main_checkout(ctx, ctx.checkout)
     return Layout(main, copy_number(main, ctx.workspaces_dir) or 0)
+
+
+def main_checkout(ctx, path: Path) -> Path:
+    """The checkout a worktree belongs to, or `path`'s own checkout.
+
+    The common git directory's parent, unless that directory names its work
+    tree in `core.worktree`, as a submodule's does (its `.git` is a file and the
+    directory sits in the superproject's `.git/modules/`); `git worktree list`
+    names the directory itself there.
+    """
+    r = git(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=path)
+    if not r.ok:
+        raise PdvError(f"{path} is not a git checkout: {r.stderr.strip()}")
+    common = Path(r.stdout.strip())
+    tree = ctx.run(["git", f"--git-dir={common}", "config", "--get", "core.worktree"], capture=True)
+    if tree.ok and tree.stdout.strip():
+        return (common / tree.stdout.strip()).resolve()
+    return common.parent.resolve()
 
 
 def git_version(text: str) -> tuple[int, int] | None:
@@ -97,6 +121,14 @@ def check_git(ctx, lay: Layout) -> None:
     One relative worktree makes an older git refuse the whole repository.
     """
     need = f"worktrees with relative paths need git {MIN_GIT[0]}.{MIN_GIT[1]} or later"
+    if ctx.in_container:
+        # This git is the container's; the host's cannot be asked from here.
+        found = git_version(ctx.run(["git", "--version"], capture=True).stdout)
+        if found is None or found < MIN_GIT:
+            raise PdvError(f"this container has {show(found)}; {need} on both sides. "
+                           "Start the workspace from an image with a newer git (DEVENV_TAG).")
+        print(f"note: the host's git must be {MIN_GIT[0]}.{MIN_GIT[1]} or later too; pdv cannot check it from here")
+        return
     host = git_version(ctx.run(["git", "--version"], capture=True).stdout)
     if host is None or host < MIN_GIT:
         raise PdvError(f"the host has {show(host)}; {need}")
@@ -183,6 +215,8 @@ def prepare(ctx, lay: Layout, path: Path) -> list[str]:
     """Gives the worktree the checkout's pnpm store and what the checkout has built; one note per step."""
     (lay.checkout / STORE).mkdir(exist_ok=True)
     link_store(path)
+    # The stamps and logs pdv writes in the worktree's .devenv/ stay out of git status.
+    devenv_dir.ensure_ignore(path)
     notes = [f"pnpm installs from the checkout's store, {lay.checkout / STORE}"]
     flags = lay.checkout / config_js.PATH
     if flags.is_file():
@@ -220,8 +254,11 @@ def parse_list(text: str) -> list[dict]:
 def serving(ctx, lay: Layout) -> tuple[str | None, str | None]:
     """The container paths nginx serves and the frontend watch runs in; None for each it cannot say."""
     from . import serve, services
-    from .shell import DockerShell
+    from .shell import DockerShell, LocalShell
 
+    if ctx.in_container:
+        shell = LocalShell(ctx.run, ctx.environ)
+        return serve.served(shell), services.watched_checkout(shell)
     container = ctx.instance(lay.n).container
     if ctx.docker.state(container) != "running":
         return None, None

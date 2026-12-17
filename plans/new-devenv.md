@@ -1008,8 +1008,10 @@ one list feeds both, as in the production compose file, where one
   the frontend service starts. The file's other lines are kept, as the
   production image's entrypoint does. A `penpotFlags` line written by
   hand is left alone until the configuration says something about
-  flags: with no `flags` key in any layer and no service that brings a
-  flag, the devenv does not touch it. The first time it takes the line
+  flags: with no `flags` key in any layer, the devenv does not take it
+  over. A service that brings a flag, the mcp service's `enable-mcp`,
+  adds its word to the hand-written line and keeps the others (D58).
+  The first time the configuration takes the line
   over, it keeps the old file as `config.js.bak` and prints the words
   the configuration does not carry, to add to the `flags` key. The line
   it writes ends with a comment that marks it as managed, which is how
@@ -3972,7 +3974,7 @@ devenv image, and stays on the reference and rootless machines.
 | `manage.sh` | Frozen. Its release builds stay; its devenv commands point to `pdv` for one release once `pdv` covers them, then go (item 3.9, D22). |
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
 | The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
-| Cache clears on start | Penpot's scripts keep clearing; pdv's watch scripts read `PENPOT_DEVENV_CLEAN_CACHE` (`always`, `auto`, `never`), and pdv sets `auto` (D47, D53). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. |
+| Cache clears on start | Penpot's scripts keep clearing; pdv's watch scripts read `PENPOT_DEVENV_CLEAN_CACHE` (`always`, `auto`, `never`), and pdv sets `auto` (D47, D53). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. `--clean` and `--no-clean` apply to the windows of the start they are given to; later starts in the session go back to its mode (D58). |
 | Changes to Penpot's scripts | None: pdv carries them, in watch scripts it installs in `.devenv/bin/` and runs while the branch's watch recipe is develop's; a branch whose recipe differs runs its own. They read `PENPOT_DEVENV_*` variables whose default is develop's behaviour; pdv sets them. `ref/penpot` follows develop (D53, superseding D43). |
 | Image release | One image with every phase's image changes, built and released at the end of the plan (D48). |
 | Selective start | pdv opens every start's windows from the host, with the code of `pdv svc start`; a plain start opens the image's four, the first in the session's first window (D52, D53). |
@@ -3987,7 +3989,7 @@ devenv image, and stays on the reference and rootless machines.
 | tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with `ref/pdv`, is not taken now. |
 | Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file, only each compile's duration, recorded when a log is read. States `stopped`, `installing`, `starting`, `ready`, `failed`; a table for people, JSON for tools; exit 1 only when something failed or the workspace is down (sections 5.4, 5.5; D29). |
 | Branch changes | `pdv svc status` names the services whose dependency or environment files changed since they started. Nothing restarts by itself. |
-| Penpot flags | One list for backend and frontend, from a `flags` key in every layer and in profiles, edited by hand. The devenv's backend flags stay in `_env` as the base. `config.js` is written from the list once a layer sets flags; until then a hand-written line is left alone. No picker. |
+| Penpot flags | One list for backend and frontend, from a `flags` key in every layer and in profiles, edited by hand. The devenv's backend flags stay in `_env` as the base. `config.js` is written from the list once a layer sets flags; until then a hand-written line is left alone, but for the word a service brings (`enable-mcp`), added to it (D58). The flag brings its service to any start with services, never to `--no-services` (D58). No picker. |
 | Host requirements | Python 3.11 for `pdv`, from phase 2; git 2.48 or later for worktrees (phase 4G, D55). Nothing else new. |
 | The developer's file | `~/.config/pdv/config.toml`, outside every checkout; workdir mode and the opencode configuration are keys of it as well as flags (D23). |
 | What starts by default | The same services as today, on every workspace. Fewer services through `--services`, later profiles. Memory and compile improvements apply to everyone. |

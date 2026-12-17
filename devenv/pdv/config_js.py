@@ -57,6 +57,31 @@ def ensure(workspace: Path, penpot_flags: str, agentic: bool) -> Path | None:
     return path
 
 
+def add_words(workspace: Path, words: list[str]) -> list[str]:
+    """Add `words` to an existing config.js's flags line, keeping every word it has; returns those added.
+
+    A hand-written file stays hand-written: nothing is taken over or backed up.
+    """
+    path = workspace / PATH
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    match = _FLAGS_LINE.search(text)
+    if not match:
+        return []
+    have = match.group("value").split()
+    added = [w for w in words if w not in have]
+    if not added:
+        return []
+    value = _escape(" ".join(have + added))
+    # Only the quoted value changes; what follows it, the line's end included, stays.
+    tmp = path.with_name(f".config.js.{os.getpid()}.tmp")
+    tmp.write_text(text[:match.start("value")] + value + text[match.end("value"):])
+    tmp.replace(path)
+    return added
+
+
 def apply(workspace: Path, penpot_flags: str, *, configured: bool,
           agentic: bool = False) -> ApplyResult:
     """Apply resolved flags to config.js.

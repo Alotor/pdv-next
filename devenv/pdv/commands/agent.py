@@ -110,22 +110,26 @@ def run(ctx, args):
     ensure_servers(ctx, inst, workspace)
     mcp_flag_note(inst, workspace)
 
+    # From a worktree of the workspace's checkout, the agent works in that worktree,
+    # with the checkout's MCP files: the servers are the workspace's.
+    cwd = ctx.worktree if ctx.worktree is not None and workspace == ctx.checkout.resolve() else workspace
+    configured = str(workspace / config) if cwd != workspace else config
     env = dict(ctx.environ)
     for key in ("PDV_CHECKOUT", "PDV_FOUND_BY", "PDV_DEVENV_DIR"):
         env.pop(key, None)
     if client == "claude":
         # One value with =: Claude's --mcp-config takes several, and would take a prompt after it.
-        argv = [exe, f"--mcp-config={config}", *passthrough]
+        argv = [exe, f"--mcp-config={configured}", *passthrough]
     elif client == "opencode":
         argv = [exe, *passthrough]
-        env["OPENCODE_CONFIG"] = config
+        env["OPENCODE_CONFIG"] = configured
     elif client == "vscode":
-        argv = [exe, str(workspace), *passthrough]
+        argv = [exe, str(cwd), *passthrough]
     else:
         env["PENPOT_MCP_PORT"] = str(inst.ports.mcp)
         env["SERENA_MCP_PORT"] = str(inst.ports.serena)
         argv = [exe, *codex_overrides(ctx, workspace, env), *passthrough]
-    ctx.run.exec(argv, env=env, cwd=workspace)
+    ctx.run.exec(argv, env=env, cwd=cwd)
     return 0
 
 

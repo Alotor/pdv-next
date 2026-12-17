@@ -1542,3 +1542,44 @@ but not `.git/info/exclude` sees them too. `git clean -ffdx` in the checkout rem
 - `/.worktrees/` in Penpot's `.gitignore` and a skip in its two
   scripts: Penpot gets no devenv changes (D53). They make a small pull
   request of their own if the walk into the worktrees proves a problem.
+
+
+## D58. What the live system suite and its review changed
+
+Date: 2026-12-17. Where: `scripts/devenv-system`; `devenv/pdv/`
+(`services.py`, `serve.py`, `worktrees.py`, `context.py`, `config.py`,
+`config_js.py`, `config_env.py`, `last_start.py`, `runner.py`, the
+`ws start`, `ws stop`, `ws drop`, `ws exec`, `svc restart`, `serve` and
+`wt` commands, `scripts/frontend-watch`, `scripts/frontend-build`);
+`new-devenv.md` sections 5 and 8; the READMEs.
+
+`scripts/devenv-system` runs every pdv command against a real workspace
+slot, in order, and a review of the code and docs went with its first
+runs. What they found, and the rule each fix follows:
+
+| Found | Now |
+|---|---|
+| pdv's `.devenv/.gitignore` showed in `git status`; a fresh worktree had "uncommitted changes" (its stamps), so `wt rm` needed `--force` | The file ignores itself, and every checkout pdv writes into, a worktree or a `~/workdir` checkout, gets one. |
+| `pdv wt` from a submodule checkout put worktrees in the superproject's `.git/modules/` | The checkout is git's `core.worktree` when the common directory names one, its parent otherwise. |
+| pdv run inside `<C>/.worktrees/NAME` acted on ws0 | It acts on C's workspace; `pdv agent` runs the client in that worktree. A worktree a `wsN` slot links to stays a workspace of its own. |
+| `svc restart frontend` left storybook stopped; `--clean storybook` cleared the cache of the running frontend | A restart starts again what its stop took down; the frontend's cache is cleared only while the frontend is down. |
+| A frontend start while `pdv serve --watcher` had the watch elsewhere took it home, nginx still serving the other checkout; a failed `--watcher` left it half-moved; a restarted container could serve a removed checkout | The watch's checkout is recorded in `.devenv/run/frontend.checkout`, and every frontend start follows it; storybook waits for `pdv serve penpot`. A failed move goes back. `ws start` makes nginx's choice and the record agree. |
+| Storybook and the frontend wrote the icon sprites at once at a start, and storybook stayed failed | pdv's storybook watch waits for the frontend's shadow-cljs server, and tries its assets twice; it copies develop's `watch:storybook`, which the recipe check covers. |
+| `--clean` lasted for the whole tmux session | It goes to the windows of that start only. |
+| `config.toml` settings missed `ws exec` and `pdv serve`'s build; `config.env` had no reader; a session `svc start` recreated had no settings; Serena restarted with the host's context | Both commands read the file's settings. `config.env` also holds Serena's settings and the workspace's name, and every service start reads it. |
+| The mcp flag added the service to `--no-services` from the shell, and not to a selection from `config.toml`; `--agentic` took over a hand-written `config.js` | The resolved flag adds mcp to any start with services, never to none; the service adds `enable-mcp` to a hand-written line, keeping its words. |
+| Kept options could not be dropped, and an error about one came before the line that names them | The line comes first; a new selection drops a kept `--backend-uri`; `--fresh` keeps none. The record names its container's id, and `ws stop` deletes it. |
+| A missing program gave a traceback; `wt` called Docker inside the container; `[ws0]` named every workspace there | pdv's error, status 127; `wt` asks the container's own git and nginx; the name comes from `config.env`, and `--ws` is ignored with a note. `pdv agent` is host-only. |
+| `ws drop` removed every image tag, a local build too, and exited 0 when it could not | It removes `DEVENV_TAG`'s, names the tags it keeps, and fails when the removal does. |
+| The shared infra stopped only with ws0 | The stop that leaves no workspace running stops it, as section 8 says. |
+| `PENPOT_DEVENV_WASM_BUILD` meant different things in the two scripts | The same three values in both: `true`, `auto`, `false`; the watch defaults to `true`, the one-off build to `auto`. |
+| `pdv wt` had no `--ws` | It has. |
+
+**Why.** Each was a behaviour a user would not guess from the command or
+its help, or a state left half-changed; the rule chosen in each case is
+the one the command's help or section 8 already promised.
+
+**Left out.**
+- Storybook's `debug-storybook.log` in `frontend/`: Penpot's ignore
+  rules should cover it; a fix for Penpot, not pdv.
+- Stopping an idle `--watcher` by itself (D54).

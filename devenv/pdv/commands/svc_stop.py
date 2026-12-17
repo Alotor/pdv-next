@@ -33,7 +33,8 @@ COMMAND = Command(
     path=("svc", "stop"),
     summary="stop services by closing their tmux windows",
     description="Stop one or more services in a running workspace by killing their tmux windows.\n"
-                "Stopping frontend also stops storybook. Returns immediately.",
+                "Stopping frontend also stops storybook and frontend-tests, which run on its\n"
+                "shadow-cljs server. Returns immediately.",
     run=run,
     arguments=arguments,
     order=2,

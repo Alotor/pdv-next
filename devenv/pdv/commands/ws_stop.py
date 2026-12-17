@@ -1,6 +1,6 @@
 """`pdv ws stop`: stop and remove workspace containers, keeping their volumes."""
 
-from .. import infra
+from .. import infra, last_start
 from ..command import Command, PdvError, add_ws
 
 
@@ -11,6 +11,8 @@ def arguments(parser):
 
 def stop(ctx, n: int) -> None:
     ctx.docker.compose(ctx.compose_instance(n, "down", "-t", "2"))
+    # The container is gone, and its options with it.
+    last_start.forget(ctx.environ, ctx.instance(n).container)
 
 
 def run(ctx, args):
@@ -25,11 +27,13 @@ def run(ctx, args):
         return 0
 
     n = ctx.ws(args.ws)
-    if n in docker.workspaces(running_only=False):
+    stopped = n in docker.workspaces(running_only=False)
+    if stopped:
         stop(ctx, n)
     else:
         print(f"[ws{n}] has no container.")
-    if n == 0 and not docker.workspaces(running_only=True):
+    # The stop that leaves no workspace running stops the shared infra, whichever workspace it was.
+    if (stopped or n == 0) and not docker.workspaces(running_only=True):
         infra.down(ctx, docker)
     return 0
 
@@ -38,7 +42,7 @@ COMMAND = Command(
     path=("ws", "stop"),
     summary="stop a workspace, running or not; volumes are kept",
     description="Stop a workspace and remove its container, also when it is already stopped; its volumes\n"
-                "are kept. Stopping ws0 also stops the shared infra when no other workspace runs.",
+                "are kept. The stop that leaves no workspace running also stops the shared infra.",
     run=run,
     arguments=arguments,
     order=2,

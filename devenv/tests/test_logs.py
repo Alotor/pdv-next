@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -79,6 +80,19 @@ class DevenvLayoutTest(unittest.TestCase):
             text = (source / ".devenv" / ".gitignore").read_text()
             self.assertIn("logs/", text)
             self.assertIn("locks/", text)
+
+    def test_git_sees_nothing_pdv_writes(self):
+        """The ignore file ignores itself, so a checkout pdv starts stays clean."""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            devenv_dir.ensure_layout(source)
+            for rel in ("logs/frontend.log", "run/frontend-shadow.stamp", "bin/frontend-watch", "config.env"):
+                (source / ".devenv" / rel).parent.mkdir(parents=True, exist_ok=True)
+                (source / ".devenv" / rel).write_text("x")
+            status = subprocess.run(["git", "-C", str(source), "status", "--porcelain", "-uall"],
+                                    capture_output=True, text=True, check=True).stdout
+            self.assertEqual(status, "")
 
 
 class SvcLogsTest(unittest.TestCase):

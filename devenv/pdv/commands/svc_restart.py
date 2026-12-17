@@ -19,10 +19,11 @@ def run(ctx, args):
         stopped = services.stop(shell, wanted)
         cleared: list[str] = []
         if args.clean:
-            # Clear for the services the caller named (and their needs' caches
-            # when those services are in the restart set).
-            cleared = clean.clear_for(shell, wanted)
-        started = services.start(shell, wanted, ctx.environ, source=inst.source_path)
+            running = set(services.windows_by_service(shell) or {})
+            cleared = clean.clear_for(shell, wanted, running)
+        # What the stop took down with them (storybook and the tests with the frontend) comes back too.
+        again = wanted + [name for name in stopped if name not in wanted]
+        started = services.start(shell, again, ctx.environ, source=inst.source_path)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 
@@ -45,9 +46,11 @@ COMMAND = Command(
     path=("svc", "restart"),
     summary="stop then start services (optionally clearing caches)",
     description="Restart one or more services: stop their tmux windows, optionally clear\n"
-                "compile caches (--clean), then start again. Needs and dependents follow\n"
-                "start/stop. Until Penpot keeps caches by default, a frontend restart still\n"
-                "clears via watch:app even without --clean.",
+                "compile caches (--clean), then start again. Stopping the frontend also stops\n"
+                "storybook and frontend-tests; the restart starts them again. Without --clean\n"
+                "the caches follow PENPOT_DEVENV_CLEAN_CACHE (pdv sets auto: kept while the\n"
+                "dependencies are the same). Storybook's cache is the frontend's: --clean on\n"
+                "storybook alone keeps it while the frontend runs.",
     run=run,
     arguments=arguments,
     order=3,

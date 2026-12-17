@@ -4,7 +4,8 @@ import os
 import time
 from pathlib import Path
 
-from .. import agents, config_env, config_js, image, infra, last_start, profiles, remote_backend, rootless, services, settings, tmux, workspace, worktrees
+from .. import (agents, config_env, config_js, devenv_dir, image, infra, last_start, profiles, recipes,
+               remote_backend, rootless, serve, services, settings, tmux, workspace, worktrees)
 from ..command import Command, PdvError, add_ws
 from ..config import DeveloperConfig
 from ..shell import DockerShell
@@ -52,11 +53,15 @@ def arguments(parser):
                         help="environment variable for the session; repeatable")
     parser.add_argument("--recreate", action="store_true",
                         help="remove the container first, running or not; volumes are kept")
+    parser.add_argument("--fresh", action="store_true",
+                        help="take only this start's options, not those the container was started with")
     clean = parser.add_mutually_exclusive_group()
     clean.add_argument("--clean", dest="clean", action="store_const", const="always",
-                       help="clear the frontend's caches and rebuild wasm at this start")
+                       help="clear the compile caches (the frontend's, the exporter's, the renderer's "
+                            "build) for the windows this start opens; later starts keep them again")
     clean.add_argument("--no-clean", dest="clean", action="store_const", const="never",
-                       help="keep the frontend's caches at this start")
+                       help="keep the compile caches for the windows this start opens, even after a "
+                            "dependency change")
 
 
 def resolve_start(args, environ, dev_config=None,
@@ -106,9 +111,6 @@ def resolve_start(args, environ, dev_config=None,
             remote_flag = False
     # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
     names = services.with_needs(services.with_agentic(names, args.agentic))
-    # The MCP flag brings the mcp service, as it does for a start with no selection.
-    if "enable-mcp" in environ.get("PENPOT_FLAGS", "").split() and "mcp" not in names:
-        names.append("mcp")
     if uri and "backend" in names:
         raise PdvError("--backend-uri cannot be combined with a local backend; "
                        "omit backend (--without backend / leave it out of --services) "
@@ -147,16 +149,12 @@ def session_env(args, environ, selected: list[str] | None = None,
         env.append((services.VARIABLE, services.encode(selected)))
     env += [(k, v) for k, v in environ.items()
             if k.startswith(FORWARDED_PREFIXES) and k not in (services.VARIABLE, "PENPOT_FLAGS")]
-    if args.clean:
-        env.append(("PENPOT_DEVENV_CLEAN_CACHE", args.clean))
-    # Flag wins over [frontend] clean_cache from the file.
-    config_pairs = [(k, v) for k, v in (from_config or ())
-                    if not (args.clean and k == "PENPOT_DEVENV_CLEAN_CACHE")]
+    # --clean and --no-clean are for this start's windows only (once_env); the session
+    # keeps [frontend] clean_cache, or pdv's auto, for every later start.
+    config_pairs = list(from_config or ())
     env += config_pairs
     given = parse_env_args(args.env)
-    set_here = ({k for k, _ in given}
-                | ({"PENPOT_DEVENV_CLEAN_CACHE"} if args.clean else set())
-                | {k for k, _ in config_pairs})
+    set_here = {k for k, _ in given} | {k for k, _ in config_pairs}
     env += settings.defaults(environ, set_here)
     env += given
     return env
@@ -246,9 +244,14 @@ def run(ctx, args):
     flag = "" if n == 0 else f" --ws {n}"
     state = docker.state(inst.container)
     reused = []
-    if state is not None and (args.recreate or state != "running"):
+    if state is not None and (args.recreate or state != "running") and not args.fresh:
         # The container is still there: it keeps the options it was started with, unless given again.
-        reused = last_start.fill(args, ctx.environ, last_start.load(ctx.environ, inst.container))
+        kept = last_start.load(ctx.environ, inst.container, docker.container_id(inst.container))
+        reused = last_start.fill(args, ctx.environ, kept)
+        if reused:
+            # Said before anything is checked, so an error about a kept option makes sense.
+            print(f"[{inst.name}] keeping the options it was started with: {' '.join(reused)} "
+                  "(--fresh leaves them)")
     from .. import config as cfg
     selected, backend_uri, profile_name = resolve_start(args, ctx.environ, ctx.config, n)
     flag_setting, flags_configured = cfg.resolve_flags(
@@ -259,6 +262,10 @@ def run(ctx, args):
         environ=ctx.environ,
     )
     penpot_flags = flag_setting.value  # None when nothing contributes
+    # The flag brings the mcp service, from the shell or config.toml alike, to a start
+    # that has services; an empty selection (--no-services) stays empty.
+    if selected and "enable-mcp" in (penpot_flags or "").split() and "mcp" not in selected:
+        selected = selected + ["mcp"]
     # --clean / --no-clean stay in session_env; only file/env layers here.
     from_config = cfg.devenv_pairs(
         ctx.config, n, profile_name=profile_name, environ=ctx.environ)
@@ -324,8 +331,6 @@ def run(ctx, args):
     image_name = image.name(ctx.host.devenv_tag)
     if not docker.image_exists(image_name) and not docker.pull(image_name).ok:
         raise PdvError(f"could not pull {image_name}")
-    if reused:
-        print(f"[{inst.name}] keeping the options it was started with: {' '.join(reused)}")
     network_before = docker.network_id()
     docker.ensure_network()
     reason = recreate_reason(args, docker, inst.container, state, network_before)
@@ -348,7 +353,12 @@ def run(ctx, args):
         print(f"[{inst.name}] took over {config_js.PATH}; previous file kept as "
               f"{config_js.PATH}.bak"
               + (f"; add to flags: {' '.join(js.dropped)}" if js.dropped else ""))
-    config_env.write(inst.source_path, config_env.pairs_from_session(session))
+    if want_mcp and not flags_configured and not js.path:
+        # A hand-written config.js keeps its words and gains the one the mcp service needs.
+        if config_js.add_words(inst.source_path, ["enable-mcp"]):
+            print(f"[{inst.name}] added enable-mcp to {config_js.PATH}'s flags, for the mcp service.")
+    config_env.write(inst.source_path,
+                     config_env.pairs_from_session(session) + [(config_env.WORKSPACE_KEY, inst.name)])
     if needs_infra:
         infra.ensure_up(ctx, docker)
     if want_mcp:
@@ -378,7 +388,7 @@ def run(ctx, args):
         if not docker.update_memory(inst.container, memory_limit).ok:
             print(f"[{inst.name}] warning: could not set memory limit {memory_limit}; "
                   "rootless Docker may lack cgroup delegation")
-    last_start.save(ctx.environ, inst.container, args)
+    last_start.save(ctx.environ, inst.container, args, docker.container_id(inst.container))
     if not wait_until_ready(docker, inst.container):
         raise PdvError(f"[{inst.name}] the container's setup did not finish within 120 s; "
                        f"see docker logs {inst.container}")
@@ -391,10 +401,17 @@ def run(ctx, args):
     for key, value in (("user.name", name), ("user.email", email)):
         if value:
             docker.exec(inst.container, "sudo", "-u", "penpot", "git", "config", "--global", key, value)
+    # nginx's served checkout lives in the container, the watch's record in the checkout: agree them first.
+    devenv_dir.ensure_layout(inst.source_path)
+    recipes.install(inst.source_path)
+    served_note = serve.reconcile(DockerShell(docker, inst.container))
+    if served_note:
+        print(f"[{inst.name}] {served_note}")
     # The session's PENPOT_FLAGS are the resolved ones, config.toml's included, as the image's start read them.
     names = selected if selected is not None else services.plain({**ctx.environ, **dict(session)}, args.agentic)
+    once = [("PENPOT_DEVENV_CLEAN_CACHE", args.clean)] if args.clean else []
     services.start_session(docker, inst.container, session, names, inst.source_path,
-                           first_in_shell=selected is None)
+                           first_in_shell=selected is None, once=once)
     print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:

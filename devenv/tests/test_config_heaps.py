@@ -10,6 +10,11 @@ from .fake import Sandbox
 from .test_ws_start import env_of, fresh_runner, no_session, session_start
 
 
+
+def sent_lines(r):
+    """Every line sent into a window with send-keys."""
+    return [a for argv in r.argvs() if "send-keys" in argv for a in argv]
+
 class HeapsLoadTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()
@@ -102,7 +107,9 @@ frontend.shadow_heap = "1536m"
         r = no_session(fresh_runner())
         status, _, err = self.box.run(r, "ws", "start", "--ws", "1", "--clean")
         self.assertEqual(status, 0, err)
-        self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_CLEAN_CACHE"], "always")
+        # The session keeps the file's mode; --clean is for this start's windows only.
+        self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_CLEAN_CACHE"], "never")
+        self.assertIn("export PENPOT_DEVENV_CLEAN_CACHE=always", sent_lines(r))
 
     def test_env_wins_over_config(self):
         (self.cfg / "config.toml").write_text(

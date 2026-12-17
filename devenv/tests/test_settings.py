@@ -18,6 +18,11 @@ def exec_env(argv):
     return dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "-e")
 
 
+
+def sent_lines(r):
+    """Every line sent into a window with send-keys."""
+    return [a for argv in r.argvs() if "send-keys" in argv for a in argv]
+
 class DefaultsTest(unittest.TestCase):
     def test_the_shadow_cljs_jvms_get_a_limit_and_the_backend_none(self):
         self.assertEqual(dict(settings.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m",
@@ -72,7 +77,9 @@ class WsStartHeapTest(unittest.TestCase):
             self.box.run(r, "ws", "start", "--ws", "1", flag)
             [start] = session_starts(r)
             values = [start[i + 1] for i, a in enumerate(start) if a == "-e" and start[i + 1].startswith(CLEAN)]
-            self.assertEqual(values, [f"{CLEAN}={value}"])
+            # The session keeps auto for later starts; the flag reaches this start's windows.
+            self.assertEqual(values, [f"{CLEAN}=auto"])
+            self.assertIn(f"export {CLEAN}={value}", sent_lines(r))
 
     def test_dash_e_wins_over_the_default(self):
         r = fresh_runner()
@@ -101,6 +108,17 @@ class WsExecHeapTest(unittest.TestCase):
         box, r = Sandbox(), running()
         box.run(r, "ws", "exec", "--ws", "1", "--", "scripts/ci", env={TEST: ""})
         self.assertNotIn("JDK_JAVA_OPTIONS", exec_env(r.find(has("bash", "-c"))[0].argv))
+
+    def test_config_toml_tests_heap_reaches_scripts_ci(self):
+        box, r = Sandbox(), running()
+        cfg = box.root / "xdg" / "pdv"
+        cfg.mkdir(parents=True)
+        (cfg / "config.toml").write_text('[tests]\nheap = "3g"\n')
+        box.env["XDG_CONFIG_HOME"] = str(box.root / "xdg")
+        box.run(r, "ws", "exec", "--ws", "1", "--", "scripts/ci")
+        env = exec_env(r.find(has("bash", "-c"))[0].argv)
+        self.assertEqual(env[TEST], "3g")
+        self.assertEqual(env["JDK_JAVA_OPTIONS"], "-Xmx3g")
 
     def test_exec_leaves_the_service_selection_out(self):
         box, r = Sandbox(), running()
