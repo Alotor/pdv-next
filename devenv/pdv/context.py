@@ -7,13 +7,12 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from . import compose
+from . import compose, config
 from .defaults import load_defaults
 from .docker import Docker
 from .instance import Instance, Ports, bases_from_defaults, parse_ws
 from .runner import Runner
 from .shell import DockerShell, LocalShell, Shell
-
 
 def workspaces_dir(environ: Mapping[str, str]) -> Path:
     """Where the wsN copies live, chosen as manage.sh chooses it."""
@@ -93,6 +92,11 @@ class Context:
     @cached_property
     def docker(self) -> Docker:
         return Docker(self.run)
+
+    @cached_property
+    def config(self) -> config.DeveloperConfig:
+        """Known keys from `~/.config/pdv/config.toml`, if present."""
+        return config.load(self.environ)
 
     @cached_property
     def in_container(self) -> bool:

@@ -77,14 +77,17 @@ class WsStartTest(unittest.TestCase):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "--agentic", env={"PENPOT_FLAGS": "enable-x"})
         env = env_of(session_start(r))
-        self.assertEqual(env["PENPOT_FLAGS"], "enable-x enable-mcp")
+        # mcp from the service, then session PENPOT_FLAGS (env last).
+        self.assertEqual(env["PENPOT_FLAGS"], "enable-mcp enable-x")
         self.assertEqual((env["SERENA_ENABLED"], env["SERENA_CONTEXT"]), ("true", "desktop-app"))
 
     def test_a_missing_config_js_is_written_from_penpot_flags(self):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "--agentic", env={"PENPOT_FLAGS": "enable-x"})
         config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
-        self.assertEqual(config.read_text(), 'var penpotFlags = "enable-x enable-mcp";\n')
+        self.assertEqual(
+            config.read_text(),
+            'var penpotFlags = "enable-mcp enable-x"; // pdv:managed\n')
 
     def test_a_plain_start_writes_config_js_without_mcp(self):
         r = fresh_runner()
@@ -92,12 +95,27 @@ class WsStartTest(unittest.TestCase):
         config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
         self.assertEqual(config.read_text(), 'var penpotFlags = "";\n')
 
-    def test_an_existing_config_js_is_left_alone(self):
+    def test_an_existing_config_js_is_left_alone_without_configured_flags(self):
         config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
         config.parent.mkdir(parents=True)
         config.write_text("// mine\n")
-        self.box.run(fresh_runner(), "ws", "start", "--ws", "1", "--agentic")
+        self.box.run(fresh_runner(), "ws", "start", "--ws", "1")
         self.assertEqual(config.read_text(), "// mine\n")
+
+    def test_agentic_takes_over_a_hand_written_config_js(self):
+        config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
+        config.parent.mkdir(parents=True)
+        config.write_text('var penpotFlags = "enable-old";\n')
+        status, out, err = self.box.run(fresh_runner(), "ws", "start", "--ws", "1", "--agentic")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(
+            config.read_text(),
+            'var penpotFlags = "enable-mcp"; // pdv:managed\n')
+        self.assertEqual(
+            (config.parent / "config.js.bak").read_text(),
+            'var penpotFlags = "enable-old";\n')
+        self.assertIn("config.js.bak", out + err)
+        self.assertIn("enable-old", out + err)
 
     def test_heap_and_cache_settings_reach_the_start_script(self):
         r = fresh_runner()

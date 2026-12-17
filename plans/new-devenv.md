@@ -3654,6 +3654,15 @@ Needs phase 3.
 
 Spike 0.30 first.
 
+**First cuts in pdv-next (not yet the full items above).**
+
+| What shipped | Where | Still open for the full item |
+|---|---|---|
+| Shipped profiles `full` / `frontend` / `backend` / `agent`; `pdv profiles list`; `ws start --profile` / `--with` / `--without` (service lists only) | this branch | `frontend.mode=static` on `backend` |
+| `[defaults] profile` and `[profile.NAME] services` in `~/.config/pdv/config.toml`; custom profiles in `profiles list`; default profile on plain `ws start` | this branch | heaps and other section keys |
+| `[container] workdir` / `opencode_config`; `[ws.N] profile` / `services`; `pdv config [--ws N] [--json]` | this branch | `[container] memory` / `bind` (4B.5); other `[ws.N]` keys |
+| `flags` in `[defaults]` / `[profile.*]` / `[ws.N]` (joined); `config.js` managed rewrite + `.bak`; `.devenv/config.env` written at `ws start` | this branch | Penpot scripts reading `config.env` (behind a variable); heap keys in the file |
+
 **Done when**
 
 | What | How to check |

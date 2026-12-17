@@ -23,7 +23,10 @@ this repository, not in Penpot (D39).
 | `pdv/tmux.py` | The session inside a container: waiting for it, attaching, its windows and panes, piping a pane to a file. |
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
-| `pdv/config_js.py` | `config.js`, written from `PENPOT_FLAGS` when missing. |
+| `pdv/config.py` | The developer's `~/.config/pdv/config.toml`: profiles, flags, `[container]`, `[ws.N]`, and resolve for `pdv config`. |
+| `pdv/profiles.py` | Shipped service profiles for `ws start --profile`. |
+| `pdv/config_js.py` | `config.js`: write when missing, or managed rewrite when flags are configured. |
+| `pdv/config_env.py` | `<workspace>/.devenv/config.env`, written atomically at `ws start`. |
 | `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
 | `pdv/services.py` | The services: their names, windows, start lines and needs; whether a selection runs the branch's start script or pdv opens the windows itself (D49, D52); and the start, stop, status and ensure behind `pdv svc`. |
@@ -58,6 +61,8 @@ this repository, not in Penpot (D39).
 | `pdv/commands/svc_logs.py` | `pdv svc logs` |
 | `pdv/commands/svc_fix_permissions.py` | `pdv svc fix-permissions` |
 | `pdv/commands/agent.py` | `pdv agent` |
+| `pdv/commands/config_show.py` | `pdv config`: resolved settings and their source |
+| `pdv/commands/profiles_list.py` | `pdv profiles list` |
 | `pdv/commands/image_pull.py` | `pdv image pull` |
 | `pdv/commands/image_build.py` | `pdv image build` |
 | `pdv/commands/debug_compose.py` | `pdv debug compose`, hidden: the checkout found and the compose calls pdv would make |
