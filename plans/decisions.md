@@ -1487,7 +1487,8 @@ Replaced by D57: the folder moves inside the checkout, and the mounts go.
 
 Date: 2026-12-17. Where: `new-devenv.md`, sections 5.11, 6.14, 7
 (phase 4G) and 8; `README.md`; `devenv/pdv/worktrees.py`,
-`devenv/pdv/workspace.py`.
+`devenv/pdv/workspace.py`, `devenv/pdv/serve.py`,
+`devenv/pdv/scripts/select-worktree`.
 
 The worktrees of a checkout live in `<checkout>/.worktrees/NAME`, for
 every checkout a workspace runs. Made with relative paths from there,
@@ -1509,6 +1510,11 @@ mode from `~/penpot` and `~/workdir/penpot` alike.
   `extensions.relativeWorktrees`, so the copy has none of the
   checkout's worktrees and runs on any git. `--sync` stays refused
   while a copy has worktrees of its own.
+- `pdv serve NAME` (D54) finds `~/penpot/.worktrees/NAME`, after the
+  workdir's places. It runs pdv's own copy of Penpot's
+  `select-worktree`, which looks there too, installed in `.devenv/bin/`
+  with the watch scripts, and waits until nginx's new workers serve the
+  checkout. `pdv wt rm` refuses the worktree served or watched.
 
 **Why.** D56's folder beside the checkout recorded the checkout's
 folder name, `ws1` on the host and `penpot` in the container, so it
@@ -1530,6 +1536,9 @@ but not `.git/info/exclude` sees them too. `git clean -ffdx` in the checkout rem
   checkout mounted again under its host name.
 - Copies renamed `ws1/penpot`, so the name matches: it changes
   manage.sh's layout of copies.
+- `select-worktree` in the image with the new place: an image file,
+  so it would wait for the image release (D48), and pdv's copy needs
+  only the image's nginx.
 - `/.worktrees/` in Penpot's `.gitignore` and a skip in its two
   scripts: Penpot gets no devenv changes (D53). They make a small pull
   request of their own if the walk into the worktrees proves a problem.

@@ -18,8 +18,11 @@ def run(ctx, args):
     if row is None:
         raise PdvError(f"no worktree {args.name} in {lay.folder}; see pdv wt list")
     if row.served:
-        raise PdvError(f"ws{lay.n}'s nginx serves {args.name}; serve another checkout first "
-                       f"(select-worktree penpot, inside ws{lay.n})")
+        raise PdvError(f"ws{lay.n}'s nginx serves {args.name}; serve the checkout first: "
+                       f"pdv serve{lay.flag} penpot")
+    if row.watched:
+        raise PdvError(f"ws{lay.n}'s frontend watch runs in {args.name}; move it back first: "
+                       f"pdv serve{lay.flag} penpot")
     if row.changes and not args.force:
         raise PdvError(f"{args.name} has uncommitted changes; commit them, or remove it anyway with --force")
     argv = ["git", "-C", str(lay.checkout), "worktree", "remove"] + (["--force"] if args.force else [])
@@ -37,7 +40,7 @@ COMMAND = Command(
     summary="remove a worktree, keeping its branch",
     description="Remove a worktree and its folder, git-ignored files included, as git worktree\n"
                 "remove does. Refused when it has uncommitted changes, unless --force, and while\n"
-                "the workspace's nginx serves it. Its branch stays.",
+                "the workspace's nginx serves it or its frontend watch runs in it. Its branch stays.",
     run=run,
     arguments=arguments,
     order=3,

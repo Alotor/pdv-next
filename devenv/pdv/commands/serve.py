@@ -8,8 +8,9 @@ from ..devenv_dir import CONTAINER_PENPOT
 def arguments(parser):
     add_ws(parser)
     parser.add_argument("name", nargs="?", metavar="NAME",
-                        help="the checkout: penpot (the workspace's), or a name under ~/workdir or "
-                             "~/workdir/worktrees; none prints what is served")
+                        help="the checkout: penpot (the workspace's), a worktree in its .worktrees/ "
+                             "(pdv wt new), or a name under ~/workdir or ~/workdir/worktrees; "
+                             "none prints what is served")
     parser.add_argument("--watcher", action="store_true",
                         help="keep a watcher on NAME in the frontend window, in place of a one-off build")
 
@@ -28,8 +29,8 @@ def run(ctx, args):
         print(f"[{inst.name}] {serve.describe(shell)}")
         return 0
     if not serve.available(shell):
-        raise PdvError(f"[{inst.name}] this image has no select-worktree; build one from a develop "
-                       "checkout with `pdv image build`, or wait for the image release (D48)", 1)
+        raise PdvError(f"[{inst.name}] this image's nginx cannot switch checkouts; build one from a "
+                       "develop checkout with `pdv image build`, or wait for the image release (D48)", 1)
 
     checkout = serve.resolve(shell, args.name)
     main = checkout == CONTAINER_PENPOT
@@ -74,14 +75,14 @@ COMMAND = Command(
     path=("serve",),
     summary="serve another checkout's frontend, built first",
     description="Make the workspace's nginx serve the frontend of another checkout, with the backend\n"
-                "already running: penpot (the workspace's own), or NAME under ~/workdir or\n"
-                "~/workdir/worktrees, as Penpot's select-worktree finds it. pdv prepares the\n"
+                "already running: penpot (the workspace's own), a worktree of it made with\n"
+                "pdv wt new, or NAME under ~/workdir or ~/workdir/worktrees. pdv prepares the\n"
                 "checkout (dependencies, config.js, the renderer output and the shadow-cljs cache,\n"
                 "copied from the workspace's checkout when they match) and builds its frontend\n"
                 "once; with --watcher, the frontend window watches it instead, until another\n"
                 "checkout is served. A checkout that does not build is not served.\n\n"
                 "  pdv serve                       what is served\n"
-                "  pdv serve feature-x             build and serve ~/workdir/worktrees/feature-x\n"
+                "  pdv serve feature-x             build and serve the worktree feature-x\n"
                 "  pdv serve feature-x --watcher   and keep rebuilding it\n"
                 "  pdv serve penpot                back to the workspace's checkout",
     run=run,

@@ -40,9 +40,9 @@ this repository, not in Penpot (D39).
 | `pdv/worktrees.py` | A checkout's worktrees, in its `.worktrees/` (D55, D57): the layout, the git version checks on both sides, the ignore rule, what a new worktree links and copies from the checkout, the rows of `pdv wt list`. |
 | `pdv/last_start.py` | The options a workspace's container was started with, which a start that finds the container still there reuses. |
 | `pdv/settings.py` | The settings pdv gives the watch scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D44, D47, D53). |
-| `pdv/serve.py` | `pdv serve`: the checkout nginx serves, found and selected with Penpot's `select-worktree`, built first or watched (D54). |
+| `pdv/serve.py` | `pdv serve`: the checkout nginx serves, found and selected with pdv's copy of Penpot's `select-worktree`, built first or watched (D54, D57). |
 | `pdv/recipes.py` | Whether the branch's watch recipe is develop's, which pdv's watch scripts copy, and their install in `.devenv/bin/` (D53). |
-| `pdv/scripts/` | pdv's watch scripts: `frontend-watch`, `exporter-watch`, `backend-start` and `watch-cache`, and `frontend-build` for `pdv serve`, installed in each checkout's `.devenv/bin/`. |
+| `pdv/scripts/` | pdv's watch scripts: `frontend-watch`, `exporter-watch`, `backend-start` and `watch-cache`, and `frontend-build` and `select-worktree` for `pdv serve`, installed in each checkout's `.devenv/bin/`. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 

@@ -1,7 +1,7 @@
 """Worktrees of a workspace's checkout, in its `.worktrees/` folder (D55, D57).
 
-The worktrees of a checkout are `<checkout>/.worktrees/NAME`, which Penpot's
-.gitignore and its repository-wide scripts leave out. They are made with
+The worktrees of a checkout are `<checkout>/.worktrees/NAME`, which git
+ignores through the branch's rules or `.git/info/exclude`. They are made with
 relative paths, `../../.git/worktrees/NAME`, which name no folder, so git
 reads them wherever the checkout is mounted: on the host and in the
 container. That takes git 2.48 or later on both sides.
@@ -22,8 +22,6 @@ MIN_GIT = (2, 48)
 FOLDER = ".worktrees"
 # The checkout as the container sees it.
 CONTAINER_CHECKOUT = "/home/penpot/penpot"
-# The nginx snippet select-worktree writes with the served checkout.
-SERVED_CONFIG = "/etc/nginx/penpot-checkout.conf"
 # The pnpm store every module's pnpm-workspace.yaml names, at the checkout's root.
 STORE = ".pnpm-store"
 # The frontend's compile cache and the stamp that says which inputs built it.
@@ -65,6 +63,7 @@ class WorktreeRow:
     stale: bool
     served: bool
     size_kib: int | None
+    watched: bool = False
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -218,15 +217,16 @@ def parse_list(text: str) -> list[dict]:
     return entries
 
 
-def served(ctx, lay: Layout) -> str | None:
-    """The container path the workspace's nginx serves, or None when it is not running."""
-    docker = ctx.docker
+def serving(ctx, lay: Layout) -> tuple[str | None, str | None]:
+    """The container paths nginx serves and the frontend watch runs in; None for each it cannot say."""
+    from . import serve, services
+    from .shell import DockerShell
+
     container = ctx.instance(lay.n).container
-    if docker.state(container) != "running":
-        return None
-    r = docker.exec(container, "cat", SERVED_CONFIG, capture=True)
-    m = re.search(r'set \$penpot_checkout "([^"]+)"', r.stdout) if r.ok else None
-    return m.group(1) if m else CONTAINER_CHECKOUT
+    if ctx.docker.state(container) != "running":
+        return None, None
+    shell = DockerShell(ctx.docker, container)
+    return serve.served(shell), services.watched_checkout(shell)
 
 
 def sizes(ctx, lay: Layout, paths: list[Path]) -> dict[Path, int]:
@@ -264,7 +264,7 @@ def rows(ctx, lay: Layout, with_sizes: bool = True) -> list[WorktreeRow]:
     found_entries = entries(ctx, lay)
     paths = [Path(e["worktree"]) for e in found_entries]
     disk = sizes(ctx, lay, [p for p in paths if p.is_dir()]) if with_sizes else {}
-    serving = served(ctx, lay)
+    served, watched = serving(ctx, lay)
     found = []
     for entry, path in zip(found_entries, paths):
         inside = path.parent == lay.folder
@@ -277,7 +277,8 @@ def rows(ctx, lay: Layout, with_sizes: bool = True) -> list[WorktreeRow]:
         found.append(WorktreeRow(
             name=path.name if inside else str(path), path=str(path), branch=branch,
             head=entry.get("HEAD", "")[:10], changes=changes, stale=stale,
-            served=inside and serving is not None and serving.endswith(f"/{FOLDER}/{path.name}"),
+            served=inside and served == lay.container_path(path),
+            watched=inside and watched == lay.container_path(path),
             size_kib=disk.get(path)))
     return found
 

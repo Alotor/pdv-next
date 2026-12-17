@@ -12,6 +12,7 @@ IMAGE = starts("docker", "image", "inspect")
 IMAGE_GIT = lambda a: a[:3] == ["docker", "run", "--rm"] and a[-1] == "--version"  # noqa: E731
 EXEC_GIT = lambda a: a[:2] == ["docker", "exec"] and a[-2:] == ["git", "--version"]  # noqa: E731
 SERVED = lambda a: a[:2] == ["docker", "exec"] and a[-2:] == ["cat", "/etc/nginx/penpot-checkout.conf"]  # noqa: E731
+WATCHED = lambda a: a[:2] == ["docker", "exec"] and a[-1] == "#{pane_current_path}"  # noqa: E731
 HOST_GIT = lambda a: a == ["git", "--version"]  # noqa: E731
 REAL = lambda a: a[0] in ("git", "cp", "du")  # noqa: E731
 
@@ -49,7 +50,7 @@ class WtBase(unittest.TestCase):
             (co / rel).write_text(text)
         self.worktrees = co / ".worktrees"
 
-    def runner(self, *, ws0=False, image_git="git version 2.53.0", host_git=None, served=None):
+    def runner(self, *, ws0=False, image_git="git version 2.53.0", host_git=None, served=None, watched=None):
         """ws0: whether the workspace's container runs."""
         r = FakeRunner()
         if host_git:
@@ -61,6 +62,7 @@ class WtBase(unittest.TestCase):
             r.on(STATE, stdout="running\n")
             r.on(EXEC_GIT, stdout=image_git)
             r.on(SERVED, Result(0, f'set $penpot_checkout "{served}";\n') if served else Result(1))
+            r.on(WATCHED, Result(0, f"{watched}/frontend\n") if watched else Result(1))
         r.on(IMAGE, Result(0))
         r.on(IMAGE_GIT, stdout=image_git)
         return r
@@ -221,6 +223,17 @@ class WtListRmTest(WtBase):
         status, _, err = self.box.run(r, "wt", "rm", "t1")
         self.assertEqual(status, 1)
         self.assertIn("serves t1", err)
+        self.assertTrue((self.worktrees / "t1").is_dir())
+
+    def test_rm_refuses_the_worktree_the_frontend_watch_runs_in(self):
+        self.new("t1")
+        r = self.runner(ws0=True, served="/home/penpot/penpot", watched="/home/penpot/penpot/.worktrees/t1")
+        status, out, err = self.box.run(r, "wt", "list")
+        self.assertIn("frontend watch", out)
+        status, _, err = self.box.run(r, "wt", "rm", "t1")
+        self.assertEqual(status, 1)
+        self.assertIn("frontend watch runs in t1", err)
+        self.assertIn("pdv serve penpot", err)
         self.assertTrue((self.worktrees / "t1").is_dir())
 
     def test_removing_the_last_worktree_lets_older_git_read_the_repository(self):

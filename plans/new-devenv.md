@@ -1981,17 +1981,19 @@ output and in caches that every workspace downloads again.
      candidate, reloads, and restores the old file if the reload fails.
      `pdv serve NAME` runs it from the host or the container; `pdv
      serve` alone prints the checkout being served, and `pdv svc status`
-     names it too (section 5.5). Item 3.10. A worktree in the checkout's
-     `.worktrees/` needs the command to look there too.
+     names it too (section 5.5). Item 3.10. pdv runs its own copy of
+     the command, which also finds a worktree in the checkout's
+     `.worktrees/` (D57).
    - **Worktrees in a workspace's checkout** (D55, D57, journey 6.14).
      Any workspace holds a worktree per light task in its checkout's
      `.worktrees/NAME`: `DIR/penpot/.worktrees` for ws0 in workdir mode,
-     `ws1/.worktrees` for ws1's copy, a linked fork's own. Penpot's
-     `.gitignore` leaves the folder out, so git, Serena and a workspace
-     copy skip it; clojure-lsp reads only the modules the root
-     `deps.edn` names; `clean-node-modules` and `sync-pnpm-version` skip
-     it. A workspace stays the unit for a task that needs its own
-     running stack.
+     `ws1/.worktrees` for ws1's copy, a linked fork's own. `pdv wt new`
+     puts the folder in `.git/info/exclude` when the branch does not
+     ignore it, so git and a workspace copy skip it; clojure-lsp reads
+     only the modules the root `deps.edn` names. Penpot's
+     `clean-node-modules` and `sync-pnpm-version` walk into it. A
+     workspace stays the unit for a task that needs its own running
+     stack.
      - **Made by pdv, usable from both sides.** `pdv wt new NAME`
        runs `git worktree add --relative-paths`. A worktree records
        where its repository is, and the same folder has different
@@ -3607,7 +3609,7 @@ Spikes first: 0.4, 0.14, 0.15, 0.16 and 0.32 (section 9).
 | 3.7 | `backend.mode = "remote"` and `--backend-uri`: the nginx template, reloaded as root, in the next image release (section 5.15); the shared infra started and stopped by the rule of section 5.4; the session question of section 5.15 decided |
 | 3.8 | Docs: `devenv.md`, `agentic-devenv.md`, `.devenv/README.md`, `mem:devenv/core` |
 | 3.9 | `manage.sh`'s devenv commands print the `pdv` command that replaces each, for one release, and are removed in the next; `manage.sh` keeps its release builds (D22) |
-| 3.10 | `pdv serve`: Penpot's `select-worktree` run from either side, the served checkout in `pdv svc status`; one build before serving, and `--watcher`, which moves the frontend service to the served checkout and back (spike 0.32; section 5.11, D24, D54, D55) |
+| 3.10 | `pdv serve`: `select-worktree` (pdv's copy of Penpot's, which also finds `.worktrees/`) run from either side, the served checkout in `pdv svc status`; one build before serving, and `--watcher`, which moves the frontend service to the served checkout and back (spike 0.32; section 5.11, D24, D54, D55) |
 
 3.2 comes first and alone: it settles readiness and failure handling.
 After it, 3.3 to 3.7 can run in parallel, two or three at a time, on
@@ -3857,8 +3859,10 @@ host, two installs sharing the checkout's store. From the container `pdv wt` wai
 pdv there (section 8, Open); until then an agent in the container makes
 its worktrees with plain git, which `worktree.useRelativePaths`, set by
 the first `pdv wt new`, makes relative. 4G.3 is on `alotor-devenv-git`.
-Building and serving a checkout's frontend is item 3.10's (D54); the
-image's `select-worktree` looks only in the workdir.
+Building and serving a checkout's frontend is item 3.10's (D54): `pdv
+serve NAME` finds a worktree in `.worktrees/` through pdv's copy of
+`select-worktree`, and `pdv wt list` and `pdv wt rm` know the one served
+and the one the frontend watch runs in.
 
 **Done when**
 
@@ -3978,7 +3982,7 @@ devenv image, and stays on the reference and rootless machines.
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
 | Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. A profile with no services gives a shell with nothing started (D26). `pdv profiles list` shows each one with its services and estimated memory (D28). |
 | The `mcp` service and its flag | They go together: the service adds `enable-mcp`, and the flag adds the service, as today. |
-| Serving another checkout | `pdv serve NAME` prepares and builds the checkout's frontend once, then runs Penpot's `select-worktree`; a checkout that does not build is not served. `--watcher` moves the workspace's frontend watch to it instead, and serving any other checkout moves it back. One checkout is served at a time (D24, D54). |
+| Serving another checkout | `pdv serve NAME` prepares and builds the checkout's frontend once, then runs pdv's copy of Penpot's `select-worktree`, which also finds a worktree in the checkout's `.worktrees/`, and waits for nginx's new workers; a checkout that does not build is not served. `--watcher` moves the workspace's frontend watch to it instead, and serving any other checkout moves it back. One checkout is served at a time (D24, D54, D57). |
 | Who owns startup | pdv, for its starts; the image's `start-tmux.sh` stays `manage.sh`'s. The windows run pdv's watch scripts, or the branch's own when its recipe differs from develop's (D52, D53). |
 | tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with `ref/pdv`, is not taken now. |
 | Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file, only each compile's duration, recorded when a log is read. States `stopped`, `installing`, `starting`, `ready`, `failed`; a table for people, JSON for tools; exit 1 only when something failed or the workspace is down (sections 5.4, 5.5; D29). |

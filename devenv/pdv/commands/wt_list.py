@@ -20,7 +20,7 @@ def format_text(lay: worktrees.Layout, rows: list[worktrees.WorktreeRow]) -> str
     if not rows:
         return "no worktrees; make one with: pdv wt new NAME\n"
     table = [(r.name, r.branch or f"({r.head}, detached)", size(r.size_kib),
-              ", ".join(s for s, on in (("served", r.served), ("uncommitted changes", r.changes),
+              ", ".join(s for s, on in (("served", r.served), ("frontend watch", r.watched), ("uncommitted changes", r.changes),
                                         ("stale", r.stale)) if on))
              for r in rows]
     widths = [max(len(row[i]) for row in table) for i in range(3)]
