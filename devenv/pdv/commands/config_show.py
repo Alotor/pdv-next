@@ -30,6 +30,11 @@ def format_text(n: int, resolved: config.Resolved, path: str | None) -> str:
         ("profile", resolved.profile),
         ("services", resolved.services),
         ("flags", resolved.flags),
+        ("frontend.shadow_heap", resolved.frontend_heap),
+        ("exporter.shadow_heap", resolved.exporter_heap),
+        ("backend.heap", resolved.backend_heap),
+        ("tests.heap", resolved.test_heap),
+        ("frontend.clean_cache", resolved.clean_cache),
         ("workdir", resolved.workdir),
         ("opencode_config", resolved.opencode_config),
     )
@@ -55,9 +60,9 @@ COMMAND = Command(
     path=("config",),
     summary="show resolved settings for a workspace",
     description="Print the settings that would apply to one workspace and where each\n"
-                "came from: [defaults] / [profile.*] / [ws.N] / [container] in\n"
-                "~/.config/pdv/config.toml, or the built-in default. `flags` are joined\n"
-                "across layers. Flags of `ws start` are not shown here.",
+                "came from: [defaults] / [profile.*] / [ws.N] / [frontend] / [backend] /\n"
+                "[container] in ~/.config/pdv/config.toml, or the built-in default.\n"
+                "`flags` are joined across layers. Flags of `ws start` are not shown here.",
     run=run,
     arguments=arguments,
     order=40,

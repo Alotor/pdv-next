@@ -61,9 +61,17 @@ opencode_config = "~/oc"      # like --opencode-config
 [ws.1]
 profile = "agent"             # overrides [defaults] for that workspace
 flags = ["disable-login-with-ldap"]   # joined after [defaults] / profile
+frontend.shadow_heap = "2g"   # per-workspace heap override
+
+[frontend]
+shadow_heap = "1152m"
+clean_cache = "auto"          # always | auto | never
+
+[backend]
+heap = "1g"
 ```
 
-`pdv ws start` writes the resolved list into `config.js` (and `.devenv/config.env`).
+`pdv ws start` writes the resolved flags into `config.js` and heaps / flags into `.devenv/config.env`.
 
 ## Layout
 

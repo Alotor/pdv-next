@@ -1,21 +1,43 @@
 """The developer's `~/.config/pdv/config.toml` (phase 4B).
 
-This cut reads profile selection, flags, [container] workdir / opencode_config,
-and [ws.N] overrides. Heaps, memory and bind come later.
+Reads profiles, flags, heaps / clean_cache, [container] workdir / opencode_config,
+and [ws.N] overrides. Memory, bind and modes come later.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 _DEFAULTS_KEYS = frozenset({"profile", "flags"})
 _PROFILE_KEYS = frozenset({"services", "flags"})
 _CONTAINER_KEYS = frozenset({"workdir", "opencode_config"})
-_WS_KEYS = frozenset({"profile", "services", "flags"})
+_WS_BARE_KEYS = frozenset({"profile", "services", "flags"})
+_FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache"})
+_BACKEND_KEYS = frozenset({"heap"})
+_EXPORTER_KEYS = frozenset({"shadow_heap"})
+_TESTS_KEYS = frozenset({"heap"})
+_WS_NESTED = {
+    "frontend": _FRONTEND_KEYS,
+    "backend": _BACKEND_KEYS,
+    "exporter": _EXPORTER_KEYS,
+    "tests": _TESTS_KEYS,
+}
+_HEAP_RE = re.compile(r"^\d+[kKmMgGtT]?$")
+_CLEAN_VALUES = frozenset({"always", "auto", "never"})
+
+# config.toml key → PENPOT_DEVENV_* variable
+ENV_KEYS = {
+    "frontend.shadow_heap": "PENPOT_DEVENV_FRONTEND_HEAP",
+    "exporter.shadow_heap": "PENPOT_DEVENV_EXPORTER_HEAP",
+    "backend.heap": "PENPOT_DEVENV_BACKEND_HEAP",
+    "tests.heap": "PENPOT_DEVENV_TEST_HEAP",
+    "frontend.clean_cache": "PENPOT_DEVENV_CLEAN_CACHE",
+}
 
 
 def _error(message: str, status: int = 2):
@@ -24,9 +46,36 @@ def _error(message: str, status: int = 2):
 
 
 @dataclass(frozen=True)
+class Resources:
+    """Heap and cache settings from one layer (section, profile or [ws.N])."""
+
+    frontend_heap: str | None = None
+    exporter_heap: str | None = None
+    backend_heap: str | None = None
+    test_heap: str | None = None
+    clean_cache: str | None = None
+
+    def merge(self, over: Resources) -> Resources:
+        """`over` wins where it sets a value."""
+        return Resources(
+            frontend_heap=over.frontend_heap if over.frontend_heap is not None else self.frontend_heap,
+            exporter_heap=over.exporter_heap if over.exporter_heap is not None else self.exporter_heap,
+            backend_heap=over.backend_heap if over.backend_heap is not None else self.backend_heap,
+            test_heap=over.test_heap if over.test_heap is not None else self.test_heap,
+            clean_cache=over.clean_cache if over.clean_cache is not None else self.clean_cache,
+        )
+
+    def any_set(self) -> bool:
+        return any(v is not None for v in (
+            self.frontend_heap, self.exporter_heap, self.backend_heap,
+            self.test_heap, self.clean_cache))
+
+
+@dataclass(frozen=True)
 class ProfileOverride:
     services: tuple[str, ...] | None = None  # None = keep shipped services
     flags: tuple[str, ...] = ()
+    resources: Resources = field(default_factory=Resources)
 
 
 @dataclass(frozen=True)
@@ -34,6 +83,7 @@ class WorkspaceOverride:
     profile: str | None = None
     services: tuple[str, ...] | None = None
     flags: tuple[str, ...] = ()
+    resources: Resources = field(default_factory=Resources)
 
 
 @dataclass(frozen=True)
@@ -44,6 +94,7 @@ class DeveloperConfig:
     default_profile: str | None = None
     default_flags: tuple[str, ...] = ()
     profile_overrides: dict[str, ProfileOverride] = field(default_factory=dict)
+    resources: Resources = field(default_factory=Resources)
     workdir: str | None = None
     opencode_config: str | None = None
     workspaces: dict[int, WorkspaceOverride] = field(default_factory=dict)
@@ -69,7 +120,12 @@ class Resolved:
 
     profile: Setting
     services: Setting  # comma list, "" for none, or None for plain image start
-    flags: Setting  # space-separated, or None / "" 
+    flags: Setting  # space-separated, or None / ""
+    frontend_heap: Setting
+    exporter_heap: Setting
+    backend_heap: Setting
+    test_heap: Setting
+    clean_cache: Setting
     workdir: Setting
     opencode_config: Setting
 
@@ -81,6 +137,11 @@ class Resolved:
             "profile": row(self.profile),
             "services": row(self.services),
             "flags": row(self.flags),
+            "frontend.shadow_heap": row(self.frontend_heap),
+            "exporter.shadow_heap": row(self.exporter_heap),
+            "backend.heap": row(self.backend_heap),
+            "tests.heap": row(self.test_heap),
+            "frontend.clean_cache": row(self.clean_cache),
             "workdir": row(self.workdir),
             "opencode_config": row(self.opencode_config),
         }
@@ -96,6 +157,20 @@ def _require_string(path: Path, where: str, value) -> str:
     if not isinstance(value, str) or not value.strip():
         _error(f"{path}: {where} must be a non-empty string")
     return value.strip()
+
+
+def _require_heap(path: Path, where: str, value) -> str:
+    text = _require_string(path, where, value)
+    if not _HEAP_RE.match(text):
+        _error(f"{path}: {where} must look like a JVM size (e.g. 1152m, 2g), got '{text}'")
+    return text
+
+
+def _require_clean(path: Path, where: str, value) -> str:
+    text = _require_string(path, where, value)
+    if text not in _CLEAN_VALUES:
+        _error(f"{path}: {where} must be one of {', '.join(sorted(_CLEAN_VALUES))}, got '{text}'")
+    return text
 
 
 def _require_services(path: Path, where: str, value) -> tuple[str, ...]:
@@ -121,6 +196,44 @@ def _require_flags(path: Path, where: str, value) -> tuple[str, ...]:
             _error(f"{path}: {where}: '{word}' must start with enable- or disable-")
         out.append(word)
     return tuple(out)
+
+
+def _parse_resources(path: Path, prefix: str, section: str, body: dict,
+                     known: frozenset[str]) -> Resources:
+    unknown = sorted(set(body) - known)
+    if unknown:
+        _error(
+            f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in {prefix}: "
+            f"{', '.join(unknown)} (known: {', '.join(sorted(known))})")
+    kwargs: dict[str, str] = {}
+    if section == "frontend":
+        if "shadow_heap" in body:
+            kwargs["frontend_heap"] = _require_heap(
+                path, f"{prefix} shadow_heap", body["shadow_heap"])
+        if "clean_cache" in body:
+            kwargs["clean_cache"] = _require_clean(
+                path, f"{prefix} clean_cache", body["clean_cache"])
+    elif section == "exporter":
+        if "shadow_heap" in body:
+            kwargs["exporter_heap"] = _require_heap(
+                path, f"{prefix} shadow_heap", body["shadow_heap"])
+    elif section == "backend":
+        if "heap" in body:
+            kwargs["backend_heap"] = _require_heap(path, f"{prefix} heap", body["heap"])
+    elif section == "tests":
+        if "heap" in body:
+            kwargs["test_heap"] = _require_heap(path, f"{prefix} heap", body["heap"])
+    return Resources(**kwargs)
+
+
+def _merge_section(path: Path, data: dict, name: str, known: frozenset[str],
+                   into: Resources) -> Resources:
+    body = data.get(name)
+    if body is None:
+        return into
+    if not isinstance(body, dict):
+        _error(f"{path}: [{name}] must be a table")
+    return into.merge(_parse_resources(path, f"[{name}]", name, body, known))
 
 
 def load(environ: Mapping[str, str]) -> DeveloperConfig:
@@ -164,25 +277,42 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             name = name.strip()
             if not isinstance(body, dict):
                 _error(f"{path}: [profile.{name}] must be a table")
-            unknown = sorted(set(body) - _PROFILE_KEYS)
+            # Nested resource tables under a profile, plus bare services/flags.
+            bare = {k: v for k, v in body.items() if k in _PROFILE_KEYS}
+            nested = {k: v for k, v in body.items() if k in _WS_NESTED}
+            unknown = sorted(set(body) - _PROFILE_KEYS - frozenset(_WS_NESTED))
             if unknown:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in "
-                    f"[profile.{name}]: {', '.join(unknown)} "
-                    f"(known: {', '.join(sorted(_PROFILE_KEYS))})")
+                    f"[profile.{name}]: {', '.join(unknown)}")
             svc = flags = None
-            if "services" in body:
-                svc = _require_services(path, f"[profile.{name}] services", body["services"])
-            if "flags" in body:
-                flags = _require_flags(path, f"[profile.{name}] flags", body["flags"])
-            if svc is None and flags is None:
-                _error(f"{path}: [profile.{name}] needs services or flags")
+            if "services" in bare:
+                svc = _require_services(path, f"[profile.{name}] services", bare["services"])
+            if "flags" in bare:
+                flags = _require_flags(path, f"[profile.{name}] flags", bare["flags"])
+            res = Resources()
+            for section, known in _WS_NESTED.items():
+                if section not in nested:
+                    continue
+                sub = nested[section]
+                if not isinstance(sub, dict):
+                    _error(f"{path}: [profile.{name}.{section}] must be a table")
+                res = res.merge(_parse_resources(
+                    path, f"[profile.{name}.{section}]", section, sub, known))
+            if svc is None and flags is None and not res.any_set():
+                _error(f"{path}: [profile.{name}] needs services, flags or a resource key")
             if svc is None and name not in SHIPPED:
                 _error(
                     f"{path}: [profile.{name}] needs a services list "
-                    "(a new profile cannot be flags-only)")
+                    "(a new profile cannot omit services)")
             profile_overrides[name] = ProfileOverride(
-                services=svc, flags=flags or ())
+                services=svc, flags=flags or (), resources=res)
+
+    resources = Resources()
+    resources = _merge_section(path, data, "frontend", _FRONTEND_KEYS, resources)
+    resources = _merge_section(path, data, "backend", _BACKEND_KEYS, resources)
+    resources = _merge_section(path, data, "exporter", _EXPORTER_KEYS, resources)
+    resources = _merge_section(path, data, "tests", _TESTS_KEYS, resources)
 
     workdir = opencode_config = None
     container = data.get("container")
@@ -212,11 +342,11 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             n = int(text)
             if not isinstance(body, dict):
                 _error(f"{path}: [ws.{n}] must be a table")
-            unknown = sorted(set(body) - _WS_KEYS)
+            unknown = sorted(set(body) - _WS_BARE_KEYS - frozenset(_WS_NESTED))
             if unknown:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [ws.{n}]: "
-                    f"{', '.join(unknown)} (known: {', '.join(sorted(_WS_KEYS))})")
+                    f"{', '.join(unknown)}")
             prof = svc = None
             flags: tuple[str, ...] = ()
             if "profile" in body:
@@ -225,17 +355,28 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                 svc = _require_services(path, f"[ws.{n}] services", body["services"])
             if "flags" in body:
                 flags = _require_flags(path, f"[ws.{n}] flags", body["flags"])
+            res = Resources()
+            for section, known in _WS_NESTED.items():
+                if section not in body:
+                    continue
+                sub = body[section]
+                if not isinstance(sub, dict):
+                    _error(f"{path}: [ws.{n}.{section}] must be a table")
+                res = res.merge(_parse_resources(
+                    path, f"[ws.{n}.{section}]", section, sub, known))
             if prof is not None and svc is not None:
                 _error(f"{path}: [ws.{n}] cannot set both profile and services")
-            if prof is None and svc is None and not flags:
-                _error(f"{path}: [ws.{n}] needs profile, services or flags")
-            workspaces[n] = WorkspaceOverride(profile=prof, services=svc, flags=flags)
+            if prof is None and svc is None and not flags and not res.any_set():
+                _error(f"{path}: [ws.{n}] needs profile, services, flags or a resource key")
+            workspaces[n] = WorkspaceOverride(
+                profile=prof, services=svc, flags=flags, resources=res)
 
     return DeveloperConfig(
         path=path,
         default_profile=default_profile,
         default_flags=default_flags,
         profile_overrides=profile_overrides,
+        resources=resources,
         workdir=workdir,
         opencode_config=opencode_config,
         workspaces=workspaces,
@@ -347,12 +488,109 @@ def resolve_flags(dev: DeveloperConfig, n: int, *,
     return Setting(" ".join(words), source), configured
 
 
+def _resource_layers(dev: DeveloperConfig, n: int,
+                     profile_name: str | None) -> list[tuple[str, Resources]]:
+    """Layers that contribute resources, later wins."""
+    from . import profiles
+
+    layers: list[tuple[str, Resources]] = []
+    if dev.resources.any_set():
+        layers.append(("config", dev.resources))
+    if profile_name:
+        over = dev.profile_overrides.get(profile_name)
+        if over and over.resources.any_set():
+            layers.append((f"config [profile.{profile_name}]", over.resources))
+        elif profile_name in profiles.SHIPPED:
+            pass
+    ws = dev.workspaces.get(n)
+    if ws and ws.resources.any_set():
+        layers.append((f"config [ws.{n}]", ws.resources))
+    return layers
+
+
+def resolve_resources(dev: DeveloperConfig, n: int = 0, *,
+                      profile_name: str | None = None,
+                      clean_flag: str | None = None,
+                      environ: Mapping[str, str] | None = None) -> dict[str, Setting]:
+    """Resolved heap / clean_cache settings keyed by config.toml names."""
+    from . import settings as settings_mod
+
+    environ = environ or {}
+    merged = Resources()
+    sources: dict[str, str] = {}
+    attr_to_key = {
+        "frontend_heap": "frontend.shadow_heap",
+        "exporter_heap": "exporter.shadow_heap",
+        "backend_heap": "backend.heap",
+        "test_heap": "tests.heap",
+        "clean_cache": "frontend.clean_cache",
+    }
+    for label, layer in _resource_layers(dev, n, profile_name):
+        for attr, key in attr_to_key.items():
+            val = getattr(layer, attr)
+            if val is not None:
+                sources[key] = label if label != "config" else f"config [{key.split('.', 1)[0]}]"
+        merged = merged.merge(layer)
+
+    field_by_key = {v: k for k, v in attr_to_key.items()}
+
+    # Flag / env win over the file.
+    if clean_flag is not None:
+        merged = replace(merged, clean_cache=clean_flag)
+        sources["frontend.clean_cache"] = "flag"
+    for key, env_name in ENV_KEYS.items():
+        if env_name in environ:
+            merged = replace(merged, **{field_by_key[key]: environ[env_name]})
+            sources[key] = "env"
+
+    # Fill pdv defaults for keys still unset (except backend heap: none by design).
+    default_by_env = dict(settings_mod.DEFAULTS)
+    out: dict[str, Setting] = {}
+    for key, env_name in ENV_KEYS.items():
+        val = getattr(merged, field_by_key[key])
+        if val is not None:
+            out[key] = Setting(val, sources.get(key, "config"))
+        elif env_name in default_by_env:
+            out[key] = Setting(default_by_env[env_name], "default")
+        else:
+            out[key] = Setting(None, "none")
+    return out
+
+
+def devenv_pairs(dev: DeveloperConfig, n: int = 0, *,
+                 profile_name: str | None = None,
+                 clean_flag: str | None = None,
+                 environ: Mapping[str, str] | None = None) -> list[tuple[str, str]]:
+    """PENPOT_DEVENV_* pairs from config that should enter the session / config.env.
+
+    Skips keys already in `environ` (caller wins) and keys still at their
+    unset/none state. Includes pdv defaults only when not from environ —
+    session_env still calls settings.defaults for the rest.
+    """
+    environ = environ or {}
+    resolved = resolve_resources(
+        dev, n, profile_name=profile_name, clean_flag=clean_flag, environ=environ)
+    pairs: list[tuple[str, str]] = []
+    for key, env_name in ENV_KEYS.items():
+        setting = resolved[key]
+        if setting.value is None:
+            continue
+        if env_name in environ:
+            continue
+        # Only emit values that came from config or flag; defaults stay in settings.defaults.
+        if setting.source in ("default", "none"):
+            continue
+        pairs.append((env_name, setting.value))
+    return pairs
+
+
 def resolve(dev: DeveloperConfig, n: int = 0, *,
             profile_flag: str | None = None,
             services_flag: str | None = None,
             no_services: bool = False,
             workdir_flag: str | None = None,
             opencode_flag: str | None = None,
+            clean_flag: str | None = None,
             agentic: bool = False,
             environ: Mapping[str, str] | None = None) -> Resolved:
     """Resolved settings for one workspace (what `pdv config` and start agree on)."""
@@ -393,6 +631,13 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         agentic=agentic, environ=environ)
     workdir, opencode = resolve_paths(
         dev, n, workdir_flag=workdir_flag, opencode_flag=opencode_flag)
+    res = resolve_resources(
+        dev, n, profile_name=prof_name, clean_flag=clean_flag, environ=environ)
     return Resolved(
         profile=profile, services=svc, flags=flags,
+        frontend_heap=res["frontend.shadow_heap"],
+        exporter_heap=res["exporter.shadow_heap"],
+        backend_heap=res["backend.heap"],
+        test_heap=res["tests.heap"],
+        clean_cache=res["frontend.clean_cache"],
         workdir=workdir, opencode_config=opencode)
