@@ -22,7 +22,7 @@ class WatchScriptTest(unittest.TestCase):
         recipes.install(self.root)
         stubs = self.root / "stubs"
         stubs.mkdir()
-        for name in ("pnpm", "clojure"):
+        for name in ("pnpm", "clojure", "curl"):
             (stubs / name).write_text(STUB)
             (stubs / name).chmod(0o755)
         for module in ("frontend", "exporter", "backend", "common", "render-wasm"):
@@ -80,7 +80,24 @@ class WatchScriptTest(unittest.TestCase):
 
     def test_the_storybook_target_runs_its_step(self):
         calls = self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false")
-        self.assertEqual([c[:2] for c in calls], [["pnpm", "run watch:storybook"]])
+        self.assertEqual([c[:2] for c in calls], [
+            ["curl", "-s -o /dev/null http://127.0.0.1:3448"],
+            ["pnpm", "run build:storybook:assets"],
+            ["pnpm", "exec concurrently --kill-others-on-fail storybook dev -p 3451 -h 0.0.0.0 --no-open "
+                     "node ./scripts/watch-storybook.js"]])
+
+    def test_wasm_build_auto_builds_only_a_missing_renderer(self):
+        def builds():
+            calls = self.run_script("frontend-watch", "app", cwd="frontend", PENPOT_DEVENV_WASM_BUILD="auto",
+                                    PENPOT_DEVENV_WATCH_INSTALL="false", PENPOT_DEVENV_CLEAN_CACHE="never")
+            return ["pnpm", "run build:wasm"] in [c[:2] for c in calls]
+        self.assertTrue(builds())
+        front = self.root / "frontend"
+        for rel in ("resources/public/js/render-wasm.js", "resources/public/js/render-wasm.wasm",
+                    "src/app/render_wasm/api/shared.js"):
+            (front / rel).parent.mkdir(parents=True, exist_ok=True)
+            (front / rel).write_text("x")
+        self.assertFalse(builds())
 
     def test_the_exporter_watch(self):
         calls = self.run_script("exporter-watch", cwd="exporter")

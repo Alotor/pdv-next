@@ -46,8 +46,14 @@ def run(ctx, args):
     terminal = sys.stdin.isatty() and sys.stdout.isatty()
     return ctx.docker.exec(inst.container, "bash", "-c", WITH_BASHRC, "pdv", *command,
                            user="penpot", workdir=container_dir(Path(os.getcwd()), source),
-                           env=exec_env(ctx.environ, command), tty=terminal,
+                           env=exec_env(ctx.environ, command, config_pairs(ctx, n)), tty=terminal,
                            interactive=not terminal).returncode
+
+
+def config_pairs(ctx, n: int) -> list[tuple[str, str]]:
+    """The PENPOT_DEVENV_* settings config.toml gives workspace n (heaps, clean_cache)."""
+    from .. import config as cfg
+    return cfg.devenv_pairs(ctx.config, n, environ=ctx.environ)
 
 
 def is_ci(command: list[str]) -> bool:
@@ -55,14 +61,15 @@ def is_ci(command: list[str]) -> bool:
     return bool(command) and Path(command[0]).parts[-2:] == ("scripts", "ci")
 
 
-def exec_env(environ, command: list[str] = ()) -> list[tuple[str, str]]:
-    """The caller's PENPOT_DEVENV_* settings, then pdv's defaults for the rest.
+def exec_env(environ, command: list[str] = (), from_config: list[tuple[str, str]] = ()) -> list[tuple[str, str]]:
+    """The caller's PENPOT_DEVENV_* settings, then config.toml's, then pdv's defaults for the rest.
 
     `scripts/ci` also gets the test heap limit, in JDK_JAVA_OPTIONS: every JVM of
     the run has it, and an -Xmx a task sets on its command line wins (D53).
     """
-    env = [(k, v) for k, v in environ.items()
-           if k.startswith("PENPOT_DEVENV_") and k != services.VARIABLE] + settings.defaults(environ)
+    env = [(k, v) for k, v in environ.items() if k.startswith("PENPOT_DEVENV_") and k != services.VARIABLE]
+    env += [(k, v) for k, v in from_config if k not in environ]
+    env += settings.defaults(environ, {k for k, _ in env})
     heap = dict(env).get(TEST_HEAP)
     if heap and is_ci(list(command)):
         opts = f"-Xmx{heap}"

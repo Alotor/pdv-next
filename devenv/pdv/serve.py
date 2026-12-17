@@ -124,6 +124,8 @@ def restart_frontend(shell: Shell, environ: dict, source: Path, checkout: str | 
     """
     had_storybook = has_window(shell, "storybook")
     services.stop(shell, ["frontend"])
+    # Recorded before the start, which follows the record.
+    services.record_watch(shell, checkout)
     if checkout is not None and had_storybook:
         shell.exec(*_as_penpot("touch", STORYBOOK_MARK), capture=True)
         print("storybook stops while the watch is away; it starts again with `pdv serve penpot`")
@@ -137,6 +139,30 @@ def restart_frontend(shell: Shell, environ: dict, source: Path, checkout: str | 
             where = checkout or CONTAINER_PENPOT
             raise PdvError(f"the {result.name} watch of {where} is {result.state}; "
                            f"see `pdv svc logs {result.name}`", 1)
+
+
+def reconcile(shell: Shell) -> str | None:
+    """Make what nginx serves and where the frontend watch starts agree, at a workspace start.
+
+    nginx's choice lives in the container and the watch's record in the checkout:
+    a recreated container serves the workspace's checkout again, and a checkout
+    can be removed while the workspace is stopped. Returns a line to print when
+    nginx still serves another checkout, or went back.
+    """
+    if not available(shell):
+        return None
+    path, away = served(shell), services.recorded_watch(shell)
+    note = None
+    if path and path != CONTAINER_PENPOT and not shell.exec("test", "-e", f"{path}/.git", capture=True).ok:
+        select(shell, MAIN_NAME, wait=0)
+        note = f"{path} is gone; serving the workspace's checkout again"
+        path = CONTAINER_PENPOT
+    if away != path or path == CONTAINER_PENPOT:
+        services.record_watch(shell, None)
+    if path and path != CONTAINER_PENPOT:
+        where = "the frontend watch runs there" if away == path else "built once; the frontend watch runs here"
+        note = f"serving {path} ({where}); `pdv serve penpot` goes back"
+    return note
 
 
 def describe(shell: Shell) -> str:

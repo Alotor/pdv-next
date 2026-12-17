@@ -1,9 +1,10 @@
 # pdv-next
 
 The repository of the new Penpot devenv, a command called **pdv**,
-written in Python. It holds the plans and pdv's code, which stays here.
-Penpot gets pull requests only for its own files: the image, the start
-path, the watch scripts and what they read (D39).
+written in Python. It holds the plans and pdv's code, which stays here
+(D39), with the devenv's changes to Penpot's watch scripts: pdv runs
+copies of its own (D53). The image is the one Penpot file the plan still
+changes (D48).
 
 ## Why
 
@@ -199,8 +200,9 @@ worktrees are made with relative paths, so git reads them from the host
 and from the container (`~/penpot/.worktrees/NAME`), and a worktree made
 in the container with plain `git worktree add .worktrees/NAME` works on
 the host too. Relative paths need git 2.48 or later on both sides: the
-released image has 2.47, so start the workspace from an image built from
-Penpot's `alotor-devenv-git` branch (`pdv image build --tag local`, then
+released image has trixie's 2.47. Until the image installs git from
+trixie-backports (the change is on Penpot's `devenv-git-backports`
+branch), build one from that branch (`pdv image build --tag local`, then
 `DEVENV_TAG=local`); `pdv wt new` refuses otherwise, and removing the
 last worktree makes the repository readable by older git again.
 
@@ -234,17 +236,18 @@ workspace: a worktree runs its workspace's backend.
 | `pdv ws status [--ws N] [--json]` | One workspace as `ws list` shows each: the container's state and its services. Exit 0 when it runs with no failed service, 1 otherwise. |
 | `pdv ws link [N]` | Gives the checkout pdv runs from (a fork, another clone) a workspace of its own: links the first free slot, or wsN. `ws list` shows the checkout of a linked workspace. |
 | `pdv ws unlink [--ws N]` | Removes that link once the workspace is stopped; the checkout is untouched. |
-| `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. Stopping ws0 also stops the infra when no other workspace runs. |
+| `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. The stop that leaves no workspace running also stops the shared infra. It forgets the options the container was started with. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
 | `pdv ws logs [--ws N]` | The container's log: the last 50 lines, then what it writes. `--tail N`, `--no-follow`. |
 | `pdv ws exec [--ws N] -- COMMAND` | Runs a command in the container as `penpot`, with the image's `bashrc` (emsdk, the JDK, cargo, pnpm), in the checkout directory matching the current one. Its exit status is the command's. |
-| `pdv ws drop [--ws N]`, `--all` | `ws stop`; for ws0 or `--all` it also removes the local devenv images. |
+| `pdv ws drop [--ws N]`, `--all` | `ws stop`; for ws0 or `--all` it also removes the devenv image starts use (`DEVENV_TAG`'s), so the next start pulls it again; other tags, a local build among them, are kept. Volumes are kept. |
 | `pdv svc status [--ws N] [--json]` | The workspace's services: `stopped` (no window), `starting`, `ready` (its readiness probe answers) or `failed` (its pane ended or went back to a shell). |
 | `pdv svc start [--ws N] NAME...` | Opens a window for each service that has none, with the commands the start script uses; returns at once. |
 | `pdv svc ensure [--ws N] [--timeout SEC] NAME...` | Starts each service that is stopped, restarts one that failed, and waits until it is ready (default 300 s). Exit 0 ready, 3 build failed, 4 failed, 5 timeout, 130 Ctrl-C, which also stops the window; a failure prints the tail of the service's log. |
 | `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests. |
-| `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service whose window pdv opened (`svc start`, `svc ensure`, or a `ws start --services` that pdv started itself), from `.devenv/logs/NAME.log` in the checkout, each line with its time. |
+| `pdv svc restart [--ws N] [--clean] NAME...` | Stops the services and starts them again, with what the stop took down (storybook and frontend-tests with the frontend). `--clean` clears their compile caches first; storybook's cache is the frontend's, kept while the frontend runs. While `pdv serve --watcher` has moved the frontend watch, a frontend start goes there and storybook waits for `pdv serve penpot`. |
+| `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service, from `.devenv/logs/NAME.log` in the checkout, each line with its time. Every window pdv opens has one. |
 | `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
 | `pdv serve [--ws N] [NAME] [--watcher]` | Makes nginx serve another checkout's frontend against the running backend: `penpot` (the workspace's), a worktree in its `.worktrees/`, or NAME under `~/workdir` or `~/workdir/worktrees`. It prepares and builds the checkout once first, with the renderer output, `config.js` and the compile cache copied from the workspace's checkout when they match; a checkout that does not build is not served. `--watcher` moves the frontend watch to it instead, until another checkout is served. With no NAME, what is served. Needs an image whose nginx can switch checkouts (`/etc/nginx/penpot-checkout.conf`). |
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. It writes the clients' MCP files from the workspace's ports, and starts the mcp and serena services when they are not ready, so the workspace needs no `--agentic` start. |
@@ -293,8 +296,9 @@ builds stay in `manage.sh`:
 | `--gpu` | gives the container the host's NVIDIA GPU |
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
+| `--fresh` | takes only this start's options, none of those the container was started with |
 | `--recreate` | removes the container first, running or not; volumes are kept, and so are the options it was started with (`--services`, `--no-services`, `--profile`, `--with`, `--without`, `--agentic`, `--backend-uri`, `--workdir`, `--opencode-config`, `--gpu`, `--serena-context`, `-e`) unless given again |
-| `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, at this start; without either, pdv keeps them unless a dependency file changed |
+| `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, for the windows this start opens; a later `svc start`, `restart` or `ensure` goes back to the session's mode. Without either, pdv keeps them unless a dependency file changed |
 
 The services are:
 
@@ -332,7 +336,7 @@ start-up variables are:
 | `PENPOT_DEVENV_CLEAN_CACHE` | `always`, `auto` or `never`: whether the watches clear their compile caches at start. pdv sets `auto`: kept unless a dependency file changed since the last clear (stamps in `.devenv/run/`); `./manage.sh run-devenv` clears every time |
 | `PENPOT_DEVENV_WATCH_INSTALL` | `false` makes the frontend watch skip its `pnpm install`; pdv sets `false`, since the start has just installed. After a dependency change, run `./scripts/setup` in `frontend/` |
 | `PENPOT_DEVENV_FRONTEND_JVM_OPTS`, `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | more options for the two shadow-cljs JVMs, such as a collector; pdv sets Shenandoah on the exporter's, which then gives its idle heap back |
-| `PENPOT_DEVENV_WASM_BUILD` | `false` keeps the renderer's build output as it is: the frontend watch neither clears nor rebuilds it, for a worktree that has a build of the same `render-wasm/`; pdv sets none |
+| `PENPOT_DEVENV_WASM_BUILD` | the renderer's build, the same three values in both scripts: `true` builds it, `auto` builds it only when its output is missing, `false` never builds it. The frontend watch defaults to `true`, as develop; `pdv serve`'s build defaults to `auto`, and copies the output from the workspace's checkout when `render-wasm/` is the same. pdv sets none |
 
 pdv passes these to `ws start` and `ws exec`. `./manage.sh run-devenv`
 reads none of them, and starts as before. A new session also loads
@@ -355,16 +359,22 @@ A workspace whose container is still there, stopped or recreated with
 `--recreate`, starts with the options it was started with, each one
 unless given again; a start that names its services by any of
 `--services`, `--no-services`, `--profile`, `--with` or `--without`
-takes none of the kept selection. pdv keeps them in
-`~/.local/state/pdv/<container>.json`. After `pdv ws stop`, which
-removes the container, a start takes only its own options.
+takes none of the kept selection, nor a kept `--backend-uri`, which goes
+with it. `--fresh` takes none of them at all. A line names the kept
+options before anything else is checked. pdv keeps them in
+`~/.local/state/pdv/<container>.json`, with the container's id, so
+another container of that name (`manage.sh`'s) does not inherit them.
+`pdv ws stop` removes the container and forgets them; the next start
+takes only its own options.
 
 `ws start` also repairs what would stop a start:
 
 - a container whose network was removed is recreated, volumes kept;
 - a missing `frontend/resources/public/js/config.js` is written from
   `PENPOT_FLAGS` (with `enable-mcp` under `--agentic`); an existing one
-  is left alone;
+  is left alone, except that a start with the mcp service adds
+  `enable-mcp` to its flags line, keeping the words it has; `flags` in
+  `config.toml` make pdv manage the line, with a `.bak` of the old file;
 - the shared infra is never recreated while it runs, so the other
   workspaces keep their database connections; only a service that
   cannot start again, because its mounted files or its network are gone,
@@ -386,10 +396,15 @@ attach to what the other started.
   released at the end of the plan (D48). pdv opens the windows itself,
   as `pdv svc start` does, before and after it (D52, D53).
   The shared cache volume (D45) waits for that image.
-- **Phase 3.** `pdv svc` runs from the host only; inside the container,
-  static frontend serving (the `static` mode), the status window and the
-  rootless checks (D40) are still to come. `new-devenv.md`, section 7,
-  has the rest.
+- **pdv inside the container.** `pdv svc`, `pdv serve` and `pdv wt`
+  work there, on the container's own workspace (named from
+  `.devenv/config.env`; `--ws` is ignored, with a note), and `pdv ws`,
+  `pdv image` and `pdv agent` refuse, since they need the host's Docker.
+  The container has no `pdv` of its own yet: how it gets one is open
+  (`new-devenv.md`, section 8).
+- **Phase 3.** Static frontend serving (the `static` mode), the status
+  window and the rootless checks (D40) are still to come.
+  `new-devenv.md`, section 7, has the rest.
 
 ## Contributing
 

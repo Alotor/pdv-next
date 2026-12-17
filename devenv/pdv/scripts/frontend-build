@@ -13,7 +13,8 @@
 #   - config.js, copied from the main checkout;
 #   - the renderer's output: copied from the main checkout when its
 #     render-wasm/ is the same commit and both are clean, built otherwise;
-#     PENPOT_DEVENV_WASM_BUILD=true builds it even when present;
+#     PENPOT_DEVENV_WASM_BUILD: auto (unset) does this, true builds it even
+#     when present, false never builds or copies it, as in frontend-watch;
 #   - the shadow-cljs cache, seeded from the main checkout's builds, which
 #     shadow-cljs checks file by file (spike 0.32: 33 s instead of 57 s).
 #
@@ -61,6 +62,12 @@ has_output() {
 
 cd "$CHECKOUT/frontend"
 
+# The stamps this build records in the checkout's .devenv/ stay out of its git status.
+if [ ! -f "$CHECKOUT/.devenv/.gitignore" ] && [ -f "$MAIN/.devenv/.gitignore" ]; then
+    mkdir -p "$CHECKOUT/.devenv"
+    cp "$MAIN/.devenv/.gitignore" "$CHECKOUT/.devenv/.gitignore"
+fi
+
 step "dependencies"
 pnpm install
 
@@ -70,8 +77,11 @@ if [ ! -f resources/public/js/config.js ] && [ -f "$MAIN/frontend/resources/publ
     cp "$MAIN/frontend/resources/public/js/config.js" resources/public/js/config.js
 fi
 
-if [ "${PENPOT_DEVENV_WASM_BUILD:-}" = true ] || ! has_output "$CHECKOUT"; then
-    if [ "${PENPOT_DEVENV_WASM_BUILD:-}" != true ] && [ "$CHECKOUT" != "$MAIN" ] \
+wasm_build=${PENPOT_DEVENV_WASM_BUILD:-auto}
+if [ "$wasm_build" = false ]; then
+    step "renderer left as it is (PENPOT_DEVENV_WASM_BUILD=false)"
+elif [ "$wasm_build" = true ] || ! has_output "$CHECKOUT"; then
+    if [ "$wasm_build" != true ] && [ "$CHECKOUT" != "$MAIN" ] \
            && has_output "$MAIN" && same_renderer; then
         step "renderer output from $MAIN (same render-wasm/)"
         for f in "${OUTPUT[@]}"; do

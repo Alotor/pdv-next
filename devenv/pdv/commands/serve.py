@@ -1,8 +1,11 @@
 """`pdv serve`: make nginx serve another checkout's frontend, built first."""
 
+import sys
+
 from .. import devenv_dir, recipes, serve, services, settings
 from ..command import Command, PdvError, add_ws
 from ..devenv_dir import CONTAINER_PENPOT
+from . import ws_exec
 
 
 def arguments(parser):
@@ -15,10 +18,11 @@ def arguments(parser):
                         help="keep a watcher on NAME in the frontend window, in place of a one-off build")
 
 
-def build_env(environ) -> list[tuple[str, str]]:
-    """The caller's PENPOT_DEVENV_* settings, then pdv's defaults for the rest."""
-    return ([(k, v) for k, v in environ.items()
-             if k.startswith("PENPOT_DEVENV_") and k != services.VARIABLE] + settings.defaults(environ))
+def build_env(environ, from_config: list[tuple[str, str]] = ()) -> list[tuple[str, str]]:
+    """The caller's PENPOT_DEVENV_* settings, then config.toml's, then pdv's defaults for the rest."""
+    env = [(k, v) for k, v in environ.items() if k.startswith("PENPOT_DEVENV_") and k != services.VARIABLE]
+    env += [(k, v) for k, v in from_config if k not in environ]
+    return env + settings.defaults(environ, {k for k, _ in env})
 
 
 def run(ctx, args):
@@ -38,7 +42,7 @@ def run(ctx, args):
     devenv_dir.ensure_layout(source)
     recipes.install(source)
     environ = dict(ctx.environ)
-    watched = services.watched_checkout(shell)
+    watched = services.recorded_watch(shell) or services.watched_checkout(shell)
     away = watched is not None and watched != CONTAINER_PENPOT
 
     if main:
@@ -53,12 +57,19 @@ def run(ctx, args):
         print(f"[{inst.name}] the frontend watch already runs in {checkout}.")
     else:
         serve.check_recipe(shell, checkout, args.watcher)
-        env = build_env(ctx.environ)
+        env = build_env(ctx.environ, ws_exec.config_pairs(ctx, inst.n))
         if args.watcher:
             print(f"[{inst.name}] preparing {checkout}...", flush=True)
             serve.build(shell, checkout, env, prepare_only=True)
             print(f"[{inst.name}] the frontend watch moves to {checkout}...", flush=True)
-            serve.restart_frontend(shell, environ, source, checkout)
+            try:
+                serve.restart_frontend(shell, environ, source, checkout)
+            except PdvError:
+                # Nothing new is served: the watch, and storybook, go back where they were.
+                print(f"[{inst.name}] the watch in {checkout} did not start; back to "
+                      f"{CONTAINER_PENPOT}...", file=sys.stderr, flush=True)
+                serve.restart_frontend(shell, environ, source, None)
+                raise
         else:
             print(f"[{inst.name}] building {checkout}...", flush=True)
             serve.build(shell, checkout, env)

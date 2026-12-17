@@ -72,6 +72,11 @@ class Docker:
         r = self._capture("inspect", "-f", "{{.State.Status}}", container)
         return r.stdout.strip() if r.ok else None
 
+    def container_id(self, container: str) -> str | None:
+        """The container's id, or None when it does not exist."""
+        r = self._capture("inspect", "-f", "{{.Id}}", container)
+        return r.stdout.strip() or None if r.ok else None
+
     def exit_code(self, container: str) -> int | None:
         """The container's last exit code, or None when it does not exist."""
         r = self._capture("inspect", "-f", "{{.State.ExitCode}}", container)
@@ -143,6 +148,11 @@ class Docker:
         """The ids of every local image of `repository`, any tag."""
         r = self._capture("images", repository, "-q")
         return sorted(set(r.stdout.split())) if r.ok else []
+
+    def image_tags(self, repository: str) -> list[str]:
+        """The tags of every local image of `repository`."""
+        r = self._capture("images", repository, "--format", "{{.Tag}}")
+        return sorted({t for t in r.stdout.split() if t != "<none>"}) if r.ok else []
 
     def remove_images(self, ids: list[str]) -> Result:
         return self.run(["docker", "rmi", *ids])

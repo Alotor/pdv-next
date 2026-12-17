@@ -3,10 +3,11 @@
 import json
 
 from .. import worktrees
-from ..command import Command
+from ..command import Command, add_ws
 
 
 def arguments(parser):
+    add_ws(parser)
     parser.add_argument("--json", action="store_true", help="print one JSON array of worktree rows")
 
 
@@ -18,7 +19,7 @@ def size(kib: int | None) -> str:
 
 def format_text(lay: worktrees.Layout, rows: list[worktrees.WorktreeRow]) -> str:
     if not rows:
-        return "no worktrees; make one with: pdv wt new NAME\n"
+        return f"no worktrees; make one with: pdv wt new{lay.flag} NAME\n"
     table = [(r.name, r.branch or f"({r.head}, detached)", size(r.size_kib),
               ", ".join(s for s, on in (("served", r.served), ("frontend watch", r.watched), ("uncommitted changes", r.changes),
                                         ("stale", r.stale)) if on))
@@ -32,7 +33,7 @@ def format_text(lay: worktrees.Layout, rows: list[worktrees.WorktreeRow]) -> str
 
 
 def run(ctx, args):
-    lay = worktrees.layout(ctx)
+    lay = worktrees.layout(ctx, args.ws)
     linked = worktrees.link_stores(lay)
     rows = worktrees.rows(ctx, lay)
     if args.json:

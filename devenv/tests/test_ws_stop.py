@@ -29,6 +29,12 @@ class WsStopTest(unittest.TestCase):
     def test_a_stopped_container_is_removed_too(self):
         r = runner(all_=["infra", "ws2"], running=["infra"])
         self.box.run(r, "ws", "stop", "--ws", "2")
+        # ws2 was the last workspace: the infra goes with it.
+        self.assertEqual(downs(r), ["penpotdev-ws2", "penpotdev-infra"])
+
+    def test_the_infra_stays_while_another_workspace_runs(self):
+        r = runner(all_=["infra", "ws1", "ws2"], running=["infra", "ws1"])
+        self.box.run(r, "ws", "stop", "--ws", "2")
         self.assertEqual(downs(r), ["penpotdev-ws2"])
 
     def test_compose_reaches_the_daemon_the_caller_chose(self):

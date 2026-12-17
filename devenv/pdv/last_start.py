@@ -15,9 +15,10 @@ from . import services
 KEPT = {"services": None, "profile": None, "with_services": None, "without_services": None,
         "agentic": False, "backend_uri": None, "serena_context": None,
         "opencode_config": None, "workdir": None, "gpu": False, "env": []}
-# The options that select services: kept or given together, never mixed.
-SELECTION = ("services", "profile", "with_services", "without_services")
-FLAGS = {"with_services": "--with", "without_services": "--without"}
+# The options that select services: kept or given together, never mixed. A deployed
+# backend goes with the selection that leaves the local one out.
+SELECTION = ("services", "profile", "with_services", "without_services", "backend_uri")
+FLAGS = {"with_services": "--with", "without_services": "--without", "backend_uri": "--backend-uri"}
 
 
 def path(environ: Mapping[str, str], container: str) -> Path:
@@ -36,15 +37,29 @@ def given_services(args, environ: Mapping[str, str]) -> str | None:
 def selects(args, environ: Mapping[str, str]) -> bool:
     """Whether this start names its services, by a list, a profile, --with or --without."""
     return given_services(args, environ) is not None or any(
-        getattr(args, key, None) is not None for key in SELECTION[1:])
+        getattr(args, key, None) is not None for key in SELECTION[1:-1])
 
 
-def load(environ: Mapping[str, str], container: str) -> dict:
+def load(environ: Mapping[str, str], container: str, container_id: str | None = None) -> dict:
+    """The options kept for `container`; none when the record names another container than `container_id`."""
     try:
         found = json.loads(path(environ, container).read_text())
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in found.items() if k in KEPT} if isinstance(found, dict) else {}
+    if not isinstance(found, dict):
+        return {}
+    if container_id and found.get("container_id") not in (None, container_id):
+        # Another container of that name, such as manage.sh's for the same slot.
+        return {}
+    return {k: v for k, v in found.items() if k in KEPT}
+
+
+def forget(environ: Mapping[str, str], container: str) -> None:
+    """Delete the record: a container that is gone keeps no options."""
+    try:
+        path(environ, container).unlink()
+    except OSError:
+        pass
 
 
 def fill(args, environ: Mapping[str, str], kept: dict) -> list[str]:
@@ -72,9 +87,11 @@ def fill(args, environ: Mapping[str, str], kept: dict) -> list[str]:
     return reused
 
 
-def save(environ: Mapping[str, str], container: str, args) -> None:
+def save(environ: Mapping[str, str], container: str, args, container_id: str | None = None) -> None:
     record = {key: getattr(args, key) for key in KEPT if key != "services"}
     record["services"] = given_services(args, environ)
+    if container_id:
+        record["container_id"] = container_id
     target = path(environ, container)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(record, indent=2) + "\n")

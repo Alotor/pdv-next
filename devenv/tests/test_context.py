@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from pdv.context import Context
 
@@ -41,3 +42,41 @@ class DefaultWorkspaceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwningCheckoutTest(unittest.TestCase):
+    """pdv run from inside <C>/.worktrees/NAME acts on C, the checkout whose workspace runs it."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+        self.co = self.tmp / "penpot"
+        (self.co / ".git").mkdir(parents=True)
+        self.wt = self.co / ".worktrees" / "fix"
+        self.wt.mkdir(parents=True)
+        (self.wt / ".git").write_text("gitdir: ../../.git/worktrees/fix\n")
+        self.workspaces = self.tmp / "workspaces"
+        self.workspaces.mkdir()
+
+    def test_a_worktree_acts_on_its_checkout(self):
+        from pdv.context import owning_checkout
+        self.assertEqual(owning_checkout(self.wt, self.workspaces), (self.co, self.wt))
+
+    def test_the_checkout_itself(self):
+        from pdv.context import owning_checkout
+        self.assertEqual(owning_checkout(self.co, self.workspaces), (self.co, None))
+
+    def test_a_worktree_a_slot_links_to_is_a_workspace_of_its_own(self):
+        from pdv.context import owning_checkout
+        (self.workspaces / "ws3").symlink_to(self.wt)
+        self.assertEqual(owning_checkout(self.wt, self.workspaces), (self.wt, None))
+
+
+class MissingProgramTest(unittest.TestCase):
+    def test_a_missing_program_is_pdvs_error_not_a_traceback(self):
+        from pdv.command import PdvError
+        from pdv.runner import Runner
+        with self.assertRaises(PdvError) as raised:
+            Runner()(["pdv-no-such-program", "--version"], capture=True)
+        self.assertEqual(raised.exception.status, 127)
+        self.assertIn("pdv-no-such-program", str(raised.exception))

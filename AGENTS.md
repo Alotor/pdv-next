@@ -21,7 +21,7 @@ around `manage.sh`, which lives in `ref/pdv`. The plans call that tool
 | top level, or a subfolder | The new code | pdv's code lives here, not in Penpot (D39). |
 | `devenv/` | pdv's code, tests and launcher | See `devenv/README.md`. `python3 -m unittest discover -s devenv` passes before each commit. |
 | `pdv` | Runs `devenv/`'s code without installing, against the checkout it finds (`./pdv --repo PATH …`) | The way in without installing; Penpot has no `./pdv` (D39). |
-| `scripts/` | pdv's scripts: `devenv-baseline` (item 1.1) and `devenv-parity` with its recordings in `devenv-parity.d/` (item 1.14) | `scripts/devenv-parity check --cmd pdv --ws N` passes before a change to `ws start` is committed. |
+| `scripts/` | pdv's scripts: `devenv-baseline` (item 1.1), `devenv-parity` with its recordings in `devenv-parity.d/` (item 1.14), and `devenv-system`, the live suite that runs every command on one workspace slot | `scripts/devenv-parity check --cmd pdv --ws N` passes before a change to `ws start` is committed; `scripts/devenv-system --ws N --repo PATH` before a release (`--list` shows its steps). |
 | `measurements/` | Baseline runs, one folder per date, each with a README | Raw data stays; the plans quote it. |
 
 To read a different version of a submodule, update it on purpose and record

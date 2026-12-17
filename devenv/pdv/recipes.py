@@ -34,13 +34,15 @@ FRONTEND_STEPS = {
                   'concurrently --kill-others-on-fail "pnpm run watch:app:assets" '
                   '"pnpm run watch:app:main" "pnpm run watch:app:libs"'),
     "watch:app:main": "clojure -M:dev:shadow-cljs watch main worker storybook",
+    "watch:storybook": ('pnpm run build:storybook:assets && concurrently --kill-others-on-fail '
+                        '"storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"'),
 }
 EXPORTER_STEPS = {
     "watch:app": "pnpm run build:wasm && pnpm run clear:shadow-cache && clojure -M:dev:shadow-cljs watch main",
 }
 # The branch's steps pdv's scripts call by name.
 FRONTEND_CALLED = ("clear:shadow-cache", "clear:wasm", "build:wasm", "watch:app:assets",
-                   "watch:app:libs", "watch:storybook")
+                   "watch:app:libs", "build:storybook:assets")
 EXPORTER_CALLED = ("clear:shadow-cache", "build:wasm")
 # What `frontend-build` calls by name, for `pdv serve`; its compile copies watch:app:main's builds.
 BUILD_CALLED = ("build:app:assets", "build:app:libs", "clear:shadow-cache", "build:wasm")

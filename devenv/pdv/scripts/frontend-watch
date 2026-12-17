@@ -14,7 +14,8 @@
 #   PENPOT_DEVENV_FRONTEND_JVM_OPTS more options for that JVM
 #   PENPOT_DEVENV_WATCH_INSTALL     false skips the pnpm install
 #   PENPOT_DEVENV_CLEAN_CACHE       always, auto or never: see watch-cache
-#   PENPOT_DEVENV_WASM_BUILD        false keeps the renderer's build as it is
+#   PENPOT_DEVENV_WASM_BUILD        true (unset) builds the renderer, as develop; auto builds it only
+#                                   when its output is missing; false never builds it
 TARGET=${1:-app}
 BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
@@ -24,6 +25,18 @@ if [ "${PENPOT_DEVENV_WATCH_INSTALL:-true}" != "false" ]; then
     pnpm install
 fi
 
+if [ "$TARGET" = storybook ]; then
+    # develop's watch:storybook, with a wait first. Its build lives in the frontend's
+    # shadow-cljs server, and both windows write the icon sprites at start: wait for
+    # that server, whose window has built its assets by then, and try the assets twice.
+    for _ in $(seq 1 300); do
+        curl -s -o /dev/null "http://127.0.0.1:${HTTP_PORT:-3448}" && break
+        sleep 2
+    done
+    pnpm run build:storybook:assets || { sleep 5; pnpm run build:storybook:assets; }
+    exec pnpm exec concurrently --kill-others-on-fail \
+         "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+fi
 if [ "$TARGET" != app ]; then
     exec pnpm run "watch:$TARGET"
 fi
@@ -50,7 +63,17 @@ if [ "$("$BIN/watch-cache" check frontend-shadow "${shadow[@]}")" = clear ]; the
     "$BIN/watch-cache" record frontend-shadow "${shadow[@]}"
 fi
 
-if [ "${PENPOT_DEVENV_WASM_BUILD:-true}" != "false" ]; then
+wasm_output=(resources/public/js/render-wasm.js resources/public/js/render-wasm.wasm
+             src/app/render_wasm/api/shared.js)
+wasm_built() {
+    local f
+    for f in "${wasm_output[@]}"; do [ -f "$f" ] || return 1; done
+}
+
+wasm_build=${PENPOT_DEVENV_WASM_BUILD:-true}
+if [ "$wasm_build" = auto ] && wasm_built; then
+    echo "Renderer build kept (PENPOT_DEVENV_WASM_BUILD=auto, its output is there)."
+elif [ "$wasm_build" != "false" ]; then
     if [ "$("$BIN/watch-cache" check frontend-wasm "${wasm[@]}")" = clear ]; then
         pnpm run clear:wasm
         "$BIN/watch-cache" record frontend-wasm "${wasm[@]}"

@@ -6,7 +6,9 @@ from pathlib import Path
 CONTAINER_PENPOT = "/home/penpot/penpot"
 CONTAINER_LOG_DIR = f"{CONTAINER_PENPOT}/.devenv/logs"
 
+# pdv's local state; the file ignores itself, so a checkout pdv starts shows no change.
 _GITIGNORE = """\
+.gitignore
 bin/
 logs/
 locks/
@@ -40,10 +42,9 @@ def container_log(name: str) -> str:
     return f"{CONTAINER_LOG_DIR}/{name}.log"
 
 
-def ensure_layout(source: Path) -> None:
-    """Create `.devenv/{logs,locks}` and a local gitignore, adding the lines an older one lacks."""
-    logs_dir(source).mkdir(parents=True, exist_ok=True)
-    locks_dir(source).mkdir(parents=True, exist_ok=True)
+def ensure_ignore(source: Path) -> None:
+    """The local gitignore of `.devenv/`, with the lines an older one lacks."""
+    root(source).mkdir(parents=True, exist_ok=True)
     ignore = root(source) / ".gitignore"
     try:
         have = ignore.read_text()
@@ -53,3 +54,10 @@ def ensure_layout(source: Path) -> None:
     missing = [line for line in _GITIGNORE.splitlines() if line not in have.splitlines()]
     if missing:
         ignore.write_text(have + ("" if have.endswith("\n") or not have else "\n") + "\n".join(missing) + "\n")
+
+
+def ensure_layout(source: Path) -> None:
+    """Create `.devenv/{logs,locks}` and the local gitignore."""
+    logs_dir(source).mkdir(parents=True, exist_ok=True)
+    locks_dir(source).mkdir(parents=True, exist_ok=True)
+    ensure_ignore(source)

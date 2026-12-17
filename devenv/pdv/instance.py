@@ -185,3 +185,25 @@ class Instance:
             ("SHADOW_SERVER_URL", f"wss://localhost:{p.public_https}"),
             ("PENPOT_TENANT", self.tenant),
         ]
+
+
+@dataclass(frozen=True)
+class ContainerInstance(Instance):
+    """The workspace pdv runs inside: the checkout at its mount, the ports unshifted, its own name.
+
+    Paths and ports are ws0's, since inside the container they are the same for
+    every workspace; only the name, read from config.env, says which one it is.
+    """
+    label: str = "ws0"
+
+    @property
+    def name(self) -> str:
+        return self.label
+
+    @property
+    def ports(self) -> Ports:
+        return self.bases.offset(0)
+
+    @property
+    def source_path(self) -> Path:
+        return self.checkout

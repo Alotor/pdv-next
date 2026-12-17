@@ -189,7 +189,7 @@ class CommandTest(unittest.TestCase):
     """Which steps `pdv serve NAME` runs, from where the frontend window is."""
 
     def run_serve(self, name, *, watcher=False, watched=MAIN, resolved=WT):
-        inst = types.SimpleNamespace(name="ws5", source_path=Path("/tmp/none"))
+        inst = types.SimpleNamespace(name="ws5", n=5, source_path=Path("/tmp/none"))
         ctx = types.SimpleNamespace(environ={"PENPOT_DEVENV_FRONTEND_HEAP": "1g"},
                                     require_svc=lambda ws: (inst, object()))
         args = types.SimpleNamespace(ws=None, name=name, watcher=watcher)
@@ -204,8 +204,10 @@ class CommandTest(unittest.TestCase):
                               steps.append(("watch", c or MAIN))),
             mock.patch.object(serve, "select", side_effect=lambda s, n: steps.append(("select", n))),
             mock.patch.object(services, "watched_checkout", return_value=watched),
+            mock.patch.object(services, "recorded_watch", return_value=None),
             mock.patch("pdv.devenv_dir.ensure_layout"),
             mock.patch("pdv.recipes.install"),
+            mock.patch("pdv.commands.ws_exec.config_pairs", return_value=[]),
         ]
         for p in patches:
             p.start()
@@ -239,10 +241,46 @@ class CommandTest(unittest.TestCase):
     def test_the_watched_checkout_again_only_selects(self):
         self.assertEqual(self.run_serve("feature-x", watcher=True, watched=WT), [("select", "feature-x")])
 
+    def test_a_watcher_that_fails_to_start_goes_back(self):
+        calls = []
+
+        def restart(shell, environ, source, checkout):
+            calls.append(checkout)
+            if checkout is not None:
+                raise PdvError("frontend failed", 1)
+
+        with mock.patch.object(serve, "restart_frontend", side_effect=restart), \
+                mock.patch.object(serve, "select") as select:
+            with self.assertRaises(PdvError):
+                self.run_serve_raw("feature-x", watcher=True)
+        self.assertEqual(calls, [WT, None])
+        select.assert_not_called()
+
+    def run_serve_raw(self, name, *, watcher=False, watched=MAIN, resolved=WT):
+        inst = types.SimpleNamespace(name="ws5", n=5, source_path=Path("/tmp/none"))
+        ctx = types.SimpleNamespace(environ={}, require_svc=lambda ws: (inst, object()))
+        args = types.SimpleNamespace(ws=None, name=name, watcher=watcher)
+        with mock.patch.object(serve, "available", return_value=True), \
+                mock.patch.object(serve, "resolve", return_value=resolved), \
+                mock.patch.object(serve, "check_recipe"), mock.patch.object(serve, "build"), \
+                mock.patch.object(services, "watched_checkout", return_value=watched), \
+                mock.patch.object(services, "recorded_watch", return_value=None), \
+                mock.patch("pdv.devenv_dir.ensure_layout"), mock.patch("pdv.recipes.install"), \
+                mock.patch("pdv.commands.ws_exec.config_pairs", return_value=[]), \
+                redirect_stdout(StringIO()), mock.patch("sys.stderr", StringIO()):
+            return serve_cmd.run(ctx, args)
+
     def test_the_settings_reach_the_build(self):
         env = serve_cmd.build_env({"PENPOT_DEVENV_FRONTEND_HEAP": "1g", "PENPOT_DEVENV_SERVICES": "x"})
         self.assertIn(("PENPOT_DEVENV_FRONTEND_HEAP", "1g"), env)
         self.assertNotIn("PENPOT_DEVENV_SERVICES", dict(env))
+
+    def test_config_toml_reaches_the_build_and_the_caller_wins(self):
+        env = dict(serve_cmd.build_env({"PENPOT_DEVENV_CLEAN_CACHE": "never"},
+                                       [("PENPOT_DEVENV_FRONTEND_HEAP", "3g"), ("PENPOT_DEVENV_CLEAN_CACHE", "always")]))
+        self.assertEqual(env["PENPOT_DEVENV_FRONTEND_HEAP"], "3g")
+        self.assertEqual(env["PENPOT_DEVENV_CLEAN_CACHE"], "never")
+        self.assertEqual(env["PENPOT_DEVENV_EXPORTER_HEAP"], "1152m")
 
 
 if __name__ == "__main__":
@@ -278,3 +316,96 @@ class StorybookTest(unittest.TestCase):
     def test_coming_home_without_storybook_starts_the_frontend_alone(self):
         started, _ = self.restart(None, storybook_window=False)
         self.assertEqual(started, [(["frontend"], None)])
+
+
+class WatchRecordTest(unittest.TestCase):
+    """While the watch is away, every frontend start goes there, and storybook waits."""
+
+    def test_a_recorded_checkout_that_is_gone_counts_as_home(self):
+        shell = Shell(files={services.WATCH_RECORD: WT + "\n"})
+        self.assertIsNone(services.recorded_watch(shell))
+        shell = Shell(exists={f"{WT}/.git"}, files={services.WATCH_RECORD: WT + "\n"})
+        self.assertEqual(services.recorded_watch(shell), WT)
+
+    def start(self, names, windows=()):
+        started = []
+        with mock.patch.object(services, "recorded_watch", return_value=WT), \
+                mock.patch.object(services, "_windows_by_service", return_value={n: None for n in windows}), \
+                mock.patch.object(services.tmux, "ensure_session"), \
+                mock.patch.object(services, "start_lines", side_effect=lambda n, e, s, c: started.append((n, c)) or []), \
+                mock.patch.object(services.tmux, "new_window", return_value=True), \
+                mock.patch.object(services.logs, "rotate_and_pipe"), \
+                mock.patch.object(services.tmux, "wait_pane_busy"):
+            services.start(Shell(), names)
+        return started
+
+    def test_svc_start_frontend_follows_the_record(self):
+        self.assertEqual(self.start(["frontend"]), [("frontend", WT)])
+
+    def test_storybook_is_refused_while_the_watch_is_away(self):
+        with self.assertRaises(PdvError) as raised:
+            self.start(["storybook"], windows=["frontend"])
+        self.assertIn("pdv serve penpot", str(raised.exception))
+
+
+class ReconcileTest(unittest.TestCase):
+    """At a start, what nginx serves and where the watch starts are made to agree."""
+
+    def reconcile(self, served_path, record, exists=()):
+        files = {serve.ACTIVE_CONF: f'set $penpot_checkout "{served_path}";'}
+        if record:
+            files[services.WATCH_RECORD] = record
+        shell = Shell(exists=set(exists), files=files)
+        with mock.patch.object(serve, "available", return_value=True), \
+                mock.patch.object(serve, "select") as select:
+            note = serve.reconcile(shell)
+        removed = any(c[0][:2] == ("rm", "-f") for c in shell.calls)
+        return note, removed, select
+
+    def test_a_recreated_container_serves_home_and_the_record_goes(self):
+        note, removed, select = self.reconcile(MAIN, WT, exists={f"{WT}/.git"})
+        self.assertIsNone(note)
+        self.assertTrue(removed)
+        select.assert_not_called()
+
+    def test_a_served_checkout_that_is_gone_goes_back_home(self):
+        note, removed, select = self.reconcile(WT, WT)
+        select.assert_called_once()
+        self.assertIn("is gone", note)
+        self.assertTrue(removed)
+
+    def test_a_served_checkout_kept_with_its_watch_is_named(self):
+        note, removed, select = self.reconcile(WT, WT, exists={f"{WT}/.git"})
+        self.assertIn("the frontend watch runs there", note)
+        self.assertFalse(removed)
+        select.assert_not_called()
+
+
+class SessionSettingsTest(unittest.TestCase):
+    """Later service starts read the settings the workspace's start resolved, from config.env."""
+
+    def start(self, names, files, environ=None):
+        from pdv import config_env
+        seen = {}
+        with mock.patch.object(services, "_windows_by_service", return_value={}), \
+                mock.patch.object(services, "recorded_watch", return_value=None), \
+                mock.patch.object(services.tmux, "ensure_session", side_effect=lambda s, env=(): seen.update(env=list(env))), \
+                mock.patch.object(services, "start_lines", side_effect=lambda n, e, s, c: seen.update(environ=e) or []), \
+                mock.patch.object(services.tmux, "new_window", return_value=True), \
+                mock.patch.object(services.logs, "rotate_and_pipe"), \
+                mock.patch.object(services.tmux, "wait_pane_busy"):
+            services.start(Shell(files=files), names, environ or {})
+        return seen
+
+    def test_serena_gets_the_sessions_context_not_the_callers(self):
+        from pdv import config_env
+        seen = self.start(["serena"], {config_env.CONTAINER_PATH: "# v\nSERENA_CONTEXT=ide-assistant\n"},
+                          {"SERENA_CONTEXT": "desktop-app"})
+        self.assertEqual(seen["environ"]["SERENA_CONTEXT"], "ide-assistant")
+
+    def test_a_recreated_session_gets_the_saved_settings_or_the_defaults(self):
+        from pdv import config_env
+        seen = self.start(["backend"], {config_env.CONTAINER_PATH: "PENPOT_DEVENV_FRONTEND_HEAP=2g\n"})
+        self.assertEqual(seen["env"], [("PENPOT_DEVENV_FRONTEND_HEAP", "2g")])
+        seen = self.start(["backend"], {})
+        self.assertIn(("PENPOT_DEVENV_CLEAN_CACHE", "auto"), seen["env"])

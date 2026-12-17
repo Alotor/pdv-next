@@ -106,9 +106,8 @@ class WsStartTest(unittest.TestCase):
         r = fresh_runner()
         self.box.run(r, "ws", "start", "--ws", "1", "--agentic", env={"PENPOT_FLAGS": "enable-x"})
         config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
-        self.assertEqual(
-            config.read_text(),
-            'var penpotFlags = "enable-mcp enable-x"; // pdv:managed\n')
+        # No config.toml key asks pdv to manage the file, so it is written as a plain one.
+        self.assertEqual(config.read_text(), 'var penpotFlags = "enable-mcp enable-x";\n')
 
     def test_a_plain_start_writes_config_js_without_mcp(self):
         r = fresh_runner()
@@ -123,20 +122,15 @@ class WsStartTest(unittest.TestCase):
         self.box.run(fresh_runner(), "ws", "start", "--ws", "1")
         self.assertEqual(config.read_text(), "// mine\n")
 
-    def test_agentic_takes_over_a_hand_written_config_js(self):
+    def test_agentic_adds_enable_mcp_to_a_hand_written_config_js(self):
         config = self.box.workspaces / "ws1" / "frontend/resources/public/js/config.js"
         config.parent.mkdir(parents=True)
         config.write_text('var penpotFlags = "enable-old";\n')
         status, out, err = self.box.run(fresh_runner(), "ws", "start", "--ws", "1", "--agentic")
         self.assertEqual(status, 0, err)
-        self.assertEqual(
-            config.read_text(),
-            'var penpotFlags = "enable-mcp"; // pdv:managed\n')
-        self.assertEqual(
-            (config.parent / "config.js.bak").read_text(),
-            'var penpotFlags = "enable-old";\n')
-        self.assertIn("config.js.bak", out + err)
-        self.assertIn("enable-old", out + err)
+        self.assertEqual(config.read_text(), 'var penpotFlags = "enable-old enable-mcp";\n')
+        self.assertFalse((config.parent / "config.js.bak").exists())
+        self.assertIn("added enable-mcp", out)
 
     def test_heap_and_cache_settings_reach_the_session(self):
         r = fresh_runner()

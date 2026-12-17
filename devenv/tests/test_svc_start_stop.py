@@ -279,5 +279,60 @@ class SvcRestartTest(unittest.TestCase):
         self.assertGreaterEqual(len(clears), 2)  # shadow + wasm
 
 
+class RestartDependentsTest(unittest.TestCase):
+    """Windows kept in a set: what new-window opens and kill-window closes."""
+
+    CLEAR = staticmethod(lambda a: a[:2] == ["docker", "exec"] and "bash" in a and ".shadow-cljs" in " ".join(a))
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def runner(self, windows):
+        def name_of(argv):
+            return argv[argv.index("-n") + 1] if "-n" in argv else argv[argv.index("-t") + 1].split(":", 1)[-1]
+
+        def on_list(argv):
+            return Result(0, windows_text(*((i, n, 1) for i, n in enumerate(sorted(windows)))))
+
+        def on_kill(argv):
+            windows.discard(name_of(argv))
+            return Result(0)
+
+        def on_new(argv):
+            windows.add(name_of(argv))
+            return Result(0)
+
+        return (FakeRunner()
+                .on(STATE, Result(0, "running\n"))
+                .on(HAS, returncode=0)
+                .on(LIST, on_list)
+                .on(KILL, on_kill)
+                .on(NEW, on_new)
+                .on(SEND, Result(0))
+                .on(self.CLEAR, Result(0))
+                .on(lambda a: a[:2] == ["docker", "exec"] and "./clean" in " ".join(a), Result(0))
+                .on(LOG_PREP, Result(0))
+                .on(PIPE, Result(0))
+                .on(PANES_DEAD, stdout="0\n")
+                .on(PANES_PID, stdout="4242\n")
+                .on(BUSY, Result(0)))
+
+    def test_a_frontend_restart_starts_storybook_again(self):
+        windows = {"frontend watch", "frontend storybook", "backend"}
+        status, out, err = self.box.run(self.runner(windows), "svc", "restart", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("started frontend, storybook", out)
+        self.assertEqual(windows, {"frontend watch", "frontend storybook", "backend"})
+
+    def test_clean_storybook_keeps_the_running_frontends_cache(self):
+        windows = {"frontend watch", "frontend storybook"}
+        r = self.runner(windows)
+        status, out, err = self.box.run(r, "svc", "restart", "--ws", "1", "--clean", "storybook")
+        self.assertEqual(status, 0, err)
+        self.assertFalse([a for a in r.argvs() if self.CLEAR(a)])
+        self.assertIn("not frontend/.shadow-cljs", out)
+
+
 if __name__ == "__main__":
     unittest.main()

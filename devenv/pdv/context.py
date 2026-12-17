@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -51,6 +52,8 @@ class Context:
     environ: Mapping[str, str]
     code_dir: Path
     run: Runner = field(default_factory=Runner)
+    # The worktree pdv runs from, under the checkout's .worktrees/; None elsewhere.
+    worktree: Path | None = None
 
     @cached_property
     def defaults(self) -> dict[str, str]:
@@ -119,6 +122,18 @@ class Context:
             return LocalShell(self.run, self.environ)
         return DockerShell(self.docker, container)
 
+    def container_instance(self) -> "Instance":
+        """Inside the container, its workspace, named by the config.env its start wrote."""
+        from . import config_env
+        from .instance import ContainerInstance
+
+        try:
+            pairs = dict(config_env.parse(config_env.path_for(self.checkout).read_text()))
+        except OSError:
+            pairs = {}
+        return ContainerInstance(0, self.bases, self.checkout, self.workspaces_dir,
+                                 label=pairs.get(config_env.WORKSPACE_KEY, "ws0"))
+
     def require_svc(self, ws_raw: str | int | None) -> tuple[Instance, Shell]:
         """The workspace instance and shell for a `pdv svc` command.
 
@@ -129,8 +144,9 @@ class Context:
         from .command import PdvError
 
         if self.in_container:
-            inst = self.instance(self.default_ws)
-            return inst, LocalShell(self.run, self.environ)
+            if ws_raw is not None:
+                print("pdv: --ws is ignored inside the container: it acts on this workspace", file=sys.stderr)
+            return self.container_instance(), LocalShell(self.run, self.environ)
         n = self.ws(ws_raw)
         inst = self.instance(n)
         state = self.docker.state(inst.container)
@@ -158,4 +174,18 @@ class Context:
 def from_environ(environ: Mapping[str, str], code_dir: Path) -> Context:
     """The context the launcher set up, with the checkout in PDV_CHECKOUT."""
     checkout, found_by = Path(environ["PDV_CHECKOUT"]), environ.get("PDV_FOUND_BY", "env")
-    return Context(checkout=checkout, found_by=found_by, environ=environ, code_dir=code_dir)
+    checkout, worktree = owning_checkout(checkout, workspaces_dir(environ))
+    return Context(checkout=checkout, found_by=found_by, environ=environ, code_dir=code_dir, worktree=worktree)
+
+
+def owning_checkout(checkout: Path, workspaces: Path) -> tuple[Path, Path | None]:
+    """A worktree under `<C>/.worktrees/` acts as its checkout C, whose workspace runs it (D57).
+
+    Returns the checkout and the worktree. A worktree a wsN slot links to is a
+    workspace of its own, and stays the checkout.
+    """
+    parent = checkout.parent
+    if (parent.name == ".worktrees" and (parent.parent / ".git").exists()
+            and copy_number(checkout, workspaces) is None):
+        return parent.parent, checkout
+    return checkout, None

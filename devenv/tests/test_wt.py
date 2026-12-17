@@ -265,3 +265,39 @@ class WtListRmTest(WtBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WtCleanTest(WtBase):
+    """Penpot tracks files in .devenv/ and ignores no part of it: pdv's own files must stay out of git status."""
+
+    def setUp(self):
+        super().setUp()
+        co = self.box.checkout
+        (co / ".gitignore").write_text((co / ".gitignore").read_text().replace(".devenv/\n", ""))
+        (co / ".devenv" / "README.md").write_text("tracked")
+        git(co, "add", ".gitignore", ".devenv/README.md")
+        git(co, "commit", "-q", "-m", "track .devenv like Penpot")
+
+    def test_a_fresh_worktree_is_clean_and_removed_without_force(self):
+        status, _, err = self.new("t1")
+        self.assertEqual(status, 0, err)
+        wt = self.worktrees / "t1"
+        self.assertTrue((wt / ".devenv/run/frontend-shadow.stamp").is_file())
+        self.assertEqual(git(wt, "status", "--porcelain", "-uall"), "")
+        status, _, err = self.box.run(self.runner(), "wt", "rm", "t1")
+        self.assertEqual(status, 0, err)
+
+
+class WtSubmoduleTest(WtBase):
+    """A checkout whose .git is a file, as ref/penpot in pdv's repository: worktrees go in its own folder."""
+
+    def test_worktrees_of_a_submodule_checkout(self):
+        sup = self.box.root / "super"
+        git(self.box.root, "init", "-q", str(sup))
+        git(sup, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.box.checkout), "penpot")
+        sub = sup / "penpot"
+        self.assertTrue((sub / ".git").is_file())
+        status, _, err = self.box.run(self.runner(), "wt", "new", "t1", env={"PDV_CHECKOUT": str(sub)})
+        self.assertEqual(status, 0, err)
+        self.assertTrue((sub / ".worktrees" / "t1").is_dir())
+        self.assertFalse((sup / ".git" / "modules" / ".worktrees").exists())

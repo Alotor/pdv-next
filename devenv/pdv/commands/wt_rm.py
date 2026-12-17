@@ -3,20 +3,21 @@
 from pathlib import Path
 
 from .. import worktrees
-from ..command import Command, PdvError
+from ..command import Command, PdvError, add_ws
 
 
 def arguments(parser):
+    add_ws(parser)
     parser.add_argument("name", metavar="NAME", help="the worktree, as pdv wt list names it")
     parser.add_argument("--force", action="store_true", help="remove it with its uncommitted changes")
 
 
 def run(ctx, args):
-    lay = worktrees.layout(ctx)
+    lay = worktrees.layout(ctx, args.ws)
     path = lay.path(args.name)
     row = next((r for r in worktrees.rows(ctx, lay, with_sizes=False) if Path(r.path) == path), None)
     if row is None:
-        raise PdvError(f"no worktree {args.name} in {lay.folder}; see pdv wt list")
+        raise PdvError(f"no worktree {args.name} in {lay.folder}; see pdv wt list{lay.flag}")
     if row.served:
         raise PdvError(f"ws{lay.n}'s nginx serves {args.name}; serve the checkout first: "
                        f"pdv serve{lay.flag} penpot")

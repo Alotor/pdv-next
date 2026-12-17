@@ -86,6 +86,26 @@ class InContainerRefuseTest(unittest.TestCase):
         self.assertFalse(any(a and a[0] == "docker" for a in r.argvs()))
 
 
+class InContainerMoreTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.env = {"PDV_IN_CONTAINER": "1"}
+
+    def test_refuses_agent(self):
+        status, _, err = self.box.run(FakeRunner(), "agent", "claude", env=self.env)
+        self.assertEqual(status, 1)
+        self.assertIn("only runs on the host", err)
+
+    def test_the_workspace_is_named_from_config_env_and_ws_is_noted(self):
+        (self.box.checkout / ".devenv").mkdir(exist_ok=True)
+        (self.box.checkout / ".devenv" / "config.env").write_text("# v\nPDV_WORKSPACE=ws5\n")
+        r = in_container_runner(windows=windows_text((0, "backend", 1)))
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "2", "frontend", env=self.env)
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws5]", out)
+        self.assertIn("--ws is ignored inside the container", err)
+
+
 class InContainerSvcTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()
