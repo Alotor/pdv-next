@@ -113,6 +113,11 @@ class System:
     def ws(self, *args, **kw):
         return self.pdv(*args, "--ws", str(self.n), **kw)
 
+    def ws_background(self, *args):
+        """A pdv command on the workspace, started and left running; communicate() collects it."""
+        return subprocess.Popen([self.pdv_path, "--repo", str(self.repo), *args, "--ws", str(self.n)],
+                                cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
     def sh(self, script, *, user="penpot", check=True, timeout=600):
         return run(["docker", "exec", "-u", user, self.container, "bash", "-c", script],
                    check=check, timeout=timeout)
@@ -299,6 +304,34 @@ def step_exec(s):
     s.ws("ws", "logs", "--tail", "5", "--no-follow", timeout=60)
 
 
+def step_tests(s):
+    """pdv test: a warm backend run sees an edit; the frontend compiles on its server; a second run is busy."""
+    ns = "backend-tests.logical-deletion-test"
+    path = s.repo / "backend/test/backend_tests/logical_deletion_test.clj"
+    original = path.read_text()
+    try:
+        s.ws("test", "backend", "--focus", ns, timeout=900)
+        path.write_text(original + "\n(t/deftest pdv-system-probe (t/is (= 1 2)))\n")
+        r = s.ws("test", "backend", "--focus", ns, check=False, timeout=300)
+        expect(r.returncode == 1, f"a failing edit exited {r.returncode}, not 1")
+    finally:
+        path.write_text(original)
+    r = s.ws("test", "backend", "--focus", ns, "--json", timeout=300)
+    report = json_values(r.stdout)[-1]
+    expect(report["compiler"] == "warm" and report["tests"] >= 1, f"backend report {report}")
+    java = lambda: int(s.sh("pgrep -c java", check=False).stdout.strip() or 0)
+    before = java()
+    busy = s.ws_background("test", "frontend", "--focus", "frontend-tests.router-test", "--json")
+    time.sleep(5)
+    r = s.ws("test", "frontend", check=False)
+    expect(r.returncode == 3 and "busy" in r.stderr, f"a second run exited {r.returncode}: {r.stderr}")
+    during = java()
+    out, _ = busy.communicate(timeout=900)
+    report = json_values(out)[-1]
+    expect(busy.returncode == 0 and report["compiler"] == "server", f"frontend report {report}")
+    expect(during == before, f"test frontend started a JVM ({before} -> {during})")
+
+
 def step_cache(s):
     """auto keeps the frontend's compile cache across a restart; --clean clears it."""
     marker = s.repo / MARKER
@@ -462,6 +495,7 @@ STEPS = [
     ("scripts", step_scripts, ["ready"]),
     ("svc", step_svc, ["ready"]),
     ("exec", step_exec, ["start"]),
+    ("tests", step_tests, ["ready"]),
     ("cache", step_cache, ["ready"]),
     ("selection", step_selection, ["start"]),
     ("serve", step_serve, ["selection"]),

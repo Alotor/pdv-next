@@ -72,6 +72,10 @@ clean_cache = "auto"          # always | auto | never
 
 [backend]
 heap = "1g"
+
+[tests]
+heap = "1536m"                # -Xmx of every test JVM
+max_parallel = 2              # test JVMs at once in a container
 ```
 
 `pdv ws start` writes the resolved flags into `config.js` and heaps / flags into `.devenv/config.env`.
@@ -82,7 +86,7 @@ heap = "1g"
 |---|---|
 | `plans/` | The research, design and execution plans |
 | `ref/pdv/` | Submodule: [alvorithm/pdv](https://github.com/alvorithm/pdv), a colleague's wrapper around `manage.sh`, the starting point of the design; the plans call it `ref/pdv`. Reference only. |
-| `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv starts (`manage.sh`, `docker/devenv/`, `scripts/`). pdv changes none of it (D53); the image's newer git, for worktrees, is on Penpot's branch `alotor-devenv-git`. |
+| `ref/penpot/` | Submodule: Penpot on `develop`, for the code the devenv starts (`manage.sh`, `docker/devenv/`, `scripts/`). pdv changes none of it (D53); the image's newer git, for worktrees, is on Penpot's branch `devenv-git-backports`. |
 | `devenv/` | pdv's code, tests and launcher ([`devenv/README.md`](devenv/README.md)) |
 | `pdv` | Runs `devenv/`'s code without installing: `./pdv --repo ~/src/penpot help` |
 | `scripts/` | pdv's scripts: the baseline script `devenv-baseline` and the parity harness `devenv-parity` |
@@ -251,6 +255,7 @@ workspace: a worktree runs its workspace's backend.
 | `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
 | `pdv serve [--ws N] [NAME] [--watcher]` | Makes nginx serve another checkout's frontend against the running backend: `penpot` (the workspace's), a worktree in its `.worktrees/`, or NAME under `~/workdir` or `~/workdir/worktrees`. It prepares and builds the checkout once first, with the renderer output, `config.js` and the compile cache copied from the workspace's checkout when they match; a checkout that does not build is not served. `--watcher` moves the frontend watch to it instead, until another checkout is served. With no NAME, what is served. Needs an image whose nginx can switch checkouts (`/etc/nginx/penpot-checkout.conf`). |
 | `pdv agent CLIENT [--ws N] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. It writes the clients' MCP files from the workspace's ports, and starts the mcp and serena services when they are not ready, so the workspace needs no `--agentic` start. |
+| `pdv test [--ws N] MODULE [--focus ID]... [--isolated \| --warm] [--wait] [--json]` | Runs the tests of `backend`, `frontend`, `common` or `exporter` in the container, reusing what runs there. A focused backend run goes to a warm test JVM (Penpot's `backend/scripts/test-repl`), which first reloads what changed, so runs after the first take seconds; the whole backend suite runs under `scripts/run-isolated`, with a private PostgreSQL and Valkey (`--warm` and `--isolated` swap them). The frontend and the exporter compile their `:test` build on their running watcher's shadow-cljs server, or in a JVM of their own when it is down; `common` always uses its own. From a worktree it tests the worktree. One run at a time per checkout, at most `[tests] max_parallel` test JVMs per container; a busy run exits 3 unless `--wait`. Exits 0 passed, 1 failed, 2 the build or reload failed, 3 busy. `--json` adds counts and the compiler used. |
 | `pdv wt new NAME [REF] [-b BRANCH] [--pr N]` | Makes a worktree at `<checkout>/.worktrees/NAME` with relative paths, after checking git 2.48 on the host and in the workspace's container or image; links the checkout's pnpm store and copies the checkout's compile cache, `config.js` and renderer output in. |
 | `pdv wt list [--json]` | The worktrees: branch, the disk each adds beyond the shared pnpm store, whether the workspace's nginx serves it, uncommitted changes; links the pnpm store of those made with plain git. |
 | `pdv wt rm NAME [--force]` | Removes a worktree, git-ignored files included; refused with uncommitted changes unless `--force`, and while it is served or the frontend watch runs in it. The branch stays. |
@@ -332,13 +337,14 @@ start-up variables are:
 | `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; empty, no limit. pdv sets `1152m` when your shell does not set them |
 | `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets none |
 | `PENPOT_DEVENV_BACKEND_JVM_OPTS` | more options for the backend JVM, in `JDK_JAVA_OPTIONS`, so an option `_env` also sets wins. pdv sets none |
-| `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of every JVM of `pdv ws exec -- scripts/ci …`, in `JDK_JAVA_OPTIONS`; pdv sets `1536m` |
+| `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of every JVM `pdv test` starts, the warm one included, and of `pdv ws exec -- scripts/ci …`, in `JDK_JAVA_OPTIONS`; pdv sets `1536m` |
+| `PENPOT_DEVENV_TEST_MAX_PARALLEL` | how many test JVMs `pdv test` runs at once in a container, `[tests] max_parallel`; 2 when unset |
 | `PENPOT_DEVENV_CLEAN_CACHE` | `always`, `auto` or `never`: whether the watches clear their compile caches at start. pdv sets `auto`: kept unless a dependency file changed since the last clear (stamps in `.devenv/run/`); `./manage.sh run-devenv` clears every time |
 | `PENPOT_DEVENV_WATCH_INSTALL` | `false` makes the frontend watch skip its `pnpm install`; pdv sets `false`, since the start has just installed. After a dependency change, run `./scripts/setup` in `frontend/` |
 | `PENPOT_DEVENV_FRONTEND_JVM_OPTS`, `PENPOT_DEVENV_EXPORTER_JVM_OPTS` | more options for the two shadow-cljs JVMs, such as a collector; pdv sets Shenandoah on the exporter's, which then gives its idle heap back |
 | `PENPOT_DEVENV_WASM_BUILD` | the renderer's build, the same three values in both scripts: `true` builds it, `auto` builds it only when its output is missing, `false` never builds it. The frontend watch defaults to `true`, as develop; `pdv serve`'s build defaults to `auto`, and copies the output from the workspace's checkout when `render-wasm/` is the same. pdv sets none |
 
-pdv passes these to `ws start` and `ws exec`. `./manage.sh run-devenv`
+pdv passes these to `ws start`, `ws exec` and `test`. `./manage.sh run-devenv`
 reads none of them, and starts as before. A new session also loads
 `~/.tmux.conf.local` from the container's home, for your own tmux
 settings.

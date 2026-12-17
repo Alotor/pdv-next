@@ -1583,3 +1583,42 @@ the one the command's help or section 8 already promised.
 - Storybook's `debug-storybook.log` in `frontend/`: Penpot's ignore
   rules should cover it; a fix for Penpot, not pdv.
 - Stopping an idle `--watcher` by itself (D54).
+
+## D59. `pdv test`: Penpot's runners, driven from pdv
+
+Date: 2026-12-17. Where: `devenv/pdv/commands/test.py`,
+`devenv/pdv/scripts/run-tests`, `plans/new-devenv-test.md`; section 5.7.
+
+`pdv test MODULE` runs `run-tests`, a pdv script in the container, which
+drives Penpot's own pieces unchanged: `backend/scripts/test-repl` for the
+warm backend JVM, `scripts/run-isolated` for the whole backend suite,
+`scripts/nrepl-eval.mjs` to compile `:test` on a running shadow-cljs
+server, and each module's runner, which already takes `--focus`.
+
+- **The warm JVM reloads before each run.** `test-repl` loads every
+  namespace once, when its JVM starts, so a second run after an edit
+  tested the old code. pdv first evaluates
+  `clojure.tools.namespace.repl/refresh` through `test-repl eval`, and a
+  refresh that fails exits 2, apart from a failing test (1). Measured on
+  ws5: the first focused run 56 s, later ones about 1 s, an edit seen.
+- **A failed compile on the server is pdv's to catch.**
+  `shadow.cljs.devtools.api/compile` answers `:error` and the nREPL
+  client still exits 0; `run-tests` requires `:done`.
+- **A worktree's warm JVM has its own port** (6100 to 6199 by the
+  checkout's path), since `test-repl` serves one checkout's code, and its
+  runs take the workspace's `test-repl` lock as well, since every warm
+  JVM shares the workspace's test database.
+- **Locks are `flock`s inside the container**, so the host and the
+  container see the same ones: `.devenv/locks/test.lock` per checkout,
+  slot files under `/tmp/penpot-devenv/test-slots/`. Every program that
+  can outlive the run is started with the lock descriptors closed: the
+  warm JVM would otherwise hold the checkout's lock for its life.
+- **`[tests] max_parallel`** joins `[tests] heap`, default 2: two test
+  JVMs at the 1536 MiB heap fit beside a full workspace on a 32 GiB
+  machine (section 3). The warm JVM is not counted: one per checkout,
+  serialized by `test-repl`'s lock.
+
+**Left out.** The warm JVM as a `pdv svc` service (`testjvm`, task T6):
+the service code is built on tmux windows and the JVM is not one; it is
+the next task. `ref/pdv`'s deadline, `cancel` and idle exit. `scripts/ci`
+calling `pdv test`, which waits for `pdv` in the container.

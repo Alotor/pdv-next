@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# pdv's test runner, run inside the workspace container by `pdv test`
+# (plans/new-devenv-test.md). pdv installs it in the main checkout's
+# .devenv/bin/.
+#
+#   run-tests CHECKOUT MODULE [--focus ID]...
+#
+# MODULE is backend, frontend, common or exporter; CHECKOUT the checkout
+# to test, the workspace's own or a worktree of it.
+#
+#   backend   focused: the warm test JVM of backend/scripts/test-repl,
+#             after a reload of the namespaces that changed; whole suite:
+#             a JVM of its own under scripts/run-isolated
+#   frontend  the :test build, on the running shadow-cljs server when
+#   exporter  PDV_TEST_SERVER is set, in a JVM of its own otherwise; then
+#             node target/tests/test.js
+#   common    kaocha, then the :test build and node, as scripts/ci does
+#
+#   PDV_TEST_MODE        default, warm (backend: every run in the warm JVM)
+#                        or isolated (backend: every run under run-isolated)
+#   PDV_TEST_SERVER      1: the module's shadow-cljs server watches CHECKOUT
+#   PDV_TEST_WAIT        1: wait for the lock and a slot instead of exit 3
+#   PDV_TEST_PG_VERSION  run-isolated's PostgreSQL major (default 18)
+#   PENPOT_DEVENV_TEST_HEAP          the -Xmx of every JVM the run starts
+#   PENPOT_DEVENV_TEST_MAX_PARALLEL  test JVMs at once in the container (2)
+#   PENPOT_DEVENV_WASM_BUILD         auto (unset) builds the renderer only
+#                                    when its output is missing; true
+#                                    always; false never
+#
+# Exit status: 0 the tests passed; 1 a test failed or none matched; 2 the
+# build, the reload or a JVM's start failed; 3 busy; 64 bad usage;
+# 130 interrupted.
+set -uo pipefail
+trap 'exit 130' INT TERM
+
+usage() { echo "usage: run-tests CHECKOUT backend|frontend|common|exporter [--focus ID]..." >&2; exit 64; }
+
+[ $# -ge 2 ] || usage
+CHECKOUT=$1 MODULE=$2
+shift 2
+case "$MODULE" in backend|frontend|common|exporter) ;; *) usage ;; esac
+[ -d "$CHECKOUT/$MODULE" ] || { echo "[test] no $MODULE in $CHECKOUT" >&2; exit 64; }
+
+focus=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --focus)
+            [ $# -ge 2 ] || usage
+            if [[ ! "$2" =~ ^[A-Za-z0-9.*+!?_/-]+$ ]]; then
+                echo "[test] not a namespace or var: $2" >&2
+                exit 64
+            fi
+            focus+=("$2")
+            shift 2
+            ;;
+        *) usage ;;
+    esac
+done
+
+MODE=${PDV_TEST_MODE:-default}
+WAIT=${PDV_TEST_WAIT:-0}
+MAX=${PENPOT_DEVENV_TEST_MAX_PARALLEL:-2}
+if [ -n "${PENPOT_DEVENV_TEST_HEAP:-}" ]; then
+    export JDK_JAVA_OPTIONS="-Xmx$PENPOT_DEVENV_TEST_HEAP${JDK_JAVA_OPTIONS:+ $JDK_JAVA_OPTIONS}"
+fi
+say() { echo "[test] $*" >&2; }
+
+# One run at a time per checkout: fd 8 holds the lock until this script
+# exits. Every program that may outlive the run gets it closed (8>&-).
+LOCKS="$CHECKOUT/.devenv/locks"
+mkdir -p "$LOCKS"
+exec 8>>"$LOCKS/test.lock"
+holder() {
+    local pid started module
+    read -r pid started module < "$LOCKS/test.holder" 2>/dev/null
+    if [ -n "${pid:-}" ] && [ -d "/proc/$pid" ]; then
+        echo "pdv test $module (pid $pid), running for $(( $(date +%s) - started )) s"
+    else
+        echo "another pdv test"
+    fi
+}
+if ! flock -n 8; then
+    if [ "$WAIT" = 1 ]; then
+        say "waiting for $(holder)"
+        flock 8
+    else
+        say "busy: $(holder) in this checkout; pass --wait to wait for it"
+        exit 3
+    fi
+fi
+echo "$$ $(date +%s) $MODULE" > "$LOCKS/test.holder"
+
+# A JVM this run starts holds one of MAX slot files, on fd 7.
+SLOT=false
+take_slot() {
+    local dir=${PDV_TEST_SLOTS:-/tmp/penpot-devenv/test-slots} i said=false
+    $SLOT && return 0
+    mkdir -p "$dir"
+    while :; do
+        for i in $(seq 1 "$MAX"); do
+            exec 7>>"$dir/$i"
+            if flock -n 7; then SLOT=true; return 0; fi
+            exec 7>&-
+        done
+        if [ "$WAIT" != 1 ]; then
+            say "busy: $MAX test JVMs already run in this container ([tests] max_parallel); pass --wait to wait"
+            exit 3
+        fi
+        $said || say "waiting for a test JVM slot ($MAX in use)"
+        said=true
+        sleep 2
+    done
+}
+
+# The renderer's output the module's tests load, built when missing.
+renderer() {
+    local outs f
+    case "$MODULE" in
+        frontend) outs=(resources/public/js/render-wasm.js resources/public/js/render-wasm.wasm
+                        src/app/render_wasm/api/shared.js) ;;
+        exporter) outs=(resources/wasm/render-wasm.js resources/wasm/render-wasm.wasm src/app/wasm/shared.js) ;;
+        *) return 0 ;;
+    esac
+    case "${PENPOT_DEVENV_WASM_BUILD:-auto}" in
+        false) return 0 ;;
+        auto)
+            for f in "${outs[@]}"; do [ -f "$f" ] || break; done
+            [ -f "$f" ] && return 0
+            ;;
+    esac
+    say "building the renderer"
+    pnpm run build:wasm 8>&- 7>&- || { say "the renderer's build failed"; exit 2; }
+}
+
+nrepl() {
+    if [ ! -d "$CHECKOUT/node_modules/nrepl-client" ]; then
+        (cd "$CHECKOUT" && pnpm install --frozen-lockfile >&2) || { say "could not install the nREPL client"; exit 2; }
+    fi
+    node "$CHECKOUT/scripts/nrepl-eval.mjs" "$@"
+}
+
+listening() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+# Compile the module's :test build into target/tests/test.js.
+compile_test() {
+    rm -f target/tests/test.js
+    if [ "${PDV_TEST_SERVER:-0}" = 1 ]; then
+        local port=3447 out i
+        if [ "$MODULE" = exporter ]; then
+            port=$(cat .shadow-cljs/nrepl.port 2>/dev/null)
+        fi
+        for i in $(seq 600); do
+            [ -n "$port" ] && listening "$port" && break
+            [ "$i" = 1 ] && say "waiting for the $MODULE's shadow-cljs server"
+            sleep 1
+            [ "$MODULE" = exporter ] && port=$(cat .shadow-cljs/nrepl.port 2>/dev/null)
+        done
+        if [ -z "$port" ] || ! listening "$port"; then
+            say "the $MODULE's shadow-cljs server does not answer"
+            exit 2
+        fi
+        say "compiling :test on the $MODULE's shadow-cljs server"
+        out=$(mktemp)
+        nrepl -p "$port" -t 1800000 "(shadow.cljs.devtools.api/compile :test)" 2>&1 | tee "$out"
+        if ! grep -q '^=> :done' "$out"; then
+            rm -f "$out"
+            say "the :test build failed"
+            exit 2
+        fi
+        rm -f "$out"
+    else
+        take_slot
+        renderer
+        say "compiling :test in a JVM of its own"
+        clojure -M:dev:shadow-cljs compile test 8>&- 7>&- || { say "the :test build failed"; exit 2; }
+    fi
+    [ -f target/tests/test.js ] || { say "the :test build wrote no target/tests/test.js"; exit 2; }
+}
+
+# node target/tests/test.js once per focus (the runners take one), or once.
+run_node() {
+    local status=0 f
+    if [ ${#focus[@]} -eq 0 ]; then
+        node target/tests/test.js || status=1
+    else
+        for f in "${focus[@]}"; do
+            node target/tests/test.js --focus "$f" || status=1
+        done
+    fi
+    return $status
+}
+
+# kaocha, with "$@" as its command; a focus that matches nothing only warns and
+# exits 0 there, so its "were skipped" warning is a failure here.
+kaocha() {
+    local out status
+    out=$(mktemp)
+    "$@" ${args[@]+"${args[@]}"} 8>&- 7>&- 2>&1 | tee "$out"
+    status=${PIPESTATUS[0]}
+    if [ "$status" = 0 ] && [ ${#focus[@]} -gt 0 ] && grep -q "tests were skipped" "$out"; then
+        say "no test matched --focus ${focus[*]}"
+        status=1
+    fi
+    rm -f "$out"
+    return "$status"
+}
+
+kaocha_focus() { local f; for f in ${focus[@]+"${focus[@]}"}; do printf -- '--focus\n%s\n' "$f"; done; }
+
+asserts() { case " ${PENPOT_FLAGS:-} " in *" enable-backend-asserts "*) ;; *) export PENPOT_FLAGS="${PENPOT_FLAGS:+$PENPOT_FLAGS }enable-backend-asserts" ;; esac; }
+
+cd "$CHECKOUT/$MODULE" || exit 64
+case "$MODULE" in
+    backend)
+        asserts
+        if [ "$MODE" = isolated ] || { [ "$MODE" = default ] && [ ${#focus[@]} -eq 0 ]; }; then
+            take_slot
+            say "running under scripts/run-isolated, with its own PostgreSQL and Valkey"
+            mapfile -t args < <(kaocha_focus)
+            kaocha ../scripts/run-isolated run --version "${PDV_TEST_PG_VERSION:-18}" -- \
+                clojure -M:dev:test || exit 1
+            exit 0
+        fi
+        # The warm JVM. A worktree's has a port of its own, and its runs take
+        # the workspace's lock too, since every warm JVM shares the test database.
+        if [ "$CHECKOUT" != "$HOME/penpot" ]; then
+            export PENPOT_TEST_NREPL_PORT=$(( 6100 + $(printf '%s' "$CHECKOUT" | cksum | cut -d' ' -f1) % 100 ))
+            exec 6>>/tmp/penpot-test-repl-6067.lock
+            flock -n 6 || { say "waiting for the workspace's warm test JVM"; flock 6; }
+        fi
+        test_repl() { ./scripts/test-repl "$@" 8>&- 7>&- 6>&-; }
+        out=$(mktemp)
+        say "reloading what changed in the warm test JVM"
+        if ! test_repl eval "(let [r (clojure.tools.namespace.repl/refresh)] (when (instance? Throwable r) (throw r)) nil)" > "$out" 2>&1; then
+            cat "$out" >&2
+            rm -f "$out"
+            say "the reload failed"
+            exit 2
+        fi
+        rm -f "$out"
+        test_repl test ${focus[@]+"${focus[@]}"}
+        case $? in 0) exit 0 ;; 2) exit 2 ;; 130) exit 130 ;; *) exit 1 ;; esac
+        ;;
+    frontend|exporter)
+        [ -d node_modules ] || pnpm install --frozen-lockfile 8>&- 7>&- || exit 2
+        compile_test
+        if [ "$MODULE" = exporter ]; then export PENPOT_SECRET_KEY=${PENPOT_SECRET_KEY:-test-secret-key}; fi
+        run_node || exit 1
+        ;;
+    common)
+        [ -d node_modules ] || pnpm install --frozen-lockfile 8>&- 7>&- || exit 2
+        take_slot
+        status=0
+        mapfile -t args < <(kaocha_focus)
+        say "running the Clojure tests (kaocha)"
+        kaocha clojure -M:dev:test || status=1
+        compile_test
+        say "running the ClojureScript tests"
+        run_node || status=1
+        exit $status
+        ;;
+esac

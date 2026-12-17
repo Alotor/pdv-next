@@ -20,7 +20,7 @@ _WS_BARE_KEYS = frozenset({"profile", "services", "flags"})
 _FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache"})
 _BACKEND_KEYS = frozenset({"heap"})
 _EXPORTER_KEYS = frozenset({"shadow_heap"})
-_TESTS_KEYS = frozenset({"heap"})
+_TESTS_KEYS = frozenset({"heap", "max_parallel"})
 _WS_NESTED = {
     "frontend": _FRONTEND_KEYS,
     "backend": _BACKEND_KEYS,
@@ -38,8 +38,11 @@ ENV_KEYS = {
     "exporter.shadow_heap": "PENPOT_DEVENV_EXPORTER_HEAP",
     "backend.heap": "PENPOT_DEVENV_BACKEND_HEAP",
     "tests.heap": "PENPOT_DEVENV_TEST_HEAP",
+    "tests.max_parallel": "PENPOT_DEVENV_TEST_MAX_PARALLEL",
     "frontend.clean_cache": "PENPOT_DEVENV_CLEAN_CACHE",
 }
+# Defaults shown by `pdv config` that pdv does not send: run-tests applies its own.
+_SCRIPT_DEFAULTS = {"PENPOT_DEVENV_TEST_MAX_PARALLEL": "2"}
 
 
 def _error(message: str, status: int = 2):
@@ -55,6 +58,7 @@ class Resources:
     exporter_heap: str | None = None
     backend_heap: str | None = None
     test_heap: str | None = None
+    test_max_parallel: str | None = None
     clean_cache: str | None = None
 
     def merge(self, over: Resources) -> Resources:
@@ -64,13 +68,15 @@ class Resources:
             exporter_heap=over.exporter_heap if over.exporter_heap is not None else self.exporter_heap,
             backend_heap=over.backend_heap if over.backend_heap is not None else self.backend_heap,
             test_heap=over.test_heap if over.test_heap is not None else self.test_heap,
+            test_max_parallel=(over.test_max_parallel if over.test_max_parallel is not None
+                               else self.test_max_parallel),
             clean_cache=over.clean_cache if over.clean_cache is not None else self.clean_cache,
         )
 
     def any_set(self) -> bool:
         return any(v is not None for v in (
             self.frontend_heap, self.exporter_heap, self.backend_heap,
-            self.test_heap, self.clean_cache))
+            self.test_heap, self.test_max_parallel, self.clean_cache))
 
 
 @dataclass(frozen=True)
@@ -129,6 +135,7 @@ class Resolved:
     exporter_heap: Setting
     backend_heap: Setting
     test_heap: Setting
+    test_max_parallel: Setting
     clean_cache: Setting
     memory: Setting
     bind: Setting
@@ -147,6 +154,7 @@ class Resolved:
             "exporter.shadow_heap": row(self.exporter_heap),
             "backend.heap": row(self.backend_heap),
             "tests.heap": row(self.test_heap),
+            "tests.max_parallel": row(self.test_max_parallel),
             "frontend.clean_cache": row(self.clean_cache),
             "container.memory": row(self.memory),
             "container.bind": row(self.bind),
@@ -238,6 +246,11 @@ def _parse_resources(path: Path, prefix: str, section: str, body: dict,
     elif section == "tests":
         if "heap" in body:
             kwargs["test_heap"] = _require_heap(path, f"{prefix} heap", body["heap"])
+        if "max_parallel" in body:
+            value = body["max_parallel"]
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                _error(f"{path}: {prefix} max_parallel must be a whole number of 1 or more, not {value!r}")
+            kwargs["test_max_parallel"] = str(value)
     return Resources(**kwargs)
 
 
@@ -558,6 +571,7 @@ def resolve_resources(dev: DeveloperConfig, n: int = 0, *,
         "exporter_heap": "exporter.shadow_heap",
         "backend_heap": "backend.heap",
         "test_heap": "tests.heap",
+        "test_max_parallel": "tests.max_parallel",
         "clean_cache": "frontend.clean_cache",
     }
     for label, layer in _resource_layers(dev, n, profile_name):
@@ -579,7 +593,7 @@ def resolve_resources(dev: DeveloperConfig, n: int = 0, *,
             sources[key] = "env"
 
     # Fill pdv defaults for keys still unset (except backend heap: none by design).
-    default_by_env = dict(settings_mod.DEFAULTS)
+    default_by_env = {**settings_mod.DEFAULTS, **_SCRIPT_DEFAULTS}
     out: dict[str, Setting] = {}
     for key, env_name in ENV_KEYS.items():
         val = getattr(merged, field_by_key[key])
@@ -675,6 +689,7 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         exporter_heap=res["exporter.shadow_heap"],
         backend_heap=res["backend.heap"],
         test_heap=res["tests.heap"],
+        test_max_parallel=res["tests.max_parallel"],
         clean_cache=res["frontend.clean_cache"],
         memory=memory, bind=bind,
         workdir=workdir, opencode_config=opencode)
