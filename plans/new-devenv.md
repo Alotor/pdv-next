@@ -3700,7 +3700,9 @@ startup is usable today via the injected script; the parity path without
 | `pdv ws list` is complete | it lists two running workspaces and a stopped one with its state |
 | tmux still feels like home | attaching shows one window per running service plus the status window, and the service menu starts and stops one |
 | The lighter setups are lighter | `frontend:static,backend` at rest at most 2.5 GiB; `frontend,backend:remote` at most 6 GiB |
-| Rootless works, phase 2's paths included (D40) | moved to phase 5's cleanup (D67): on a rootless setup, the harness passes with `--cmd pdv` and `--cmd manage`; `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
+
+Rootless, phase 2's paths included (D40), is checked in phase 5, on the
+rootless machine (D67).
 
 ### Phase 4 — Chosen by need
 
