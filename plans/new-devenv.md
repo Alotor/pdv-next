@@ -1302,7 +1302,9 @@ or an old image on a new branch. So:
   serves `frontend/resources/public` as it already does. The build's
   result shows in `pdv svc status` as the frontend's build status. A
   backend-only workspace then runs no frontend process. `pdv svc ensure
-  frontend` switches to `watch`.
+  frontend` switches to `watch`. Shipped as `frontend:static`, written
+  with the service in every list, `--services`, `pdv svc`, profiles and
+  `config.toml`, in place of a `frontend.mode` key (D60).
 - `exporter.mode = "run"`: compile once, run `node target/app.js`, no watch
   JVM.
 - `storybook`: its ClojureScript build starts inside the running
@@ -3642,6 +3644,7 @@ re-opened from zero.
 | Log line timestamps + `--since` filter; plugins ready_log (`built in` / `watching for file changes`) | pdv-next #21 | — |
 | `pdv svc restart [--clean]`; `/opt/cargo` in fix-permissions; `ws list` branch + cgroup `memory_mb` | pdv-next #22 | warm frontend restart needs Penpot C1 (watch:app still clears) |
 | `pdv svc` from inside the container (local exec via `/.dockerenv`; refuse `ws` / `image`) | pdv-next #23 | Penpot bashrc PATH (1.36) so `pdv` is on PATH in the image |
+| `frontend:static` (item 3.4): the frontend built once and served, no frontend process; `name:mode` in `--services`, `pdv svc`, profiles and `config.toml`; the `backend` profile uses it (D60) | main | exporter `run`; the storybook build inside the shadow-cljs server |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without

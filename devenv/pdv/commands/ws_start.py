@@ -65,8 +65,8 @@ def arguments(parser):
 
 
 def resolve_start(args, environ, dev_config=None,
-                  n: int = 0) -> tuple[list[str] | None, str | None, str | None]:
-    """Window list (or None), remote backend URI, and the profile name used if any.
+                  n: int = 0) -> tuple[list[str] | None, str | None, str | None, dict[str, str]]:
+    """Window list (or None), remote backend URI, the profile name used if any, and the modes.
 
     The list comes from --profile (+ --with/--without), --services / --no-services,
     PENPOT_DEVENV_SERVICES, then [ws.N] / [defaults] profile in the developer's config.
@@ -90,16 +90,18 @@ def resolve_start(args, environ, dev_config=None,
     if args.no_services:
         if args.services is not None:
             raise PdvError("--no-services and --services cannot be used together", 2)
-        names, remote_flag = [], False
+        names, remote_flag, given = [], False, {}
     elif profile:
         profile_name = profile
         names = list(profiles.get(profile, dev).services)
         names = profiles.apply_with_without(names, with_services, without_services)
+        names, given = services.from_tokens(names)
         remote_flag = False
     else:
         raw = args.services if args.services is not None else environ.get(services.VARIABLE)
         if raw is not None:
             names, remote_flag = services.parse(raw)
+            given = services.modes(raw)
         else:
             names, profile_name, _ = cfg.services_for_workspace(dev, n)
             if names is None:
@@ -107,7 +109,8 @@ def resolve_start(args, environ, dev_config=None,
                     raise PdvError("--backend-uri needs --services or --profile "
                                    "(e.g. frontend,backend:remote); "
                                    "a plain start always uses the local backend", 2)
-                return None, None, None
+                return None, None, None, {}
+            names, given = services.from_tokens(names)
             remote_flag = False
     # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
     names = services.with_needs(services.with_agentic(names, args.agentic))
@@ -118,12 +121,13 @@ def resolve_start(args, environ, dev_config=None,
     if remote_flag and not uri:
         raise PdvError("backend:remote needs --backend-uri URL "
                        "(e.g. --backend-uri https://hourly.penpot.dev)", 2)
-    return names, uri, profile_name
+    return names, uri, profile_name, given
 
 
 def session_env(args, environ, selected: list[str] | None = None,
                 *, penpot_flags: str | None = None,
-                from_config: list[tuple[str, str]] | None = None) -> list[tuple[str, str]]:
+                from_config: list[tuple[str, str]] | None = None,
+                given: dict[str, str] | None = None) -> list[tuple[str, str]]:
     """The variables the session's windows receive, in the order they are passed.
 
     `penpot_flags` is the resolved list (config + mcp + env). When None, keeps
@@ -146,7 +150,7 @@ def session_env(args, environ, selected: list[str] | None = None,
             ("SERENA_CONTEXT", args.serena_context or "desktop-app"),
         ]
     if selected is not None:
-        env.append((services.VARIABLE, services.encode(selected)))
+        env.append((services.VARIABLE, services.encode(selected, given)))
     env += [(k, v) for k, v in environ.items()
             if k.startswith(FORWARDED_PREFIXES) and k not in (services.VARIABLE, "PENPOT_FLAGS")]
     # --clean and --no-clean are for this start's windows only (once_env); the session
@@ -253,7 +257,7 @@ def run(ctx, args):
             print(f"[{inst.name}] keeping the options it was started with: {' '.join(reused)} "
                   "(--fresh leaves them)")
     from .. import config as cfg
-    selected, backend_uri, profile_name = resolve_start(args, ctx.environ, ctx.config, n)
+    selected, backend_uri, profile_name, given = resolve_start(args, ctx.environ, ctx.config, n)
     flag_setting, flags_configured = cfg.resolve_flags(
         ctx.config, n,
         profile_name=profile_name,
@@ -271,7 +275,7 @@ def run(ctx, args):
         ctx.config, n, profile_name=profile_name, environ=ctx.environ)
     session = session_env(
         args, ctx.environ, selected,
-        penpot_flags=penpot_flags, from_config=from_config)
+        penpot_flags=penpot_flags, from_config=from_config, given=given)
     # Remote API: no local backend JVM and no shared infra for this start.
     needs_infra = backend_uri is None
 
@@ -374,7 +378,8 @@ def run(ctx, args):
 
     rootless.ensure_access(docker, workdir or inst.source_path, image_name, inst.name)
 
-    print(f"Starting {inst.name}" + (f" ({', '.join(selected) or 'no service'})" if selected is not None else "")
+    print(f"Starting {inst.name}" + (f" ({services.encode(selected, given).replace(',', ', ') or 'no service'})"
+                                     if selected is not None else "")
           + "...")
     if needs_infra:
         infra.ensure_test_database(ctx, docker, inst)
@@ -411,7 +416,7 @@ def run(ctx, args):
     names = selected if selected is not None else services.plain({**ctx.environ, **dict(session)}, args.agentic)
     once = [("PENPOT_DEVENV_CLEAN_CACHE", args.clean)] if args.clean else []
     services.start_session(docker, inst.container, session, names, inst.source_path,
-                           first_in_shell=selected is None, once=once)
+                           first_in_shell=selected is None, once=once, given=given)
     print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:

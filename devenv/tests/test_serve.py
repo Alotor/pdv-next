@@ -332,7 +332,7 @@ class WatchRecordTest(unittest.TestCase):
         with mock.patch.object(services, "recorded_watch", return_value=WT), \
                 mock.patch.object(services, "_windows_by_service", return_value={n: None for n in windows}), \
                 mock.patch.object(services.tmux, "ensure_session"), \
-                mock.patch.object(services, "start_lines", side_effect=lambda n, e, s, c: started.append((n, c)) or []), \
+                mock.patch.object(services, "start_lines", side_effect=lambda n, e, s, c, m=None: started.append((n, c)) or []), \
                 mock.patch.object(services.tmux, "new_window", return_value=True), \
                 mock.patch.object(services.logs, "rotate_and_pipe"), \
                 mock.patch.object(services.tmux, "wait_pane_busy"):
@@ -390,7 +390,7 @@ class SessionSettingsTest(unittest.TestCase):
         with mock.patch.object(services, "_windows_by_service", return_value={}), \
                 mock.patch.object(services, "recorded_watch", return_value=None), \
                 mock.patch.object(services.tmux, "ensure_session", side_effect=lambda s, env=(): seen.update(env=list(env))), \
-                mock.patch.object(services, "start_lines", side_effect=lambda n, e, s, c: seen.update(environ=e) or []), \
+                mock.patch.object(services, "start_lines", side_effect=lambda n, e, s, c, m=None: seen.update(environ=e) or []), \
                 mock.patch.object(services.tmux, "new_window", return_value=True), \
                 mock.patch.object(services.logs, "rotate_and_pipe"), \
                 mock.patch.object(services.tmux, "wait_pane_busy"):

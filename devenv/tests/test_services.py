@@ -33,9 +33,19 @@ class ParseTest(unittest.TestCase):
                          (["frontend"], True))
 
     def test_unknown_mode(self):
-        with self.assertRaises(PdvError) as cm:
-            services.parse("frontend:static")
-        self.assertIn("frontend:static", str(cm.exception))
+        for raw in ("frontend:fast", "exporter:run", "backend:static"):
+            with self.assertRaises(PdvError) as cm:
+                services.parse(raw)
+            self.assertIn(raw, str(cm.exception))
+
+    def test_frontend_static(self):
+        self.assertEqual(services.parse("frontend:static,backend"), (["frontend", "backend"], False))
+        self.assertEqual(services.modes("frontend:static,backend"), {"frontend": "static"})
+        self.assertEqual(services.modes("frontend:watch,backend"), {})
+        self.assertEqual(services.encode(["frontend", "backend"], {"frontend": "static"}),
+                         "frontend:static,backend")
+        self.assertEqual(services.split(["frontend:watch", "backend"]),
+                         (["frontend", "backend"], {"frontend": "watch"}))
 
     def test_agentic_appends_mcp_and_serena(self):
         self.assertEqual(services.with_agentic(["frontend"], True),

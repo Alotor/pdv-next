@@ -168,6 +168,11 @@ def _service_text(shell: Shell, window: str,
     return tmux.capture_pane(shell, window) or ""
 
 
+def service_text(shell: Shell, window: str, source: Path | None, service: str) -> str:
+    """The service's log, or its pane when the log is empty."""
+    return _service_text(shell, window, source, service)
+
+
 def log_probe(shell: Shell, window: str, source: Path | None,
               service: str, pattern: re.Pattern[str], waiting_for: str) -> Probe:
     text = _service_text(shell, window, source, service)

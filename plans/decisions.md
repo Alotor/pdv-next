@@ -1629,3 +1629,41 @@ server, and each module's runner, which already takes `--focus`.
 
 **Left out.** `ref/pdv`'s deadline, `cancel` and idle exit. `scripts/ci`
 calling `pdv test`, which waits for `pdv` in the container.
+
+
+## D60. `frontend:static`: a mode written in the service list
+
+Date: 2026-12-18. Where: `devenv/pdv/services.py`, `profiles.py`,
+`config.py`, the `ws start` and `svc` commands; section 5.3 ("Service
+modes"), item 3.4.
+
+The frontend's static mode runs pdv's `frontend-build` on the workspace's
+checkout in a window named `frontend static`: the renderer when its
+output is missing, the assets, `shadow-cljs compile main worker`, the
+libraries. The window then idles and nginx serves the build: no frontend
+process is left. Measured on ws5 with the backend: the container at
+4.1 GiB, against 6.5 GiB with the watch; the build 41 s with a warm
+cache.
+
+- **The mode is written with the service**, `frontend:static`, in
+  `--services`, in `pdv svc start`, `ensure` and `restart`, in a
+  profile's list and in `config.toml`'s `services`. Section 5.3 had a
+  `frontend.mode` key; one syntax for every list is simpler, and the
+  session keeps it in `PENPOT_DEVENV_SERVICES`, so the kept options of
+  `--recreate` carry it. The shipped `backend` profile is
+  `frontend:static, backend`.
+- **Ready when the build has finished**, read from the build's last line
+  in the log; the idle window is not a failure then. The pane goes idle
+  a moment before tmux's pipe writes that line, so an idle window gets
+  five seconds before it is called failed.
+- **A plain `frontend` asks for the watch.** `svc start frontend`,
+  `svc ensure frontend` and storybook's need replace a static frontend
+  with the watch, as section 5.3 says; `svc restart frontend` keeps the
+  mode it finds. Storybook and frontend-tests with `frontend:static` are
+  refused: they run on the watch's server. `pdv test frontend` compiles
+  in a JVM of its own while the frontend is static.
+- **A static frontend builds the workspace's checkout**, so it is refused
+  while `pdv serve --watcher` has the watch elsewhere; starting it
+  clears the watch record.
+
+**Left out.** The exporter's `run` mode, the other half of item 3.4.

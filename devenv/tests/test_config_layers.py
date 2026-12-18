@@ -7,7 +7,7 @@ from pdv import config
 from pdv.command import PdvError
 
 from .fake import Sandbox
-from .test_ws_start import env_of, fresh_runner, no_session, session_start
+from .test_ws_start import opened, env_of, fresh_runner, no_session, session_start
 from .test_ws_start_recreate import first
 from .test_workspace import COPYING, git, ups
 from pdv import services
@@ -138,6 +138,27 @@ profile = "frontend"
         status, _, err = self.box.run(r, "ws", "start", "--ws", "1")
         self.assertEqual(status, 0, err)
         self.assertEqual(env_of(session_start(r))[services.VARIABLE], "backend")
+
+    def test_a_mode_in_the_profile_reaches_the_session_and_the_window(self):
+        r = no_session(fresh_runner())
+        status, out, err = self.box.run(r, "ws", "start", "--ws", "1", "--profile", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(env_of(session_start(r))[services.VARIABLE], "frontend:static,backend")
+        self.assertIn("frontend static", opened(r))
+        self.assertIn("(frontend:static, backend)", out)
+
+    def test_a_mode_in_a_config_list(self):
+        (self.cfg / "config.toml").write_text("[ws.1]\nservices = [\"frontend:static\", \"backend\"]\n")
+        r = no_session(fresh_runner())
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(opened(r)[:2], ["frontend static", "backend"])
+
+    def test_an_unknown_mode_in_config_is_refused(self):
+        (self.cfg / "config.toml").write_text("[ws.1]\nservices = [\"frontend:fast\"]\n")
+        status, _, err = self.box.run(no_session(fresh_runner()), "ws", "start", "--ws", "1")
+        self.assertEqual(status, 2)
+        self.assertIn("frontend:fast", err)
 
     def test_flag_wins_over_ws(self):
         (self.cfg / "config.toml").write_text("[ws.1]\nprofile = \"full\"\n")

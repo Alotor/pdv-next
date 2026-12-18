@@ -202,7 +202,7 @@ def _require_services(path: Path, where: str, value) -> tuple[str, ...]:
     from . import services
     from .command import PdvError
     try:
-        return tuple(services.require_known(value))
+        return tuple(services.tokens(*services.from_tokens(value)))
     except PdvError as e:
         _error(f"{path}: {where}: {e}", e.status)
 
@@ -659,12 +659,12 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
     elif services_flag is not None:
         names, _ = services.parse(services_flag)
         profile = Setting(None, "flag")
-        svc = Setting(",".join(names), "flag")
+        svc = Setting(services.encode(names, services.modes(services_flag)), "flag")
         prof_name = None
     elif services.VARIABLE in environ:
         names, _ = services.parse(environ[services.VARIABLE])
         profile = Setting(None, "env")
-        svc = Setting(",".join(names), "env")
+        svc = Setting(services.encode(names, services.modes(environ[services.VARIABLE])), "env")
         prof_name = None
     else:
         names, prof_name, src = services_for_workspace(dev, n)

@@ -19,8 +19,14 @@ class ShippedProfilesTest(unittest.TestCase):
         self.assertEqual(profiles.get("full").services,
                          ("frontend", "storybook", "exporter", "backend"))
         self.assertEqual(profiles.get("frontend").services, ("frontend", "backend"))
-        self.assertEqual(profiles.get("backend").services, ("frontend", "backend"))
+        self.assertEqual(profiles.get("backend").services, ("frontend:static", "backend"))
         self.assertEqual(profiles.get("agent").services, ("frontend", "backend", "mcp"))
+
+    def test_with_and_without_keep_a_mode(self):
+        base = list(profiles.get("backend").services)
+        self.assertEqual(profiles.apply_with_without(base, "mcp,frontend", None),
+                         ["frontend:static", "backend", "mcp"])
+        self.assertEqual(profiles.apply_with_without(base, None, "frontend"), ["backend"])
 
     def test_unknown_profile_suggests(self):
         with self.assertRaises(PdvError) as cm:

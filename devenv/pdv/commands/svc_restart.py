@@ -14,7 +14,13 @@ def arguments(parser):
 
 def run(ctx, args):
     inst, shell = ctx.require_svc(args.ws)
-    wanted = services.require_known(args.names)
+    wanted, given = services.split(args.names)
+    wanted = services.require_known(wanted)
+    # A service restarts in the mode it runs in, unless another is asked for.
+    windows = services.windows_by_service(shell) or {}
+    for name in wanted:
+        if name in services.MODES and name not in given and services.mode_of(windows.get(name)):
+            given[name] = services.mode_of(windows.get(name))
     try:
         stopped = services.stop(shell, wanted)
         cleared: list[str] = []
@@ -23,7 +29,7 @@ def run(ctx, args):
             cleared = clean.clear_for(shell, wanted, running)
         # What the stop took down with them (storybook and the tests with the frontend) comes back too.
         again = wanted + [name for name in stopped if name not in wanted]
-        started = services.start(shell, again, ctx.environ, source=inst.source_path)
+        started = services.start(shell, again, ctx.environ, source=inst.source_path, given=given)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 

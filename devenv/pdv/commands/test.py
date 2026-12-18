@@ -50,7 +50,7 @@ def on_server(shell, module: str, checkout: str) -> bool:
     if module not in ("frontend", "exporter"):
         return False
     windows = services.windows_by_service(shell) or {}
-    if module not in windows:
+    if module not in windows or services.mode_of(windows[module]) == "static":
         return False
     if module == "exporter":
         return checkout == CONTAINER_PENPOT

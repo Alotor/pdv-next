@@ -336,3 +336,83 @@ class RestartDependentsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaticFrontendTest(RestartDependentsTest):
+    """frontend:static: one build in a `frontend static` window, replaced by the watch when that is asked for."""
+
+    def sent(self, r):
+        return " ".join(" ".join(a) for a in r.argvs() if SEND(a))
+
+    def test_frontend_static_opens_the_build_window(self):
+        windows = {"backend"}
+        r = self.runner(windows)
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "frontend:static")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(windows, {"frontend static", "backend"})
+        self.assertIn("frontend-build /home/penpot/penpot", self.sent(r))
+
+    def test_a_plain_frontend_replaces_the_static_one_with_the_watch(self):
+        windows = {"frontend static", "backend"}
+        status, _, err = self.box.run(self.runner(windows), "svc", "start", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(windows, {"frontend watch", "backend"})
+
+    def test_storybook_brings_the_watch_back(self):
+        windows = {"frontend static"}
+        status, _, err = self.box.run(self.runner(windows), "svc", "start", "--ws", "1", "storybook")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(windows - {"shell"}, {"frontend watch", "frontend storybook"})
+
+    def test_storybook_with_a_static_frontend_is_refused(self):
+        windows = {"backend"}
+        status, _, err = self.box.run(self.runner(windows), "svc", "start", "--ws", "1",
+                                      "frontend:static", "storybook")
+        self.assertEqual(status, 1)
+        self.assertIn("frontend:static has none", err)
+        self.assertEqual(windows, {"backend"})
+
+    def test_a_restart_keeps_the_mode(self):
+        windows = {"frontend static"}
+        r = self.runner(windows)
+        status, _, err = self.box.run(r, "svc", "restart", "--ws", "1", "frontend")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(windows - {"shell"}, {"frontend static"})
+        status, _, err = self.box.run(self.runner(windows), "svc", "restart", "--ws", "1", "frontend:watch")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(windows - {"shell"}, {"frontend watch"})
+
+
+class StaticStatusTest(unittest.TestCase):
+    def test_a_log_that_catches_up_is_ready(self):
+        from unittest import mock
+        from pdv import tmux
+        window = tmux.Window(0, services.STATIC_WINDOW, 1)
+        texts = iter(["[frontend-build] libs\n", "[frontend-build] libs\n", "[frontend-build] built /x\n"])
+        with mock.patch.object(services.readiness, "service_text", side_effect=lambda *a: next(texts)), \
+                mock.patch.object(services.tmux, "pane_dead", return_value=False), \
+                mock.patch.object(services.tmux, "pane_busy", return_value=False), \
+                mock.patch.object(services.time, "sleep"):
+            self.assertEqual(services._classify(object(), "frontend", window).state, "ready")
+
+    def classify(self, log, busy):
+        from unittest import mock
+        from pdv import tmux
+        window = tmux.Window(0, services.STATIC_WINDOW, 1)
+        with mock.patch.object(services.readiness, "service_text", return_value=log), \
+                mock.patch.object(services.tmux, "pane_dead", return_value=False), \
+                mock.patch.object(services.tmux, "pane_busy", return_value=busy):
+            return services._classify(object(), "frontend", window)
+
+    def test_ready_once_built_though_the_window_is_idle(self):
+        row = self.classify("[frontend-build] compile main worker\n[frontend-build] built /home/penpot/penpot\n", False)
+        self.assertEqual((row.state, row.build), ("ready", {"status": "ok", "mode": "static"}))
+
+    def test_starting_while_it_builds(self):
+        self.assertEqual(self.classify("[frontend-build] assets\n", True).state, "starting")
+
+    def test_failed_when_it_stops_unbuilt(self):
+        from unittest import mock
+        with mock.patch.object(services.time, "sleep"):
+            row = self.classify("[frontend-build] compile main worker\nerror\n", False)
+        self.assertEqual((row.state, row.build["status"]), ("failed", "failed"))

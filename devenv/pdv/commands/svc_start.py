@@ -12,10 +12,11 @@ def arguments(parser):
 
 def run(ctx, args):
     inst, shell = ctx.require_svc(args.ws)
-    wanted = services.require_known(args.names)
+    wanted, given = services.split(args.names)
+    wanted = services.require_known(wanted)
     expanded = services.with_needs(wanted)
     try:
-        started = services.start(shell, wanted, ctx.environ, source=inst.source_path)
+        started = services.start(shell, wanted, ctx.environ, source=inst.source_path, given=given)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
 

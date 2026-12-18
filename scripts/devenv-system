@@ -332,6 +332,24 @@ def step_tests(s):
     expect(during == before, f"test frontend started a JVM ({before} -> {during})")
 
 
+def step_static(s):
+    """frontend:static builds once and leaves no frontend process; a plain frontend brings the watch back."""
+    # The frontend's shadow-cljs JVMs: those running in frontend/ (the exporter has its own).
+    shadow = lambda: int(s.sh("for p in $(pgrep -f shadow.cljs.devtools.cli); do readlink /proc/$p/cwd; done "
+                              "| grep -c '/frontend$'", user="root", check=False).stdout.strip() or 0)
+    s.ws("svc", "ensure", "frontend:static", "--timeout", "1200", timeout=1300)
+    row = s.status()["frontend"]
+    expect(row["state"] == "ready" and row.get("window") == "frontend static", f"frontend row {row}")
+    expect(shadow() == 0, "a shadow-cljs JVM runs beside the static frontend")
+    code, _ = fetch(f"https://localhost:{s.host_port(3449)}/js/main.js")
+    expect(code == 200, f"nginx answers {code} for the static build's main.js")
+    r = s.ws("svc", "start", "storybook", check=False)
+    expect(r.returncode == 0, f"storybook did not bring the watch back: {r.stderr}")
+    s.ws("svc", "ensure", "frontend", "storybook", "--timeout", "900", timeout=1000)
+    row = s.status()["frontend"]
+    expect(row.get("window") == "frontend watch", f"frontend row after storybook {row}")
+
+
 def step_cache(s):
     """auto keeps the frontend's compile cache across a restart; --clean clears it."""
     marker = s.repo / MARKER
@@ -496,6 +514,7 @@ STEPS = [
     ("svc", step_svc, ["ready"]),
     ("exec", step_exec, ["start"]),
     ("tests", step_tests, ["ready"]),
+    ("static", step_static, ["ready"]),
     ("cache", step_cache, ["ready"]),
     ("selection", step_selection, ["start"]),
     ("serve", step_serve, ["selection"]),

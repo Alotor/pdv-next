@@ -12,7 +12,7 @@ from .command import PdvError
 from .config import DeveloperConfig
 
 # Rough idle sizes from section 6 journeys (upper bounds; heaps should lower them).
-# backend's static mode is not in this cut: same services as frontend for now.
+# A service's mode is written with it, as --services takes it: `frontend:static`.
 
 
 @dataclass(frozen=True)
@@ -52,9 +52,9 @@ SHIPPED: dict[str, Profile] = {
     ),
     "backend": Profile(
         "backend",
-        ("frontend", "backend"),
-        memory_mb=3_500,
-        summary="backend work; frontend.mode=static comes with modes",
+        ("frontend:static", "backend"),
+        memory_mb=4_000,
+        summary="backend work: the frontend built once and served, no watch",
     ),
     "agent": Profile(
         "agent",
@@ -123,21 +123,27 @@ def parse_service_list(raw: str | None) -> list[str]:
 
 def apply_with_without(names: list[str], with_raw: str | None,
                        without_raw: str | None) -> list[str]:
-    """Add --with and drop --without from a profile's service list."""
+    """Add --with and drop --without from a profile's service list, whose words may carry a mode."""
     out = list(names)
+    present = {w.partition(":")[0] for w in out}
     for name in parse_service_list(with_raw):
-        if name not in out:
+        if name not in present:
             out.append(name)
+            present.add(name)
     drop = set(parse_service_list(without_raw))
     if drop:
-        out = [n for n in out if n not in drop]
+        out = [w for w in out if w.partition(":")[0] not in drop]
     return out
 
 
 def assert_known_services() -> None:
     """Every shipped profile only names known services (loaded by tests)."""
     for profile in SHIPPED.values():
-        unknown = [n for n in profile.services if n not in services.KNOWN]
+        try:
+            services.from_tokens(profile.services)
+            unknown = []
+        except PdvError:
+            unknown = list(profile.services)
         if unknown:
             raise AssertionError(
                 f"profile {profile.name!r} names unknown services: {unknown}")

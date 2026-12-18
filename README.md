@@ -247,7 +247,7 @@ workspace: a worktree runs its workspace's backend.
 | `pdv ws exec [--ws N] -- COMMAND` | Runs a command in the container as `penpot`, with the image's `bashrc` (emsdk, the JDK, cargo, pnpm), in the checkout directory matching the current one. Its exit status is the command's. |
 | `pdv ws drop [--ws N]`, `--all` | `ws stop`; for ws0 or `--all` it also removes the devenv image starts use (`DEVENV_TAG`'s), so the next start pulls it again; other tags, a local build among them, are kept. Volumes are kept. |
 | `pdv svc status [--ws N] [--json]` | The workspace's services: `stopped` (no window), `starting`, `ready` (its readiness probe answers) or `failed` (its pane ended or went back to a shell). |
-| `pdv svc start [--ws N] NAME...` | Opens a window for each service that has none, with the commands the start script uses; returns at once. |
+| `pdv svc start [--ws N] NAME...` | Opens a window for each service that has none, with the commands the start script uses; returns at once. `frontend:static` and `frontend` switch the frontend between its modes, here and in `ensure` and `restart`. |
 | `pdv svc ensure [--ws N] [--timeout SEC] NAME...` | Starts each service that is stopped, restarts one that failed, and waits until it is ready (default 300 s). Exit 0 ready, 3 build failed, 4 failed, 5 timeout, 130 Ctrl-C, which also stops the window; a failure prints the tail of the service's log. |
 | `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests. |
 | `pdv svc restart [--ws N] [--clean] NAME...` | Stops the services and starts them again, with what the stop took down (storybook and frontend-tests with the frontend). `--clean` clears their compile caches first; storybook's cache is the frontend's, kept while the frontend runs. While `pdv serve --watcher` has moved the frontend watch, a frontend start goes there and storybook waits for `pdv serve penpot`. |
@@ -261,7 +261,7 @@ workspace: a worktree runs its workspace's backend.
 | `pdv wt rm NAME [--force]` | Removes a worktree, git-ignored files included; refused with uncommitted changes unless `--force`, and while it is served or the frontend watch runs in it. The branch stays. |
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
-| `pdv profiles list [--json]` | The shipped service profiles for `ws start --profile` (`full`, `frontend`, `backend`, `agent`), with services and a rough memory estimate. |
+| `pdv profiles list [--json]` | The shipped service profiles for `ws start --profile` (`full`, `frontend`, `backend`, `agent`), with services and a rough memory estimate; `backend` runs `frontend:static`. |
 | `pdv config [--ws N] [--json]` | The resolved settings for a workspace and where each came from (`~/.config/pdv/config.toml`). |
 | `pdv help [COMMAND]` | The help of pdv or of any command. |
 
@@ -289,7 +289,7 @@ builds stay in `manage.sh`:
 |---|---|
 | `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
-| `--services LIST` | starts only these services: a comma list of the services below, or `''` for none; `front` and `back` stand for `frontend` and `backend`, here and in `pdv svc`. Storybook and frontend-tests bring the frontend, whose watch compiles their builds. pdv opens the windows itself, as `pdv svc start` does, each running its folder's setup before the service (D52, D53). `PENPOT_DEVENV_SERVICES` in the environment selects the same way |
+| `--services LIST` | starts only these services: a comma list of the services below, or `''` for none; `front` and `back` stand for `frontend` and `backend`, here and in `pdv svc`. Storybook and frontend-tests bring the frontend, whose watch compiles their builds. pdv opens the windows itself, as `pdv svc start` does, each running its folder's setup before the service (D52, D53). `PENPOT_DEVENV_SERVICES` in the environment selects the same way. A service may carry its mode: `frontend:static` builds the frontend once and serves it with no watch (below); a profile's or `config.toml`'s list takes the same words |
 | `--no-services` | starts no service: the container and a shell, as `--services ''` |
 | `--profile NAME` | starts the services of a shipped profile (`pdv profiles list`); not combined with `--services` |
 | `--with LIST`, `--without LIST` | add or drop services from `--profile` (comma-separated) |
@@ -310,6 +310,7 @@ The services are:
 | Service | Window | What runs |
 |---|---|---|
 | `frontend` | `frontend watch` | the shadow-cljs watch of the app, the worker and the storybook build |
+| `frontend:static` | `frontend static` | the frontend built once (renderer when missing, assets, `shadow-cljs compile main worker`, libraries), which nginx then serves; no frontend process is left, and the service is ready when the build is done. A plain `frontend` (`svc start`, `ensure`, or storybook's need) brings the watch back; `svc restart frontend` keeps the mode it runs in. Storybook and frontend-tests need the watch |
 | `storybook` | `frontend storybook` | the storybook server; needs `frontend` |
 | `exporter` | `exporter` | the exporter's watch, and the exporter once compiled |
 | `backend` | `backend` | the backend, through `backend/scripts/start-dev` |

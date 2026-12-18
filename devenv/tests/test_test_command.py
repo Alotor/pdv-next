@@ -27,6 +27,12 @@ if [[ "$call" == *"shadow-cljs compile test"* ]]; then mkdir -p target/tests && 
 exit 0
 """
 
+from pdv import tmux
+
+WATCH = tmux.Window(0, "frontend watch", 1)
+STATIC = tmux.Window(0, "frontend static", 1)
+EXPORTER = tmux.Window(1, "exporter", 2)
+
 FRONTEND_WASM = ("resources/public/js/render-wasm.js", "resources/public/js/render-wasm.wasm",
                  "src/app/render_wasm/api/shared.js")
 
@@ -245,31 +251,35 @@ class CommandTest(unittest.TestCase):
 
     def test_the_frontend_reuses_its_running_server(self):
         argv, env = self.run_test("frontend", "--focus", "a-test",
-                                  windows={"frontend": [1]}, watched="/home/penpot/penpot")
+                                  windows={"frontend": WATCH}, watched="/home/penpot/penpot")
         self.assertEqual(argv, [test_cmd.SCRIPT, "/home/penpot/penpot", "frontend", "--focus", "a-test"])
         self.assertEqual(env["PDV_TEST_SERVER"], "1")
         self.assertEqual(env["PENPOT_DEVENV_TEST_HEAP"], "2g")
         self.assertEqual(env["PENPOT_DEVENV_TEST_MAX_PARALLEL"], "3")
+
+    def test_a_static_frontend_has_no_server_to_reuse(self):
+        _, env = self.run_test("frontend", windows={"frontend": STATIC}, watched=None)
+        self.assertEqual(env["PDV_TEST_SERVER"], "0")
 
     def test_without_the_watcher_the_frontend_compiles_in_a_jvm(self):
         _, env = self.run_test("frontend")
         self.assertEqual(env["PDV_TEST_SERVER"], "0")
 
     def test_a_worktree_tests_itself_and_not_on_the_main_server(self):
-        argv, env = self.run_test("frontend", worktree="fix-x", windows={"frontend": [1]},
+        argv, env = self.run_test("frontend", worktree="fix-x", windows={"frontend": WATCH},
                                   watched="/home/penpot/penpot")
         self.assertEqual(argv[1], "/home/penpot/penpot/.worktrees/fix-x")
         self.assertEqual(env["PDV_TEST_SERVER"], "0")
 
     def test_a_worktree_the_watch_moved_to_uses_the_server(self):
-        _, env = self.run_test("frontend", worktree="fix-x", windows={"frontend": [1]},
+        _, env = self.run_test("frontend", worktree="fix-x", windows={"frontend": WATCH},
                                watched="/home/penpot/penpot/.worktrees/fix-x")
         self.assertEqual(env["PDV_TEST_SERVER"], "1")
 
     def test_the_exporter_server_serves_only_the_workspace_checkout(self):
-        _, env = self.run_test("exporter", windows={"exporter": [1]})
+        _, env = self.run_test("exporter", windows={"exporter": EXPORTER})
         self.assertEqual(env["PDV_TEST_SERVER"], "1")
-        _, env = self.run_test("exporter", worktree="fix-x", windows={"exporter": [1]})
+        _, env = self.run_test("exporter", worktree="fix-x", windows={"exporter": EXPORTER})
         self.assertEqual(env["PDV_TEST_SERVER"], "0")
 
     def test_backend_modes(self):

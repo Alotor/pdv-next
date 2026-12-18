@@ -52,11 +52,12 @@ def run(ctx, args):
     if args.timeout <= 0:
         raise PdvError("--timeout must be positive", 2)
 
-    wanted = services.require_known(args.names)
+    wanted, given = services.split(args.names)
+    wanted = services.require_known(wanted)
     try:
         results = services.ensure(shell, wanted, ctx.environ,
                                   timeout=args.timeout, urls=ensure_urls(inst),
-                                  source=inst.source_path)
+                                  source=inst.source_path, given=given)
     except KeyboardInterrupt:
         print(f"[{inst.name}] interrupted; stopped {', '.join(wanted)}.", flush=True)
         return 130
