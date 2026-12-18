@@ -3618,7 +3618,13 @@ rests at 2.7 GiB (target 6). `frontend:static,backend` rests at 3.3 GiB
 with the backend unlimited (D41), whose JVM takes a quarter of the host
 as its ceiling, at 1.3 GiB with a 1 GiB backend heap, and at 2.2 GiB
 with 2g, which became pdv's default (D67; `measurements/2026-12-18/`). In a real terminal attached to the session, prefix A
-opens the service menu, and it starts and stops a service.
+opens the service menu, and it starts and stops a service. With
+`--profile hourly` (`backend:remote` on `https://hourly.penpot.dev`), a
+password login in a browser profile of its own (D65), a rectangle drawn
+in a new file and an image uploaded through the workspace all reached
+the deployed backend: the file read back at revision 1 with both
+shapes, and the image's media answered 200 through the workspace's
+nginx. Phase 3's rows are done; its rootless rows run in phase 5 (D67).
 
 | What shipped | Where | Still open for the full item |
 |---|---|---|
