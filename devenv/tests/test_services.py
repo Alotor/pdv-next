@@ -11,11 +11,11 @@ from .test_ws_start import detached_execs, env_of, fresh_runner, session_starts
 
 class ParseTest(unittest.TestCase):
     def test_empty_list(self):
-        self.assertEqual(services.parse(""), ([], False))
+        self.assertEqual(services.parse(""), ([], False, {}))
 
     def test_order_and_dedupe(self):
         self.assertEqual(services.parse("backend, frontend, backend"),
-                         (["backend", "frontend"], False))
+                         (["backend", "frontend"], False, {}))
 
     def test_aliases_name_the_frontend_and_the_backend(self):
         self.assertEqual(services.parse("front,back")[0], ["frontend", "backend"])
@@ -30,12 +30,27 @@ class ParseTest(unittest.TestCase):
 
     def test_backend_remote_flag(self):
         self.assertEqual(services.parse("frontend,backend:remote"),
-                         (["frontend"], True))
+                         (["frontend"], True, {}))
+
+    def test_frontend_static_mode(self):
+        names, remote, modes = services.parse("frontend:static,backend")
+        self.assertEqual(names, ["frontend", "backend"])
+        self.assertFalse(remote)
+        self.assertEqual(modes, {"frontend": "static"})
+
+    def test_frontend_watch_mode(self):
+        self.assertEqual(services.parse("frontend:watch")[2], {"frontend": "watch"})
 
     def test_unknown_mode(self):
         with self.assertRaises(PdvError) as cm:
-            services.parse("frontend:static")
-        self.assertIn("frontend:static", str(cm.exception))
+            services.parse("frontend:lean")
+        self.assertIn("frontend:lean", str(cm.exception))
+
+    def test_static_refuses_storybook(self):
+        with self.assertRaises(PdvError) as cm:
+            services.assert_modes_ok(
+                ["frontend", "storybook"], {"frontend": "static"})
+        self.assertIn("storybook", str(cm.exception))
 
     def test_agentic_appends_mcp_and_serena(self):
         self.assertEqual(services.with_agentic(["frontend"], True),
@@ -44,11 +59,12 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(services.with_agentic(["frontend"], False), ["frontend"])
 
     def test_extra_registry_names(self):
-        names, remote = services.parse(
+        names, remote, modes = services.parse(
             "media-processor,wasm,plugins,frontend-tests")
         self.assertEqual(names,
                          ["media-processor", "wasm", "plugins", "frontend-tests"])
         self.assertFalse(remote)
+        self.assertEqual(modes, {})
         for name in names:
             self.assertIn(name, services.KNOWN)
             self.assertIn(name, services.SERVICE_TO_WINDOW)
@@ -65,6 +81,14 @@ class ParseTest(unittest.TestCase):
                          ["frontend", "frontend-tests", "storybook"])
         self.assertEqual(services.with_needs(["frontend", "storybook"]),
                          ["frontend", "storybook"])
+
+    def test_static_start_lines_use_frontend_build(self):
+        lines = services.start_lines(
+            "frontend", {services.MODE_VARIABLE: "static"})
+        self.assertEqual(lines[0], "cd ~/penpot/frontend")
+        self.assertIn("frontend-build", lines[-1])
+        self.assertIn(devenv_dir.CONTAINER_PENPOT, lines[-1])
+        self.assertIn("setup", lines[-1])
 
 
 def session_start(r):

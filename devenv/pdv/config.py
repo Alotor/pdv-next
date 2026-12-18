@@ -1,7 +1,7 @@
 """The developer's `~/.config/pdv/config.toml` (phase 4B).
 
-Reads profiles, flags, heaps / clean_cache, [container] workdir / opencode_config /
-memory / bind, and [ws.N] overrides. Modes come later.
+Reads profiles, flags, heaps / clean_cache, frontend.mode, [container] workdir /
+opencode_config / memory / bind, and [ws.N] overrides.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ _DEFAULTS_KEYS = frozenset({"profile", "flags"})
 _PROFILE_KEYS = frozenset({"services", "flags"})
 _CONTAINER_KEYS = frozenset({"workdir", "opencode_config", "memory", "bind"})
 _WS_BARE_KEYS = frozenset({"profile", "services", "flags"})
-_FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache"})
+_FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache", "mode"})
 _BACKEND_KEYS = frozenset({"heap"})
 _EXPORTER_KEYS = frozenset({"shadow_heap"})
 _TESTS_KEYS = frozenset({"heap", "max_parallel"})
@@ -29,6 +29,7 @@ _WS_NESTED = {
 }
 _HEAP_RE = re.compile(r"^\d+[kKmMgGtT]?$")
 _CLEAN_VALUES = frozenset({"always", "auto", "never"})
+_FRONTEND_MODES = frozenset({"watch", "static"})
 _BIND_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
 _DEFAULT_BIND = "0.0.0.0"
 
@@ -40,6 +41,7 @@ ENV_KEYS = {
     "tests.heap": "PENPOT_DEVENV_TEST_HEAP",
     "tests.max_parallel": "PENPOT_DEVENV_TEST_MAX_PARALLEL",
     "frontend.clean_cache": "PENPOT_DEVENV_CLEAN_CACHE",
+    "frontend.mode": "PENPOT_DEVENV_FRONTEND_MODE",
 }
 # Defaults shown by `pdv config` that pdv does not send: run-tests applies its own.
 _SCRIPT_DEFAULTS = {"PENPOT_DEVENV_TEST_MAX_PARALLEL": "2"}
@@ -52,7 +54,7 @@ def _error(message: str, status: int = 2):
 
 @dataclass(frozen=True)
 class Resources:
-    """Heap and cache settings from one layer (section, profile or [ws.N])."""
+    """Heap, cache and mode settings from one layer (section, profile or [ws.N])."""
 
     frontend_heap: str | None = None
     exporter_heap: str | None = None
@@ -60,6 +62,7 @@ class Resources:
     test_heap: str | None = None
     test_max_parallel: str | None = None
     clean_cache: str | None = None
+    frontend_mode: str | None = None
 
     def merge(self, over: Resources) -> Resources:
         """`over` wins where it sets a value."""
@@ -71,12 +74,14 @@ class Resources:
             test_max_parallel=(over.test_max_parallel if over.test_max_parallel is not None
                                else self.test_max_parallel),
             clean_cache=over.clean_cache if over.clean_cache is not None else self.clean_cache,
+            frontend_mode=over.frontend_mode if over.frontend_mode is not None else self.frontend_mode,
         )
 
     def any_set(self) -> bool:
         return any(v is not None for v in (
             self.frontend_heap, self.exporter_heap, self.backend_heap,
-            self.test_heap, self.test_max_parallel, self.clean_cache))
+            self.test_heap, self.test_max_parallel, self.clean_cache,
+            self.frontend_mode))
 
 
 @dataclass(frozen=True)
@@ -137,6 +142,7 @@ class Resolved:
     test_heap: Setting
     test_max_parallel: Setting
     clean_cache: Setting
+    frontend_mode: Setting
     memory: Setting
     bind: Setting
     workdir: Setting
@@ -156,6 +162,7 @@ class Resolved:
             "tests.heap": row(self.test_heap),
             "tests.max_parallel": row(self.test_max_parallel),
             "frontend.clean_cache": row(self.clean_cache),
+            "frontend.mode": row(self.frontend_mode),
             "container.memory": row(self.memory),
             "container.bind": row(self.bind),
             "workdir": row(self.workdir),
@@ -186,6 +193,13 @@ def _require_clean(path: Path, where: str, value) -> str:
     text = _require_string(path, where, value)
     if text not in _CLEAN_VALUES:
         _error(f"{path}: {where} must be one of {', '.join(sorted(_CLEAN_VALUES))}, got '{text}'")
+    return text
+
+
+def _require_frontend_mode(path: Path, where: str, value) -> str:
+    text = _require_string(path, where, value)
+    if text not in _FRONTEND_MODES:
+        _error(f"{path}: {where} must be one of {', '.join(sorted(_FRONTEND_MODES))}, got '{text}'")
     return text
 
 
@@ -236,6 +250,9 @@ def _parse_resources(path: Path, prefix: str, section: str, body: dict,
         if "clean_cache" in body:
             kwargs["clean_cache"] = _require_clean(
                 path, f"{prefix} clean_cache", body["clean_cache"])
+        if "mode" in body:
+            kwargs["frontend_mode"] = _require_frontend_mode(
+                path, f"{prefix} mode", body["mode"])
     elif section == "exporter":
         if "shadow_heap" in body:
             kwargs["exporter_heap"] = _require_heap(
@@ -545,11 +562,16 @@ def _resource_layers(dev: DeveloperConfig, n: int,
     if dev.resources.any_set():
         layers.append(("config", dev.resources))
     if profile_name:
+        shipped = profiles.SHIPPED.get(profile_name)
+        base = Resources()
+        if shipped and shipped.frontend_mode:
+            base = Resources(frontend_mode=shipped.frontend_mode)
         over = dev.profile_overrides.get(profile_name)
         if over and over.resources.any_set():
-            layers.append((f"config [profile.{profile_name}]", over.resources))
-        elif profile_name in profiles.SHIPPED:
-            pass
+            base = base.merge(over.resources)
+            layers.append((f"config [profile.{profile_name}]", base))
+        elif base.any_set():
+            layers.append((f"profile {profile_name}", base))
     ws = dev.workspaces.get(n)
     if ws and ws.resources.any_set():
         layers.append((f"config [ws.{n}]", ws.resources))
@@ -560,7 +582,7 @@ def resolve_resources(dev: DeveloperConfig, n: int = 0, *,
                       profile_name: str | None = None,
                       clean_flag: str | None = None,
                       environ: Mapping[str, str] | None = None) -> dict[str, Setting]:
-    """Resolved heap / clean_cache settings keyed by config.toml names."""
+    """Resolved heap / clean_cache / mode settings keyed by config.toml names."""
     from . import settings as settings_mod
 
     environ = environ or {}
@@ -573,6 +595,7 @@ def resolve_resources(dev: DeveloperConfig, n: int = 0, *,
         "test_heap": "tests.heap",
         "test_max_parallel": "tests.max_parallel",
         "clean_cache": "frontend.clean_cache",
+        "frontend_mode": "frontend.mode",
     }
     for label, layer in _resource_layers(dev, n, profile_name):
         for attr, key in attr_to_key.items():
@@ -599,6 +622,8 @@ def resolve_resources(dev: DeveloperConfig, n: int = 0, *,
         val = getattr(merged, field_by_key[key])
         if val is not None:
             out[key] = Setting(val, sources.get(key, "config"))
+        elif key == "frontend.mode":
+            out[key] = Setting("watch", "default")
         elif env_name in default_by_env:
             out[key] = Setting(default_by_env[env_name], "default")
         else:
@@ -614,7 +639,8 @@ def devenv_pairs(dev: DeveloperConfig, n: int = 0, *,
 
     Skips keys already in `environ` (caller wins) and keys still at their
     unset/none state. Includes pdv defaults only when not from environ —
-    session_env still calls settings.defaults for the rest.
+    session_env still calls settings.defaults for the rest. `frontend.mode`
+    is emitted only when it is not the default `watch`.
     """
     environ = environ or {}
     resolved = resolve_resources(
@@ -626,8 +652,11 @@ def devenv_pairs(dev: DeveloperConfig, n: int = 0, *,
             continue
         if env_name in environ:
             continue
-        # Only emit values that came from config or flag; defaults stay in settings.defaults.
+        # Only emit values that came from config, flag or profile; defaults stay out.
         if setting.source in ("default", "none"):
+            continue
+        # watch is the default mode; only static (or an explicit non-default) goes out.
+        if key == "frontend.mode" and setting.value == "watch":
             continue
         pairs.append((env_name, setting.value))
     return pairs
@@ -657,12 +686,12 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         svc = Setting(",".join(names), "flag")
         prof_name = profile_flag
     elif services_flag is not None:
-        names, _ = services.parse(services_flag)
+        names, _, _ = services.parse(services_flag)
         profile = Setting(None, "flag")
         svc = Setting(",".join(names), "flag")
         prof_name = None
     elif services.VARIABLE in environ:
-        names, _ = services.parse(environ[services.VARIABLE])
+        names, _, _ = services.parse(environ[services.VARIABLE])
         profile = Setting(None, "env")
         svc = Setting(",".join(names), "env")
         prof_name = None
@@ -691,5 +720,6 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         test_heap=res["tests.heap"],
         test_max_parallel=res["tests.max_parallel"],
         clean_cache=res["frontend.clean_cache"],
+        frontend_mode=res["frontend.mode"],
         memory=memory, bind=bind,
         workdir=workdir, opencode_config=opencode)

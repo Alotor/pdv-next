@@ -12,7 +12,6 @@ from .command import PdvError
 from .config import DeveloperConfig
 
 # Rough idle sizes from section 6 journeys (upper bounds; heaps should lower them).
-# backend's static mode is not in this cut: same services as frontend for now.
 
 
 @dataclass(frozen=True)
@@ -23,6 +22,7 @@ class Profile:
     summary: str = ""
     source: str = "shipped"  # shipped | config
     flags: tuple[str, ...] = ()
+    frontend_mode: str | None = None  # watch | static; None = watch
 
     def as_dict(self) -> dict:
         row = {
@@ -32,6 +32,8 @@ class Profile:
             "source": self.source,
             "flags": list(self.flags),
         }
+        if self.frontend_mode:
+            row["frontend_mode"] = self.frontend_mode
         if self.summary:
             row["summary"] = self.summary
         return row
@@ -54,7 +56,8 @@ SHIPPED: dict[str, Profile] = {
         "backend",
         ("frontend", "backend"),
         memory_mb=3_500,
-        summary="backend work; frontend.mode=static comes with modes",
+        summary="backend work; frontend.mode=static",
+        frontend_mode="static",
     ),
     "agent": Profile(
         "agent",
@@ -75,7 +78,7 @@ def _known_names(dev: DeveloperConfig | None) -> list[str]:
 
 
 def get(name: str, dev: DeveloperConfig | None = None) -> Profile:
-    """Resolve a profile: shipped base, then developer services/flags overrides."""
+    """Resolve a profile: shipped base, then developer services/flags/mode overrides."""
     dev = dev or DeveloperConfig()
     shipped = SHIPPED.get(name)
     override = dev.profile_overrides.get(name)
@@ -88,6 +91,8 @@ def get(name: str, dev: DeveloperConfig | None = None) -> Profile:
         services = (override.services if override.services is not None
                     else (shipped.services if shipped else ()))
         flags = (shipped.flags if shipped else ()) + override.flags
+        mode = (override.resources.frontend_mode if override.resources.frontend_mode
+                else (shipped.frontend_mode if shipped else None))
         bits = []
         if shipped is None:
             bits.append("from config.toml")
@@ -98,6 +103,8 @@ def get(name: str, dev: DeveloperConfig | None = None) -> Profile:
                 bits.append("services from config.toml")
             if override.flags:
                 bits.append("flags from config.toml")
+            if override.resources.frontend_mode is not None:
+                bits.append("frontend.mode from config.toml")
         return Profile(
             name,
             services,
@@ -105,6 +112,7 @@ def get(name: str, dev: DeveloperConfig | None = None) -> Profile:
             summary="; ".join(bits),
             source="config",
             flags=flags,
+            frontend_mode=mode,
         )
     assert shipped is not None
     return shipped

@@ -20,7 +20,9 @@ class ShippedProfilesTest(unittest.TestCase):
                          ("frontend", "storybook", "exporter", "backend"))
         self.assertEqual(profiles.get("frontend").services, ("frontend", "backend"))
         self.assertEqual(profiles.get("backend").services, ("frontend", "backend"))
+        self.assertEqual(profiles.get("backend").frontend_mode, "static")
         self.assertEqual(profiles.get("agent").services, ("frontend", "backend", "mcp"))
+        self.assertIsNone(profiles.get("frontend").frontend_mode)
 
     def test_unknown_profile_suggests(self):
         with self.assertRaises(PdvError) as cm:

@@ -35,6 +35,7 @@ def format_text(n: int, resolved: config.Resolved, path: str | None) -> str:
         ("backend.heap", resolved.backend_heap),
         ("tests.heap", resolved.test_heap),
         ("frontend.clean_cache", resolved.clean_cache),
+        ("frontend.mode", resolved.frontend_mode),
         ("container.memory", resolved.memory),
         ("container.bind", resolved.bind),
         ("workdir", resolved.workdir),

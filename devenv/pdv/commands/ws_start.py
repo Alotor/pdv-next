@@ -25,7 +25,8 @@ def arguments(parser):
     parser.add_argument("--services", metavar="LIST",
                         help="start exactly these services (comma-separated); "
                              "an empty LIST starts none. Known: "
-                             + ", ".join(services.KNOWN) + ", backend:remote; "
+                             + ", ".join(services.KNOWN)
+                             + ", backend:remote, frontend:static, frontend:watch; "
                              + ", ".join(f"{a} for {n}" for a, n in services.ALIASES.items()))
     parser.add_argument("--no-services", action="store_true",
                         help="start no service: the container and a shell, as --services ''")
@@ -65,11 +66,12 @@ def arguments(parser):
 
 
 def resolve_start(args, environ, dev_config=None,
-                  n: int = 0) -> tuple[list[str] | None, str | None, str | None]:
-    """Window list (or None), remote backend URI, and the profile name used if any.
+                  n: int = 0) -> tuple[list[str] | None, str | None, str | None, dict[str, str]]:
+    """Window list (or None), remote backend URI, profile name, and service modes.
 
     The list comes from --profile (+ --with/--without), --services / --no-services,
     PENPOT_DEVENV_SERVICES, then [ws.N] / [defaults] profile in the developer's config.
+    Modes: CLI `name:mode` wins over config / profile `frontend.mode`.
     """
     from .. import config as cfg
 
@@ -79,6 +81,7 @@ def resolve_start(args, environ, dev_config=None,
     without_services = getattr(args, "without_services", None)
     dev = dev_config if dev_config is not None else DeveloperConfig()
     profile_name = None
+    cli_modes: dict[str, str] = {}
 
     if profile and args.services is not None:
         raise PdvError("--profile and --services cannot be used together", 2)
@@ -99,7 +102,7 @@ def resolve_start(args, environ, dev_config=None,
     else:
         raw = args.services if args.services is not None else environ.get(services.VARIABLE)
         if raw is not None:
-            names, remote_flag = services.parse(raw)
+            names, remote_flag, cli_modes = services.parse(raw)
         else:
             names, profile_name, _ = cfg.services_for_workspace(dev, n)
             if names is None:
@@ -107,10 +110,19 @@ def resolve_start(args, environ, dev_config=None,
                     raise PdvError("--backend-uri needs --services or --profile "
                                    "(e.g. frontend,backend:remote); "
                                    "a plain start always uses the local backend", 2)
-                return None, None, None
+                return None, None, None, {}
             remote_flag = False
     # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
     names = services.with_needs(services.with_agentic(names, args.agentic))
+    modes = dict(cli_modes)
+    if "frontend" not in modes and "frontend" in names:
+        mode_setting = cfg.resolve_resources(
+            dev, n, profile_name=profile_name, environ=environ).get("frontend.mode")
+        if mode_setting and mode_setting.value and mode_setting.value != "watch":
+            modes["frontend"] = mode_setting.value
+        elif mode_setting and mode_setting.value == "watch" and mode_setting.source != "default":
+            modes["frontend"] = "watch"
+    services.assert_modes_ok(names, modes)
     if uri and "backend" in names:
         raise PdvError("--backend-uri cannot be combined with a local backend; "
                        "omit backend (--without backend / leave it out of --services) "
@@ -118,7 +130,7 @@ def resolve_start(args, environ, dev_config=None,
     if remote_flag and not uri:
         raise PdvError("backend:remote needs --backend-uri URL "
                        "(e.g. --backend-uri https://hourly.penpot.dev)", 2)
-    return names, uri, profile_name
+    return names, uri, profile_name, modes
 
 
 def session_env(args, environ, selected: list[str] | None = None,
@@ -253,7 +265,8 @@ def run(ctx, args):
             print(f"[{inst.name}] keeping the options it was started with: {' '.join(reused)} "
                   "(--fresh leaves them)")
     from .. import config as cfg
-    selected, backend_uri, profile_name = resolve_start(args, ctx.environ, ctx.config, n)
+    selected, backend_uri, profile_name, modes = resolve_start(
+        args, ctx.environ, ctx.config, n)
     flag_setting, flags_configured = cfg.resolve_flags(
         ctx.config, n,
         profile_name=profile_name,
@@ -269,6 +282,14 @@ def run(ctx, args):
     # --clean / --no-clean stay in session_env; only file/env layers here.
     from_config = cfg.devenv_pairs(
         ctx.config, n, profile_name=profile_name, environ=ctx.environ)
+    # CLI frontend:static wins over config; put it after devenv_pairs so it replaces.
+    if modes.get("frontend") == "static":
+        from_config = [(k, v) for k, v in from_config
+                       if k != services.MODE_VARIABLE]
+        from_config.append((services.MODE_VARIABLE, "static"))
+    elif modes.get("frontend") == "watch":
+        from_config = [(k, v) for k, v in from_config
+                       if k != services.MODE_VARIABLE]
     session = session_env(
         args, ctx.environ, selected,
         penpot_flags=penpot_flags, from_config=from_config)

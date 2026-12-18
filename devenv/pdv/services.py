@@ -23,7 +23,7 @@ from .command import PdvError
 from .docker import Docker
 from .shell import DockerShell, Shell
 
-# Names `--services` accepts. Modes (`frontend:static`) come later in phase 3.
+# Names `--services` accepts. A name may carry its mode: `frontend:static`.
 KNOWN = (
     "frontend", "storybook", "exporter", "backend", "mcp", "serena",
     "media-processor", "wasm", "plugins", "frontend-tests", "testjvm",
@@ -31,6 +31,15 @@ KNOWN = (
 
 # Short names accepted wherever a service is named.
 ALIASES = {"front": "frontend", "back": "backend"}
+
+# Modes `--services` accepts after a colon (backend:remote is separate: no window).
+MODES = {
+    "frontend": frozenset({"watch", "static"}),
+}
+MODE_VARIABLE = "PENPOT_DEVENV_FRONTEND_MODE"
+# storybook / frontend-tests need the frontend's shadow-cljs watch server.
+NEEDS_FRONTEND_WATCH = frozenset({"storybook", "frontend-tests"})
+STATIC_BUILT = "[frontend-build] built"
 
 ENSURE_READY = frozenset(KNOWN)
 
@@ -171,14 +180,15 @@ class EnsureResult:
         return row
 
 
-def parse(raw: str) -> tuple[list[str], bool]:
-    """The window names in LIST, and whether `backend:remote` was asked for.
+def parse(raw: str) -> tuple[list[str], bool, dict[str, str]]:
+    """The window names in LIST, whether `backend:remote` was asked for, and modes.
 
     `backend:remote` does not open a backend window; `--backend-uri` supplies
-    the address. Other `name:mode` forms are refused until phase 3 modes land.
+    the address. `frontend:static` / `frontend:watch` set that service's mode.
     """
     remote_backend = False
     names: list[str] = []
+    modes: dict[str, str] = {}
     seen: set[str] = set()
     unknown: set[str] = set()
     for part in (p.strip() for p in raw.split(",") if p.strip()):
@@ -187,6 +197,13 @@ def parse(raw: str) -> tuple[list[str], bool]:
         if sep:
             if name == "backend" and mode == "remote":
                 remote_backend = True
+                continue
+            allowed = MODES.get(name)
+            if allowed is not None and mode in allowed:
+                if name not in seen:
+                    seen.add(name)
+                    names.append(name)
+                modes[name] = mode
                 continue
             unknown.add(part)
             continue
@@ -197,11 +214,22 @@ def parse(raw: str) -> tuple[list[str], bool]:
             seen.add(name)
             names.append(name)
     if unknown:
-        known = ", ".join(KNOWN) + ", backend:remote"
+        mode_forms = [f"{n}:{m}" for n, ms in MODES.items() for m in sorted(ms)]
+        known = ", ".join(KNOWN) + ", backend:remote, " + ", ".join(mode_forms)
         bad = ", ".join(sorted(unknown))
         raise PdvError(f"unknown service{'s' if len(unknown) > 1 else ''}: {bad} "
                        f"(known: {known})", 2)
-    return names, remote_backend
+    return names, remote_backend, modes
+
+
+def assert_modes_ok(names: list[str], modes: Mapping[str, str]) -> None:
+    """Refuse combinations the modes cannot support (storybook needs watch)."""
+    if modes.get("frontend") == "static":
+        bad = [n for n in names if n in NEEDS_FRONTEND_WATCH]
+        if bad:
+            raise PdvError(
+                f"{', '.join(bad)} needs frontend in watch mode; "
+                "omit them or use frontend:watch", 2)
 
 
 def with_agentic(names: list[str], agentic: bool) -> list[str]:
@@ -259,11 +287,15 @@ def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None,
     With the checkout's `tree`, where pdv's scripts are installed, a service they
     cover runs them while the branch's recipe is the one they copy. A frontend
     `checkout` other than the workspace's, by its container path, runs pdv's
-    watch there (`pdv serve --watcher`).
+    watch there (`pdv serve --watcher`). `frontend.mode=static` runs
+    `frontend-build` once on the workspace checkout.
     """
     if name == "frontend" and checkout is not None:
         return [f"cd {checkout}/frontend", OTHER_FRONTEND]
-    if name == "serena":
+    if name == "frontend" and environ.get(MODE_VARIABLE) == "static":
+        lines = ["cd ~/penpot/frontend",
+                 f"{recipes.CONTAINER_BIN}/frontend-build {devenv_dir.CONTAINER_PENPOT}"]
+    elif name == "serena":
         context = environ.get("SERENA_CONTEXT", "desktop-app")
         lines = [f"serena start-mcp-server --transport streamable-http --port 14281 "
                  f"--project penpot --context {context} --host 0.0.0.0"]
@@ -277,32 +309,75 @@ def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None,
     return lines
 
 
+def _frontend_static(environ: Mapping[str, str]) -> bool:
+    return environ.get(MODE_VARIABLE) == "static"
+
+
+def _static_build_ok(source: Path | None) -> bool | None:
+    """True when the frontend log shows a finished frontend-build; False on failure text."""
+    if source is None:
+        return None
+    text = logs.read_plain(devenv_dir.log_file(source, "frontend"), tail=200)
+    if STATIC_BUILT in text:
+        return True
+    if "[frontend-build]" in text and ("error" in text.lower() or "failed" in text.lower()):
+        return False
+    return None
+
+
 def _classify(shell: Shell, name: str, window: tmux.Window | None,
-              source: Path | None = None) -> StatusRow:
+              source: Path | None = None,
+              environ: Mapping[str, str] | None = None) -> StatusRow:
+    environ = environ or {}
+    static = name == "frontend" and _frontend_static(environ)
     if window is None:
+        if static:
+            ok = _static_build_ok(source)
+            if ok is True:
+                return StatusRow(name, "ready", build={"status": "ok"})
+            if ok is False:
+                return StatusRow(name, "failed", build={"status": "failed"})
         return StatusRow(name, "stopped")
     if tmux.pane_dead(shell, window.name) is True:
+        if static:
+            ok = _static_build_ok(source)
+            if ok is True:
+                return StatusRow(name, "ready", window.name, window.panes,
+                                 build={"status": "ok"})
         return StatusRow(name, "failed", window.name, window.panes)
     # Typed start leaves a shell in the window; Ctrl-C / crash leaves it idle.
     if tmux.pane_busy(shell, window.name) is False:
+        if static:
+            ok = _static_build_ok(source)
+            if ok is True:
+                return StatusRow(name, "ready", window.name, window.panes,
+                                 build={"status": "ok"})
+            if ok is False:
+                return StatusRow(name, "failed", window.name, window.panes,
+                                 build={"status": "failed"})
         return StatusRow(name, "failed", window.name, window.panes)
+    if static:
+        return StatusRow(name, "starting", window.name, window.panes,
+                         waiting_for="frontend-build")
     probe = readiness.probe(name, shell, window.name, source=source)
     return StatusRow(name, probe.state, window.name, window.panes,
                      build=probe.build, waiting_for=probe.waiting_for)
 
 
 def status_rows(shell: Shell,
-                source: Path | None = None) -> list[StatusRow] | None:
+                source: Path | None = None,
+                environ: Mapping[str, str] | None = None) -> list[StatusRow] | None:
     """One row per known service from the tmux session, or None if there is none."""
     windows = tmux.list_windows(shell)
     if windows is None:
         return None
+    env = {**dict(config_env.session_settings(shell)), **(environ or {})}
     by_service: dict[str, tmux.Window] = {}
     for window in windows:
         name = WINDOW_TO_SERVICE.get(window.name)
         if name and name not in by_service:
             by_service[name] = window
-    return [_classify(shell, name, by_service.get(name), source)
+    return [_classify(shell, name, by_service.get(name), source, env)
             for name in KNOWN]
 
 
@@ -436,10 +511,15 @@ def start(shell: Shell, names: list[str],
     watch another checkout, by its container path.
     """
     names = with_needs(names)
-    # The session's own settings, as its start resolved them, before the caller's:
+    # The session's own settings, as its start resolved them, win over the caller's:
     # Serena's context, and the environment of a session that must be created again.
+    # `frontend.mode=watch` from the caller still wins: ensure uses it to bring the
+    # watcher back after a static build.
     saved = config_env.session_settings(shell)
+    force_watch = (environ or {}).get(MODE_VARIABLE) == "watch"
     environ = {**(environ or {}), **dict(saved)}
+    if force_watch:
+        environ = {**environ, MODE_VARIABLE: "watch"}
     if source is not None:
         devenv_dir.ensure_layout(source)
         recipes.install(source)
@@ -485,6 +565,7 @@ def start(shell: Shell, names: list[str],
                     raise PdvError("could not attach pipe-pane for the exporter's second pane")
             # Avoid a false "failed" (idle shell) while bashrc settles and the
             # command has not forked yet; ensure's wait loop classifies next.
+            # static's frontend-build finishes on its own; status treats idle+ok as ready.
             tmux.wait_pane_busy(shell, window, timeout=30)
             started.append(name)
             by_service[name] = tmux.Window(0, window, 2 if name == "exporter" else 1)
@@ -502,9 +583,10 @@ def watched_checkout(shell: Shell) -> str | None:
 
 
 def _service_row(shell: Shell, name: str,
-                 source: Path | None = None) -> StatusRow:
+                 source: Path | None = None,
+                 environ: Mapping[str, str] | None = None) -> StatusRow:
     by_service = _windows_by_service(shell) or {}
-    return _classify(shell, name, by_service.get(name), source)
+    return _classify(shell, name, by_service.get(name), source, environ)
 
 
 def _log_tail(source: Path | None, name: str) -> str | None:
@@ -526,12 +608,48 @@ def _ensure_failed(name: str, source: Path | None) -> EnsureResult:
     return EnsureResult(name, "failed", 4, log_tail=_log_tail(source, name))
 
 
+def _wait_ready(shell: Shell, name: str, environ: Mapping[str, str],
+                timeout: float, url: str | None, source: Path | None) -> EnsureResult:
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            row = _service_row(shell, name, source, environ)
+            if row.state == "ready":
+                return _ensure_exit_for_ready(row, url)
+            if row.state in ("failed", "stopped"):
+                return _ensure_failed(name, source)
+            if time.monotonic() >= deadline:
+                return EnsureResult(
+                    name, "starting", 5,
+                    waiting_for=row.waiting_for or "readiness",
+                    log_tail=_log_tail(source, name),
+                )
+            time.sleep(ENSURE_POLL)
+    except KeyboardInterrupt:
+        try:
+            stop(shell, [name])
+        except PdvError:
+            pass
+        raise
+
+
 def _ensure_one(shell: Shell, name: str,
                 environ: dict[str, str] | None, timeout: float,
                 url: str | None, source: Path | None) -> EnsureResult:
     hold = locks.service_lock(source, name) if source is not None else nullcontext()
     with hold:
-        row = _service_row(shell, name, source)
+        saved = dict(config_env.session_settings(shell))
+        environ = {**saved, **(environ or {})}
+        # ensure frontend always brings the watcher, even after a static build.
+        if name == "frontend" and environ.get(MODE_VARIABLE) == "static":
+            watch_env = {**environ, MODE_VARIABLE: "watch"}
+            by_service = _windows_by_service(shell) or {}
+            if name in by_service:
+                stop(shell, [name])
+            start(shell, [name], watch_env, source=source, locked=True)
+            return _wait_ready(shell, name, watch_env, timeout, url, source)
+
+        row = _service_row(shell, name, source, environ)
         if row.state == "ready":
             return _ensure_exit_for_ready(row, url)
         if row.state == "failed":
@@ -540,29 +658,7 @@ def _ensure_one(shell: Shell, name: str,
         elif row.state == "stopped":
             start(shell, [name], environ, source=source, locked=True)
 
-        deadline = time.monotonic() + timeout
-        try:
-            while True:
-                row = _service_row(shell, name, source)
-                if row.state == "ready":
-                    return _ensure_exit_for_ready(row, url)
-                if row.state in ("failed", "stopped"):
-                    return _ensure_failed(name, source)
-                if time.monotonic() >= deadline:
-                    return EnsureResult(
-                        name, "starting", 5,
-                        waiting_for=row.waiting_for or "readiness",
-                        log_tail=_log_tail(source, name),
-                    )
-                time.sleep(ENSURE_POLL)
-        except KeyboardInterrupt:
-            # Ctrl-C on the host only killed the waiter before; the pane kept
-            # starting. Stop the window so a later ensure starts clean.
-            try:
-                stop(shell, [name])
-            except PdvError:
-                pass
-            raise
+        return _wait_ready(shell, name, environ, timeout, url, source)
 
 
 def ensure(shell: Shell, names: list[str],
