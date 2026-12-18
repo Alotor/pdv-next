@@ -362,7 +362,7 @@ start-up variables are:
 |---|---|
 | `PENPOT_DEVENV_SERVICES` | the services, as `--services` does |
 | `PENPOT_DEVENV_FRONTEND_HEAP`, `PENPOT_DEVENV_EXPORTER_HEAP` | the `-Xmx` of the two shadow-cljs JVMs, such as `2g`; empty, no limit. pdv sets `1152m` when your shell does not set them |
-| `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets none |
+| `PENPOT_DEVENV_BACKEND_HEAP` | the `-Xmx` of the backend; pdv sets 2g (D67), and an empty value means none |
 | `PENPOT_DEVENV_BACKEND_JVM_OPTS` | more options for the backend JVM, in `JDK_JAVA_OPTIONS`, so an option `_env` also sets wins. pdv sets none |
 | `PENPOT_DEVENV_TEST_HEAP` | the `-Xmx` of every JVM `pdv test` starts, the warm one included, and of `pdv ws exec -- scripts/ci …`, in `JDK_JAVA_OPTIONS`; pdv sets `1536m` |
 | `PENPOT_DEVENV_TEST_MAX_PARALLEL` | how many test JVMs `pdv test` runs at once in a container, `[tests] max_parallel`; 2 when unset |
@@ -418,7 +418,8 @@ takes only its own options.
 - on rootless Docker, the container's `penpot` is given write access to
   the mounted tree with ACLs, before the container starts (item 1.17).
   It needs `setfacl` on the host. On rootful Docker nothing is written.
-  The rootless path is not checked yet: it needs a rootless machine (D40, D66).
+  The rootless path is not checked yet: it needs a rootless machine, in
+  phase 5 (D40, D67).
 
 pdv and `manage.sh` give the same containers, so either can stop or
 attach to what the other started.
@@ -429,10 +430,7 @@ attach to what the other started.
   released at the end of the plan (D48). pdv opens the windows itself,
   as `pdv svc start` does, before and after it (D52, D53).
   The shared cache volume (D45) waits for that image.
-- **Phase 3's checks on other machines.** Its code is done (D66); the
-  rootless rows (D40) wait for a rootless machine, the memory targets
-  for the reference machine, and the deployed backend's login and upload
-  for an account there.
+- **The rootless checks** (D40) run in phase 5, on a rootless machine (D67).
 - **`manage.sh` pointing to pdv** (item 3.9), and Penpot's own devenv
   documents with it, come in phase 5, after the image (D62, D66).
 

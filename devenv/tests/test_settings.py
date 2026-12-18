@@ -24,8 +24,9 @@ def sent_lines(r):
     return [a for argv in r.argvs() if "send-keys" in argv for a in argv]
 
 class DefaultsTest(unittest.TestCase):
-    def test_the_shadow_cljs_jvms_get_a_limit_and_the_backend_none(self):
-        self.assertEqual(dict(settings.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", TEST: "1536m",
+    def test_every_jvm_gets_a_limit(self):
+        self.assertEqual(dict(settings.defaults({})), {FRONTEND: "1152m", EXPORTER: "1152m", BACKEND: "2g",
+                                                  TEST: "1536m",
                                                   EXPORTER_OPTS: settings.EXPORTER_GC, INSTALL: "false",
                                                   CLEAN: "auto"})
 
@@ -37,12 +38,12 @@ class DefaultsTest(unittest.TestCase):
         self.assertEqual(settings.DEFAULTS[INSTALL], "false")
 
     def test_a_variable_the_caller_set_is_left_alone_even_empty(self):
-        self.assertEqual(settings.defaults({FRONTEND: "2g", EXPORTER: "", TEST: "2g", EXPORTER_OPTS: "",
-                                            INSTALL: "true", CLEAN: "never"}), [])
+        self.assertEqual(settings.defaults({FRONTEND: "2g", EXPORTER: "", BACKEND: "", TEST: "2g",
+                                            EXPORTER_OPTS: "", INSTALL: "true", CLEAN: "never"}), [])
 
     def test_a_given_key_is_left_alone(self):
         self.assertEqual(settings.defaults({}, {FRONTEND, EXPORTER_OPTS, INSTALL, CLEAN}),
-                         [(EXPORTER, "1152m"), (TEST, "1536m")])
+                         [(EXPORTER, "1152m"), (BACKEND, "2g"), (TEST, "1536m")])
 
 
 class WsStartHeapTest(unittest.TestCase):
@@ -56,10 +57,9 @@ class WsStartHeapTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         return env_of(session_starts(r)[0])
 
-    def test_a_plain_start_caps_the_shadow_cljs_jvms(self):
+    def test_a_plain_start_caps_every_jvm(self):
         env = self.start()
-        self.assertEqual((env[FRONTEND], env[EXPORTER]), ("1152m", "1152m"))
-        self.assertNotIn(BACKEND, env)
+        self.assertEqual((env[FRONTEND], env[EXPORTER], env[BACKEND]), ("1152m", "1152m", "2g"))
 
     def test_the_callers_values_win_and_empty_means_no_limit(self):
         env = self.start(env={FRONTEND: "3g", EXPORTER: "", BACKEND: "2g"})

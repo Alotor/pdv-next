@@ -3560,7 +3560,7 @@ and A, each when its checks pass. No track edits `manage.sh`.
 | Mixed versions are handled | old image with this branch: `--services` opens the windows from pdv (D49, D52); a plain start works. New image with an older branch: a plain start opens today's windows |
 | Installs happen once | a start runs `pnpm install` once per module; restarting the frontend window runs none |
 | No ACL on rootful | after `pdv ws start`, `getfacl --skip-base` shows no ACL in the workspace; the rootless rows are phase 3's (D40) |
-| Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory. The backend has none by default (D41). This holds for starts by pdv; `manage.sh` keeps today's sizes (D42) |
+| Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory. The backend had none by default (D41) until phase 3 gave it 2g (D67). This holds for starts by pdv; `manage.sh` keeps today's sizes (D42) |
 | A limit from outside wins (track B) | with `JAVA_OPTS="-Xmx2g"` set before the start, `jcmd <pid> VM.flags` shows `MaxHeapSize` of 2 GiB on the backend and on the shadow-cljs JVMs |
 | The limits pass the agreed thresholds (track B) | the thresholds of phase 1, measured on the reference machine: peak memory, cold start time to an editor with a file open, a real export, the frontend, backend and common tests, with no `OutOfMemoryError` in any log |
 | The exporter's shadow-cljs JVM gives memory back (track B) | `jcmd <pid> GC.heap_info` ten minutes after the cold compile: the exporter's committed heap within 1.5 times the used heap (on G1 about 2.3 times). The frontend's keeps its compiled builds live and stays on G1, bounded by its limit (D44) |
@@ -3606,19 +3606,18 @@ backend.
 **Where it stands** (D66). Every item of phase 3 is in pdv; the
 rows below say where each landed. Work stayed in this repository on
 purpose (D53): no Penpot image stub and no branch `start-workspace.sh`,
-whose parts wait for the image release in phase 5 (D62). What is left
-are the checks only other machines can run: the rootless rows (D40), the
-memory targets on the reference machine, and the deployed backend with
-an account on it.
+whose parts wait for the image release in phase 5 (D62). The rootless
+rows move to phase 5 (D67); the memory targets are met here with the
+backend's 2g default (D67), and the reference machine confirms them when
+it next runs the baseline.
 
 Checked live on 2026-12-18, on ws5 of a 62 GiB machine that is not the
 reference: the system suite (`scripts/devenv-system`, its new `phase3`
 step included) and the parity harness pass. `frontend,backend:remote`
 rests at 2.7 GiB (target 6). `frontend:static,backend` rests at 3.3 GiB
 with the backend unlimited (D41), whose JVM takes a quarter of the host
-as its ceiling, and at 1.3 GiB with a 1 GiB backend heap: the 2.5 GiB
-target holds only with a backend limit, which the reference machine's
-run decides (`measurements/2026-12-18/`). In a real terminal attached to the session, prefix A
+as its ceiling, at 1.3 GiB with a 1 GiB backend heap, and at 2.2 GiB
+with 2g, which became pdv's default (D67; `measurements/2026-12-18/`). In a real terminal attached to the session, prefix A
 opens the service menu, and it starts and stops a service.
 
 | What shipped | Where | Still open for the full item |
@@ -3670,7 +3669,7 @@ startup is usable today via the injected script; the parity path without
 | `pdv ws list` is complete | it lists two running workspaces and a stopped one with its state |
 | tmux still feels like home | attaching shows one window per running service plus the status window, and the service menu starts and stops one |
 | The lighter setups are lighter | `frontend:static,backend` at rest at most 2.5 GiB; `frontend,backend:remote` at most 6 GiB |
-| Rootless works, phase 2's paths included (D40) | on a rootless setup, the harness passes with `--cmd pdv` and `--cmd manage`; `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
+| Rootless works, phase 2's paths included (D40) | moved to phase 5's cleanup (D67): on a rootless setup, the harness passes with `--cmd pdv` and `--cmd manage`; `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
 
 ### Phase 4 — Chosen by need
 
@@ -3890,7 +3889,8 @@ and the one the frontend watch runs in.
 After phases 3 and 4, or the options of phase 4 that are picked (D62).
 Both items change what every contributor runs, so they come once the
 rest has shipped and settled: one image pull and one change of habit,
-not one per phase.
+not one per phase. The rootless checks of phases 2 and 3 (D40) run here
+too, on the rootless machine, against the released image (D67).
 
 #### The image release
 
@@ -3944,6 +3944,7 @@ released image.
 | Mixed versions are handled | the new image with this branch: a selection runs the branch's start script; the new image with an older branch: a plain start opens today's windows (phase 2's row, its second half) |
 | The release builds still work | one release build after the image change, with its own home volume and no `penpotdev_cache` |
 | `manage.sh` points to pdv | each devenv command of `manage.sh` prints its `pdv` command for one release, and is gone in the next; the release builds are unchanged |
+| Rootless works (from phase 3, D67) | on a rootless setup, the harness passes with `--cmd pdv` and `--cmd manage`; `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
 
 ### Why this order
 
@@ -4054,7 +4055,7 @@ devenv image, and stays on the reference and rootless machines.
 | Backend mode and nginx | pdv rewrites the running container's `nginx.conf` for `backend:remote`; the choice between a branch template and an included file goes with the image release, in phase 5 (D66). |
 | Extra mounts | Host directories beyond the checkout, the workdir and the opencode configuration: `--mount` and `[container] mounts`, applied when the container is created (item 4B.7, D63). |
 | Selective start | pdv opens every start's windows from the host, with the code of `pdv svc start`; a plain start opens the image's four, the first in the session's first window (D52, D53). |
-| Heap limits | One limit per service. The shadow-cljs JVMs get it from pdv's watch scripts, before `JAVA_OPTS`; the backend, and `scripts/ci` through `pdv ws exec`, in `JDK_JAVA_OPTIONS`, which neither `bashrc` nor `_env` replaces, so an option `_env` also sets wins (D53). Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; `manage.sh` starts unlimited (D42, D53). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
+| Heap limits | One limit per service. The shadow-cljs JVMs get it from pdv's watch scripts, before `JAVA_OPTS`; the backend, and `scripts/ci` through `pdv ws exec`, in `JDK_JAVA_OPTIONS`, which neither `bashrc` nor `_env` replaces, so an option `_env` also sets wins (D53). Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs (D41), and 2g for the backend from phase 3 (D67, superseding D41's none), set by pdv; `manage.sh` starts unlimited (D42, D53). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
 | Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |

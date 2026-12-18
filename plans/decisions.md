@@ -1870,3 +1870,36 @@ section 7.
   the rootless machine; the memory targets need the reference machine;
   the deployed-backend row needs an account on the deployed environment.
   Phase 3's code is done; those rows stay open until they are run there.
+
+
+## D67. A 2g default heap for the backend; the rootless checks move to phase 5
+
+Date: 2026-12-18. Where: `devenv/pdv/settings.py`; `new-devenv.md`,
+sections 7 (phases 2, 3 and 5) and 8. Supersedes D41's "none for the
+backend"; D41's values for the shadow-cljs JVMs stand.
+
+**The backend's default.** pdv sets `PENPOT_DEVENV_BACKEND_HEAP=2g`, as
+it sets the other limits (D42): an empty variable, `[backend] heap`, or
+an `-Xmx` in `JAVA_OPTS` still decides otherwise. `manage.sh` starts
+unlimited, as before.
+
+**Why.** Phase 3 promises `frontend:static,backend` at rest in at most
+2.5 GiB. With no limit the backend's JVM takes a quarter of the host as
+its ceiling and keeps what it grew to: 3.3 GiB at rest on a 62 GiB
+machine. At 2g the same start rests at 2.2 GiB, and at 1g at 1.3 GiB
+(`measurements/2026-12-18/`). 2g is the lowest that stays above the
+1536m at which spike 0.2's 214 MB import ran out of heap (D41).
+
+**The cost.** Nobody has run that large import at 2g; D41's reasoning
+put a limit that lets it through at 2g or more. A developer who imports
+such files sets `[backend] heap`, or empties the variable. The reference
+machine confirms the at-rest number when it next runs the baseline.
+
+**Rootless.** The rootless rows of phases 2 and 3 (D40) move to phase
+5's cleanup: they need the rootless machine, and the image release they
+would check against comes there too.
+
+**Left out.**
+- 1g or 1152m: below the limit at which the large import failed.
+- Keeping no default and changing the target: the target is the point
+  of the lighter setups.

@@ -84,6 +84,7 @@ class WsStartTest(unittest.TestCase):
         [start] = session_starts(r)
         self.assertEqual(env_of(start), {"PENPOT_DEVENV_FRONTEND_HEAP": "1152m",
                                          "PENPOT_DEVENV_EXPORTER_HEAP": "1152m",
+                                         "PENPOT_DEVENV_BACKEND_HEAP": "2g",
                                          "PENPOT_DEVENV_TEST_HEAP": "1536m",
                                          "PENPOT_DEVENV_EXPORTER_JVM_OPTS": settings.EXPORTER_GC,
                                          "PENPOT_DEVENV_WATCH_INSTALL": "false",
