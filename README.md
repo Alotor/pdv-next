@@ -418,8 +418,9 @@ attach to what the other started.
   `pdv image` and `pdv agent` refuse, since they need the host's Docker.
   The container has no `pdv` of its own yet: how it gets one is open
   (`new-devenv.md`, section 8).
-- **Phase 3.** Static frontend serving (the `static` mode), the status
-  window and the rootless checks (D40) are still to come.
+- **Phase 3.** The exporter's `run` mode, the storybook build inside
+  the shadow-cljs server, the status window and the rootless checks
+  (D40) are still to come; `frontend:static` has shipped (D60).
   `new-devenv.md`, section 7, has the rest.
 
 ## Contributing

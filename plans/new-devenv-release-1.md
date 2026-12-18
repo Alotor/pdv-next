@@ -5,6 +5,11 @@ behind each task is in that document; section numbers below refer to
 it. The decisions behind the shape of this release are D19 to D22 in
 `decisions.md`.
 
+**Closed** (D62). Phase 2 is closed without the image: the start stub
+and its label (1.26a), `bashrc` adding to `JAVA_OPTS` (1.2a), and the
+checks that need the new image move to phase 5, the cleanup, with the
+rest of the image release (`new-devenv.md`, section 7).
+
 ## Outcome
 
 A developer runs `pdv ws start --services frontend,backend`, opens a file in

@@ -1692,3 +1692,67 @@ with no flag at all.
   with an http or https scheme and no path.
 - **Not kept by `--recreate`** as the flag is: the file is read again on
   every start, so it applies anyway.
+
+
+## D62. Phase 2 closed without the image; a cleanup phase at the end
+
+Date: 2026-12-18. Where: `new-devenv.md`, section 7 (phases 2, 3 and
+the new phase 5) and section 8; `new-devenv-release-1.md`.
+
+Phase 2 is closed. What it still lacked is the image (the start stub
+and its label, 1.26a; `bashrc` adding to `JAVA_OPTS`, 1.2a) and the
+checks that need it, which cannot be done yet: the image waits for
+every other phase's image changes (D48). They move to a new phase 5,
+the cleanup, with item 3.9 from phase 3: `manage.sh`'s devenv commands
+pointing to `pdv` and then removed. Phase 5 comes after phases 3 and
+4, or after the options of phase 4 that are picked; the image release
+goes first, so the commands 3.9 points to run on the released image.
+
+**Why.** Everything else of phase 2 works without the new image: pdv
+opens the windows itself (D52, D53), on the released image and on a
+locally built one. Keeping the phase open for the image would keep it
+open until the end of the plan. Item 3.9 changes the habit of every
+contributor, and the image their pull; both belong after the rest has
+shipped and settled, once each.
+
+**Left out.**
+- Phase 2 kept open until the image release: open for the whole plan,
+  for work nobody can do before then.
+- 3.9 in phase 3: `manage.sh` would point to a `pdv` whose image and
+  later commands are still to come.
+
+
+## D63. Extra host directories mounted in the container
+
+Date: 2026-12-18. Where: `new-devenv.md`, sections 5.3, 5.17, 7 (item
+4B.7) and 8.
+
+`pdv ws start --mount HOST[:CONTAINER][:ro]`, repeatable, and the key
+`[container] mounts`, a list of the same strings, in the developer's
+file, `[profile.NAME]` and `[ws.N]`. The lists join, the file's before
+the flags', so a mount for every workspace goes in `[container]`,
+and one for ws1 in `[ws.1]` as `container.mounts`.
+
+- **A host directory beyond the three pdv knows.** The checkout, the
+  workdir (D23) and the opencode configuration are mounted today; a
+  developer with notes, a dataset, a second project or a tool's
+  configuration has no way to add one but editing a compose file.
+- **The target defaults to `/home/penpot/mnt/<name>`**, outside the
+  paths pdv owns; a relative target is under `/home/penpot`. A target on
+  or under `~/penpot`, `~/workdir` or `~/.config/opencode` is refused,
+  and so are two mounts on one target.
+- **Read-write unless `:ro`**, as `--workdir` is.
+- **Applied when the container is created**, by a compose override file
+  of pdv's own, as the worktree mounts are (D55). A running container
+  keeps its mounts: `ws start` names a difference and asks for
+  `--recreate`, as it does for `--gpu`.
+- **Checked when read**, as every key is: the host path absolute or
+  under `~`, and existing.
+- **Nothing configured, nothing changes**: no override file, and the
+  parity harness passes as before.
+
+**Left out.**
+- Docker's own `-v` syntax passed through: it would accept volumes,
+  options and targets pdv cannot check.
+- Mounts added to a running container: Docker cannot, and a silent
+  recreate would end the session.
