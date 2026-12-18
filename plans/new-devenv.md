@@ -3644,10 +3644,13 @@ The other rows, checked the same day on ws5:
   missing. Each slot without one now shows as `stopped`, with its
   branch, its link and `pdv ws start --ws N`; live, ws1 stopped beside
   ws2 and ws5 running.
-- **The infra.** A `backend:remote` start of ws5 started no infra, and
-  `ws stop --ws 5` left it up for ws2's backend. Its last step (the
-  infra stops with the last local backend) is in the unit tests; live,
-  it needs a machine where stopping every workspace is free to do.
+- **The infra.** `ws stop --ws 5` left it up for ws2's backend;
+  stopping ws2, the last local backend, stopped it. With none running, a
+  `backend:remote` start of ws5 started no infra, `svc ensure backend`
+  started it, and `ws stop --ws 5` stopped it again. Once, the first such
+  start's container ended nine seconds in, not killed for memory, while
+  the host's DNS was timing out; three runs of the same sequence did not
+  repeat it.
 
 Phase 3's rows are done; its rootless rows run in phase 5 (D67).
 
