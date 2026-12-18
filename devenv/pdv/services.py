@@ -272,11 +272,16 @@ def tokens(names: list[str], given: Mapping[str, str] | None = None) -> list[str
 
 def from_tokens(words) -> tuple[list[str], dict[str, str]]:
     """A profile's or config.toml's list, `frontend:static` allowed: the names and their modes."""
-    raw = ",".join(words)
-    names, remote = parse(raw)
+    names, given, remote = start_tokens(words)
     if remote:
         raise PdvError("backend:remote is chosen at `pdv ws start`, with --backend-uri", 2)
-    return names, modes(raw)
+    return names, given
+
+
+def start_tokens(words) -> tuple[list[str], dict[str, str], bool]:
+    """A start's list from a profile or config.toml: the names, their modes, and `backend:remote`."""
+    names, remote, given = _parse(",".join(words))
+    return names, given, remote
 
 
 def encode(names: list[str], given: Mapping[str, str] | None = None) -> str:

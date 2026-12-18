@@ -95,8 +95,7 @@ def resolve_start(args, environ, dev_config=None,
         profile_name = profile
         names = list(profiles.get(profile, dev).services)
         names = profiles.apply_with_without(names, with_services, without_services)
-        names, given = services.from_tokens(names)
-        remote_flag = False
+        names, given, remote_flag = services.start_tokens(names)
     else:
         raw = args.services if args.services is not None else environ.get(services.VARIABLE)
         if raw is not None:
@@ -110,8 +109,7 @@ def resolve_start(args, environ, dev_config=None,
                                    "(e.g. frontend,backend:remote); "
                                    "a plain start always uses the local backend", 2)
                 return None, None, None, {}
-            names, given = services.from_tokens(names)
-            remote_flag = False
+            names, given, remote_flag = services.start_tokens(names)
     # Storybook and frontend-tests bring the frontend, whose watch compiles their builds.
     names = services.with_needs(services.with_agentic(names, args.agentic))
     if uri and "backend" in names:
@@ -119,8 +117,11 @@ def resolve_start(args, environ, dev_config=None,
                        "omit backend (--without backend / leave it out of --services) "
                        "or use backend:remote", 2)
     if remote_flag and not uri:
+        uri = cfg.resolve_backend_uri(dev, n, profile_name=profile_name).value
+    if remote_flag and not uri:
         raise PdvError("backend:remote needs --backend-uri URL "
-                       "(e.g. --backend-uri https://hourly.penpot.dev)", 2)
+                       "(e.g. --backend-uri https://hourly.penpot.dev) "
+                       "or backend_uri in config.toml", 2)
     return names, uri, profile_name, given
 
 

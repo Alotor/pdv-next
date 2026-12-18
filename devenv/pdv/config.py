@@ -13,10 +13,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-_DEFAULTS_KEYS = frozenset({"profile", "flags"})
-_PROFILE_KEYS = frozenset({"services", "flags"})
+_DEFAULTS_KEYS = frozenset({"profile", "flags", "backend_uri"})
+_PROFILE_KEYS = frozenset({"services", "flags", "backend_uri"})
 _CONTAINER_KEYS = frozenset({"workdir", "opencode_config", "memory", "bind"})
-_WS_BARE_KEYS = frozenset({"profile", "services", "flags"})
+_WS_BARE_KEYS = frozenset({"profile", "services", "flags", "backend_uri"})
 _FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache"})
 _BACKEND_KEYS = frozenset({"heap"})
 _EXPORTER_KEYS = frozenset({"shadow_heap"})
@@ -84,6 +84,7 @@ class ProfileOverride:
     services: tuple[str, ...] | None = None  # None = keep shipped services
     flags: tuple[str, ...] = ()
     resources: Resources = field(default_factory=Resources)
+    backend_uri: str | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class WorkspaceOverride:
     services: tuple[str, ...] | None = None
     flags: tuple[str, ...] = ()
     resources: Resources = field(default_factory=Resources)
+    backend_uri: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,7 @@ class DeveloperConfig:
     memory: str | None = None
     bind: str | None = None
     workspaces: dict[int, WorkspaceOverride] = field(default_factory=dict)
+    backend_uri: str | None = None  # [defaults] backend_uri
 
     @property
     def profile_services(self) -> dict[str, tuple[str, ...]]:
@@ -141,6 +144,7 @@ class Resolved:
     bind: Setting
     workdir: Setting
     opencode_config: Setting
+    backend_uri: Setting = Setting(None, "none")
 
     def as_dict(self) -> dict:
         def row(s: Setting) -> dict:
@@ -160,6 +164,7 @@ class Resolved:
             "container.bind": row(self.bind),
             "workdir": row(self.workdir),
             "opencode_config": row(self.opencode_config),
+            "backend_uri": row(self.backend_uri),
         }
 
 
@@ -196,13 +201,25 @@ def _require_bind(path: Path, where: str, value) -> str:
     return text
 
 
+def _require_uri(path: Path, where: str, value) -> str:
+    from .command import PdvError
+    from .remote_backend import normalize_uri
+
+    text = _require_string(path, where, value)
+    try:
+        return normalize_uri(text)
+    except PdvError:
+        _error(f"{path}: {where} must be an origin like https://hourly.penpot.dev, got '{text}'")
+
+
 def _require_services(path: Path, where: str, value) -> tuple[str, ...]:
     if not isinstance(value, list) or any(not isinstance(s, str) for s in value):
         _error(f"{path}: {where} must be a list of strings")
     from . import services
     from .command import PdvError
     try:
-        return tuple(services.tokens(*services.from_tokens(value)))
+        names, given, remote = services.start_tokens(value)
+        return tuple(services.tokens(names, given) + (["backend:remote"] if remote else []))
     except PdvError as e:
         _error(f"{path}: {where}: {e}", e.status)
 
@@ -280,6 +297,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
 
     default_profile = None
     default_flags: tuple[str, ...] = ()
+    default_uri = None
     defaults = data.get("defaults")
     if defaults is not None:
         if not isinstance(defaults, dict):
@@ -293,6 +311,8 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             default_profile = _require_string(path, "[defaults] profile", defaults["profile"])
         if "flags" in defaults:
             default_flags = _require_flags(path, "[defaults] flags", defaults["flags"])
+        if "backend_uri" in defaults:
+            default_uri = _require_uri(path, "[defaults] backend_uri", defaults["backend_uri"])
 
     profile_overrides: dict[str, ProfileOverride] = {}
     raw_profiles = data.get("profile")
@@ -313,7 +333,9 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in "
                     f"[profile.{name}]: {', '.join(unknown)}")
-            svc = flags = None
+            svc = flags = uri = None
+            if "backend_uri" in bare:
+                uri = _require_uri(path, f"[profile.{name}] backend_uri", bare["backend_uri"])
             if "services" in bare:
                 svc = _require_services(path, f"[profile.{name}] services", bare["services"])
             if "flags" in bare:
@@ -327,14 +349,15 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                     _error(f"{path}: [profile.{name}.{section}] must be a table")
                 res = res.merge(_parse_resources(
                     path, f"[profile.{name}.{section}]", section, sub, known))
-            if svc is None and flags is None and not res.any_set():
-                _error(f"{path}: [profile.{name}] needs services, flags or a resource key")
+            if svc is None and flags is None and not res.any_set() and uri is None:
+                _error(f"{path}: [profile.{name}] needs services, flags, backend_uri "
+                       "or a resource key")
             if svc is None and name not in SHIPPED:
                 _error(
                     f"{path}: [profile.{name}] needs a services list "
                     "(a new profile cannot omit services)")
             profile_overrides[name] = ProfileOverride(
-                services=svc, flags=flags or (), resources=res)
+                services=svc, flags=flags or (), resources=res, backend_uri=uri)
 
     resources = Resources()
     resources = _merge_section(path, data, "frontend", _FRONTEND_KEYS, resources)
@@ -379,8 +402,10 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [ws.{n}]: "
                     f"{', '.join(unknown)}")
-            prof = svc = None
+            prof = svc = uri = None
             flags: tuple[str, ...] = ()
+            if "backend_uri" in body:
+                uri = _require_uri(path, f"[ws.{n}] backend_uri", body["backend_uri"])
             if "profile" in body:
                 prof = _require_string(path, f"[ws.{n}] profile", body["profile"])
             if "services" in body:
@@ -398,10 +423,11 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                     path, f"[ws.{n}.{section}]", section, sub, known))
             if prof is not None and svc is not None:
                 _error(f"{path}: [ws.{n}] cannot set both profile and services")
-            if prof is None and svc is None and not flags and not res.any_set():
-                _error(f"{path}: [ws.{n}] needs profile, services, flags or a resource key")
+            if prof is None and svc is None and not flags and not res.any_set() and uri is None:
+                _error(f"{path}: [ws.{n}] needs profile, services, flags, backend_uri "
+                       "or a resource key")
             workspaces[n] = WorkspaceOverride(
-                profile=prof, services=svc, flags=flags, resources=res)
+                profile=prof, services=svc, flags=flags, resources=res, backend_uri=uri)
 
     return DeveloperConfig(
         path=path,
@@ -414,6 +440,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
         memory=memory,
         bind=bind,
         workspaces=workspaces,
+        backend_uri=default_uri,
     )
 
 
@@ -454,6 +481,24 @@ def resolve_paths(dev: DeveloperConfig, n: int = 0, *, workdir_flag: str | None 
     else:
         opencode = Setting(None, "none")
     return workdir, opencode
+
+
+def resolve_backend_uri(dev: DeveloperConfig, n: int = 0, flag: str | None = None,
+                        profile_name: str | None = None) -> Setting:
+    """The deployed backend for `backend:remote`: the flag, [ws.N], the profile, [defaults]."""
+    from .remote_backend import normalize_uri
+
+    if flag:
+        return Setting(normalize_uri(flag), "flag")
+    over = dev.workspaces.get(n)
+    if over is not None and over.backend_uri is not None:
+        return Setting(over.backend_uri, f"config [ws.{n}]")
+    prof = dev.profile_overrides.get(profile_name) if profile_name else None
+    if prof is not None and prof.backend_uri is not None:
+        return Setting(prof.backend_uri, f"config [profile.{profile_name}]")
+    if dev.backend_uri is not None:
+        return Setting(dev.backend_uri, "config [defaults]")
+    return Setting(None, "none")
 
 
 def resolve_container(dev: DeveloperConfig) -> tuple[Setting, Setting]:
@@ -692,4 +737,5 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         test_max_parallel=res["tests.max_parallel"],
         clean_cache=res["frontend.clean_cache"],
         memory=memory, bind=bind,
-        workdir=workdir, opencode_config=opencode)
+        workdir=workdir, opencode_config=opencode,
+        backend_uri=resolve_backend_uri(dev, n, profile_name=prof_name))

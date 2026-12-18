@@ -51,9 +51,14 @@ In `~/.config/pdv/config.toml`:
 [defaults]
 profile = "frontend"          # plain `pdv ws start` uses this
 flags = ["enable-login-with-ldap"]
+backend_uri = "https://hourly.penpot.dev"   # what `backend:remote` uses without --backend-uri
 
 [profile.shell]
 services = []                 # your own profile; `pdv profiles list` shows it
+
+[profile.hourly]
+services = ["frontend", "backend:remote"]
+backend_uri = "https://hourly.penpot.dev"   # `pdv ws start --profile hourly`
 
 [container]
 workdir = "~/work"            # like --workdir (ws0)
@@ -65,6 +70,9 @@ bind = "127.0.0.1"            # publish ports on loopback only
 profile = "agent"             # overrides [defaults] for that workspace
 flags = ["disable-login-with-ldap"]   # joined after [defaults] / profile
 frontend.shadow_heap = "2g"   # per-workspace heap override
+
+[ws.3]
+services = ["frontend:static", "backend:remote"]   # against [defaults] backend_uri
 
 [frontend]
 shadow_heap = "1152m"
@@ -293,7 +301,7 @@ builds stay in `manage.sh`:
 | `--no-services` | starts no service: the container and a shell, as `--services ''` |
 | `--profile NAME` | starts the services of a shipped profile (`pdv profiles list`); not combined with `--services` |
 | `--with LIST`, `--without LIST` | add or drop services from `--profile` (comma-separated) |
-| `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Needs a selection without a local `backend`; `backend:remote` in `--services` says so (`--services frontend,backend:remote`) |
+| `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Needs a selection without a local `backend`; `backend:remote` in `--services` says so (`--services frontend,backend:remote`). Without the flag, `backend:remote` takes `backend_uri` from `config.toml`: `[ws.N]`, then the profile in use, then `[defaults]`; a list in `config.toml` or a profile may name `backend:remote` too |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |

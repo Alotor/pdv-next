@@ -140,7 +140,7 @@ def assert_known_services() -> None:
     """Every shipped profile only names known services (loaded by tests)."""
     for profile in SHIPPED.values():
         try:
-            services.from_tokens(profile.services)
+            services.start_tokens(profile.services)
             unknown = []
         except PdvError:
             unknown = list(profile.services)

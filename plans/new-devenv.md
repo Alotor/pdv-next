@@ -3645,6 +3645,7 @@ re-opened from zero.
 | `pdv svc restart [--clean]`; `/opt/cargo` in fix-permissions; `ws list` branch + cgroup `memory_mb` | pdv-next #22 | warm frontend restart needs Penpot C1 (watch:app still clears) |
 | `pdv svc` from inside the container (local exec via `/.dockerenv`; refuse `ws` / `image`) | pdv-next #23 | Penpot bashrc PATH (1.36) so `pdv` is on PATH in the image |
 | `frontend:static` (item 3.4): the frontend built once and served, no frontend process; `name:mode` in `--services`, `pdv svc`, profiles and `config.toml`; the `backend` profile uses it (D60) | main | exporter `run`; the storybook build inside the shadow-cljs server |
+| `backend_uri` in `config.toml` (`[defaults]`, `[profile.NAME]`, `[ws.N]`): the address `backend:remote` uses without `--backend-uri`; config and profile lists may name `backend:remote` (D61) | main | |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without

@@ -1667,3 +1667,28 @@ cache.
   clears the watch record.
 
 **Left out.** The exporter's `run` mode, the other half of item 3.4.
+
+
+## D61. `backend_uri` in `config.toml`
+
+Date: 2026-12-18. Where: `devenv/pdv/config.py`, `services.py`, the
+`ws start` command.
+
+`backend_uri` in `[defaults]`, `[profile.NAME]` or `[ws.N]` is the
+deployed backend that `backend:remote` uses when `ws start` has no
+`--backend-uri`; the flag wins, then `[ws.N]`, then the profile the
+start uses, then `[defaults]`. A profile such as
+`[profile.hourly] services = ["frontend", "backend:remote"]` can carry
+its own address, so `--profile hourly` is the whole command. `pdv config` shows it with its
+source. A service list in `config.toml` or a profile may now name
+`backend:remote`, so a workspace can start against a deployed backend
+with no flag at all.
+
+- **The key only answers `backend:remote`.** A configured address does
+  not turn a selection without a backend into a remote one, and does not
+  replace a local `backend`: setting it in `[defaults]` changes nothing
+  until a list asks for the remote backend.
+- **Checked when the file is read**, as `--backend-uri` is: an origin
+  with an http or https scheme and no path.
+- **Not kept by `--recreate`** as the flag is: the file is read again on
+  every start, so it applies anyway.

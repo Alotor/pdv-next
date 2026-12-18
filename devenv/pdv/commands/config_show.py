@@ -39,6 +39,7 @@ def format_text(n: int, resolved: config.Resolved, path: str | None) -> str:
         ("container.bind", resolved.bind),
         ("workdir", resolved.workdir),
         ("opencode_config", resolved.opencode_config),
+        ("backend_uri", resolved.backend_uri),
     )
     width = max(len(name) for name, _ in rows)
     for name, setting in rows:

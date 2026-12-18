@@ -169,6 +169,94 @@ profile = "frontend"
         self.assertEqual(env_of(session_start(r))[services.VARIABLE], "frontend")
 
 
+class BackendUriTest(unittest.TestCase):
+    """backend_uri in [defaults] and [ws.N]: the address `backend:remote` uses."""
+
+    NGINX = "location /api { proxy_pass http://127.0.0.1:6060/api; }\n"
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+        self.cfg = self.box.root / "xdg" / "pdv"
+        self.cfg.mkdir(parents=True)
+        self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
+
+    def write(self, text):
+        (self.cfg / "config.toml").write_text(text)
+
+    def runner(self):
+        return (no_session(fresh_runner())
+                .on(lambda a: a[:2] == ["docker", "exec"] and "cat" in a
+                    and any("nginx.conf" in x for x in a), stdout=self.NGINX))
+
+    def remote_starts(self, r):
+        return [a for a in r.argvs() if a[:2] == ["docker", "cp"]
+                and a[-1].endswith(":/tmp/pdv-nginx-remote.conf")]
+
+    def test_the_config_uri_serves_backend_remote(self):
+        self.write('[defaults]\nbackend_uri = "https://hourly.penpot.dev/"\n')
+        r = self.runner()
+        status, out, err = self.box.run(
+            r, "ws", "start", "--ws", "1", "--services", "frontend,backend:remote")
+        self.assertEqual(status, 0, err)
+        self.assertTrue(self.remote_starts(r))
+        self.assertIn("https://hourly.penpot.dev (remote)", out)
+
+    def test_a_config_list_may_ask_for_the_remote_backend(self):
+        self.write('[ws.1]\nservices = ["frontend:static", "backend:remote"]\n'
+                   'backend_uri = "https://hourly.penpot.dev"\n')
+        r = self.runner()
+        status, out, err = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(opened(r)[:1], ["frontend static"])
+        self.assertNotIn("backend", opened(r))
+        self.assertTrue(self.remote_starts(r))
+
+    def test_ws_wins_over_defaults_and_the_flag_over_both(self):
+        self.write('[defaults]\nbackend_uri = "https://a.example"\n'
+                   '[ws.1]\nbackend_uri = "https://b.example"\n')
+        dev = config.load(self.box.env)
+        self.assertEqual(config.resolve_backend_uri(dev, 1),
+                         config.Setting("https://b.example", "config [ws.1]"))
+        self.assertEqual(config.resolve_backend_uri(dev, 2),
+                         config.Setting("https://a.example", "config [defaults]"))
+        self.assertEqual(config.resolve_backend_uri(dev, 1, "https://c.example/").value,
+                         "https://c.example")
+
+    def test_the_config_uri_alone_keeps_the_local_backend(self):
+        self.write('[defaults]\nbackend_uri = "https://hourly.penpot.dev"\n')
+        r = self.runner()
+        status, _, err = self.box.run(
+            r, "ws", "start", "--ws", "1", "--services", "frontend,backend")
+        self.assertEqual(status, 0, err)
+        self.assertFalse(self.remote_starts(r))
+        self.assertIn("backend", opened(r))
+
+    def test_a_profile_carries_its_backend(self):
+        self.write('[defaults]\nbackend_uri = "https://a.example"\n'
+                   '[profile.hourly]\nservices = ["frontend", "backend:remote"]\n'
+                   'backend_uri = "https://hourly.penpot.dev"\n')
+        r = self.runner()
+        status, out, err = self.box.run(r, "ws", "start", "--ws", "1", "--profile", "hourly")
+        self.assertEqual(status, 0, err)
+        self.assertTrue(self.remote_starts(r))
+        self.assertIn("https://hourly.penpot.dev (remote)", out)
+        status, out, _ = self.box.run(fresh_runner(), "config", "--ws", "2")
+        self.assertRegex(out, r"backend_uri\s+https://a.example\s+\(config \[defaults\]\)")
+
+    def test_a_bad_uri_is_refused(self):
+        self.write('[defaults]\nbackend_uri = "hourly.penpot.dev"\n')
+        status, _, err = self.box.run(fresh_runner(), "ws", "start", "--ws", "1")
+        self.assertEqual(status, 2)
+        self.assertIn("[defaults] backend_uri", err)
+
+    def test_pdv_config_shows_it(self):
+        self.write('[ws.1]\nbackend_uri = "https://hourly.penpot.dev"\n')
+        status, out, err = self.box.run(fresh_runner(), "config", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertRegex(out, r"backend_uri\s+https://hourly.penpot.dev\s+\(config \[ws.1\]\)")
+
+
 class ContainerPathsStartTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()
