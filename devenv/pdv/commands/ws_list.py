@@ -1,4 +1,4 @@
-"""`pdv ws list`: every workspace container, with svc status when running."""
+"""`pdv ws list`: every workspace, with svc status when running."""
 
 import json
 
@@ -13,7 +13,7 @@ def arguments(parser):
 
 def format_text(rows: list[workspaces.WorkspaceRow]) -> str:
     if not rows:
-        return "no workspace containers.\n"
+        return "no workspaces.\n"
     blocks = []
     for row in rows:
         head = f"[{row.name}]  {row.state}"
@@ -56,8 +56,10 @@ def run(ctx, args):
 
 COMMAND = Command(
     path=("ws", "list"),
-    summary="list every workspace container and its service state",
-    description="List workspaces that have a container (running or not). Running ones include\n"
+    summary="list every workspace and its service state",
+    description="List every workspace: each container, running or not, and each slot of the\n"
+                "workspaces folder with none, as stopped (`pdv ws stop` removes the container).\n"
+                "Running ones include\n"
                 "branch, container memory (cgroup), and the same service rows as `pdv svc status`.\n"
                 "A container that exited 0 or 143 (docker stop) is reported as stopped; any other\n"
                 "exit code is failed and shows a docker log tail. Exit 1 when any workspace or\n"

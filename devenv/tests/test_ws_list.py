@@ -38,10 +38,27 @@ class WsListTest(unittest.TestCase):
         self.box.copy(1)
 
     def test_empty(self):
+        (self.box.workspaces / "ws1").rename(self.box.root / "elsewhere")
         r = FakeRunner().on(PS_ALL, stdout="")
         status, out, err = self.box.run(r, "ws", "list")
         self.assertEqual(status, 0, err)
-        self.assertIn("no workspace containers", out)
+        self.assertIn("no workspaces", out)
+
+    def test_a_slot_without_a_container_is_stopped(self):
+        (self.box.workspaces / "ws3").symlink_to(self.box.checkout)
+        (self.box.workspaces / "notes").mkdir()
+        r = FakeRunner().on(PS_ALL, stdout="")
+        status, out, err = self.box.run(r, "ws", "list")
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws1]  stopped", out)
+        self.assertIn("pdv ws start --ws 1", out)
+        self.assertIn("[ws3]  stopped", out)
+        self.assertIn(f"checkout: {self.box.checkout} (linked)", out)
+        self.assertNotIn("notes", out)
+        self.assertLess(out.index("[ws1]"), out.index("[ws3]"))
+        status, out, _ = self.box.run(r, "ws", "list", "--json")
+        self.assertEqual([(row["name"], row["state"]) for row in json.loads(out)],
+                         [("ws1", "stopped"), ("ws3", "stopped")])
 
     def test_running_and_stopped(self):
         # ws0 running with backend ready; ws1 exited 0.

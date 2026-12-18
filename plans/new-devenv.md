@@ -3627,7 +3627,29 @@ password login in a browser profile of its own (D65), a rectangle drawn
 in a new file and an image uploaded through the workspace all reached
 the deployed backend: the file read back at revision 1 with both
 shapes, and the image's media answered 200 through the workspace's
-nginx. Phase 3's rows are done; its rootless rows run in phase 5 (D67).
+nginx.
+
+The other rows, checked the same day on ws5:
+- **Exporter `run`.** The exporter's own export (`/api/export`, a board
+  to PNG) fails in develop in both modes: the render page refuses the
+  `embed=true` the exporter sends, because `render.cljs` declares it a
+  plain `:boolean`, which the JSON decoder leaves as the string `"true"`.
+  With `::sm/boolean` there (in ws5's copy only, then undone), the
+  export in `run` mode gives a 160×100 PNG, with no shadow-cljs JVM for
+  the exporter. The fix is Penpot's, as a plain bug fix. With
+  render-wasm on, the workspace's own PNG export renders in the browser
+  and does not reach the exporter.
+- **`pdv ws list`.** It listed only workspaces with a container, and
+  `pdv ws stop` removes the container, so a stopped workspace was
+  missing. Each slot without one now shows as `stopped`, with its
+  branch, its link and `pdv ws start --ws N`; live, ws1 stopped beside
+  ws2 and ws5 running.
+- **The infra.** A `backend:remote` start of ws5 started no infra, and
+  `ws stop --ws 5` left it up for ws2's backend. Its last step (the
+  infra stops with the last local backend) is in the unit tests; live,
+  it needs a machine where stopping every workspace is free to do.
+
+Phase 3's rows are done; its rootless rows run in phase 5 (D67).
 
 | What shipped | Where | Still open for the full item |
 |---|---|---|

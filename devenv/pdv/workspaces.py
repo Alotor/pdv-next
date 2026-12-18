@@ -1,5 +1,6 @@
-"""Gather rows for `pdv ws list` across containers."""
+"""Gather rows for `pdv ws list`: the containers, and the slots without one."""
 
+import re
 import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -164,7 +165,26 @@ def row(ctx: Context, n: int) -> WorkspaceRow | None:
     return replace(out, link=str(slot.resolve())) if n and slot.is_symlink() else out
 
 
+def slots(workspaces_dir: Path) -> list[int]:
+    """The numbers of the wsN slots in the workspaces folder, copies and links alike."""
+    if not workspaces_dir.is_dir():
+        return []
+    found = (re.fullmatch(r"ws([1-9][0-9]*)", p.name) for p in workspaces_dir.iterdir())
+    return sorted(int(m.group(1)) for m in found if m and (workspaces_dir / m.group(0)).is_dir())
+
+
+def _stopped_row(ctx: Context, n: int) -> WorkspaceRow:
+    """A slot with no container: `pdv ws stop` removes it, so this is a stopped workspace."""
+    inst = ctx.instance(n)
+    slot = inst.source_path
+    return WorkspaceRow(name=inst.name, n=n, state="stopped", branch=git_branch(slot),
+                        hint=f"pdv ws start --ws {n}",
+                        link=str(slot.resolve()) if slot.is_symlink() else None)
+
+
 def list_rows(ctx: Context) -> list[WorkspaceRow]:
-    """One row per workspace that has a container, highest number last."""
-    rows = (row(ctx, n) for n in sorted(ctx.docker.workspaces(running_only=False)))
-    return [r for r in rows if r is not None]
+    """One row per workspace: each container, and each slot without one as stopped; by number."""
+    containers = set(ctx.docker.workspaces(running_only=False))
+    rows = [row(ctx, n) for n in containers]
+    rows += [_stopped_row(ctx, n) for n in slots(ctx.workspaces_dir) if n not in containers]
+    return sorted((r for r in rows if r is not None), key=lambda r: r.n)

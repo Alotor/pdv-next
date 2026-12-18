@@ -244,7 +244,7 @@ workspace: a worktree runs its workspace's backend.
 | Command | What it does |
 |---|---|
 | `pdv ws start [--ws N]` | Brings a workspace up: the image if missing, the shared infra and the test database when it runs a local backend, the container and its tmux session. Returns once the session starts, and prints the URLs. A running workspace is left as it is. It also copies pdv into the checkout's `.devenv/pdv/` and links it as the container's `pdv` (D64). |
-| `pdv ws list [--json]` | Every workspace that has a container, running or not, with the service rows of `pdv svc status` for the running ones. A container that exited with an error is `failed` and shows the tail of its log. |
+| `pdv ws list [--json]` | Every workspace: each container, running or not, with the service rows of `pdv svc status` for the running ones, and each slot without a container as `stopped`, since `pdv ws stop` removes it. A container that exited with an error is `failed` and shows the tail of its log. |
 | `pdv ws status [--ws N] [--json]` | One workspace as `ws list` shows each: the container's state and its services. Exit 0 when it runs with no failed service, 1 otherwise. |
 | `pdv ws link [N]` | Gives the checkout pdv runs from (a fork, another clone) a workspace of its own: links the first free slot, or wsN. `ws list` shows the checkout of a linked workspace. |
 | `pdv ws unlink [--ws N]` | Removes that link once the workspace is stopped; the checkout is untouched. |
