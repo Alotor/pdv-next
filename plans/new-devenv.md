@@ -3618,7 +3618,8 @@ rests at 2.7 GiB (target 6). `frontend:static,backend` rests at 3.3 GiB
 with the backend unlimited (D41), whose JVM takes a quarter of the host
 as its ceiling, and at 1.3 GiB with a 1 GiB backend heap: the 2.5 GiB
 target holds only with a backend limit, which the reference machine's
-run decides (`measurements/2026-12-18/`).
+run decides (`measurements/2026-12-18/`). In a real terminal attached to the session, prefix A
+opens the service menu, and it starts and stops a service.
 
 | What shipped | Where | Still open for the full item |
 |---|---|---|
