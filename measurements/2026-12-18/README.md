@@ -16,7 +16,14 @@ were ready:
 | the same, `-e PENPOT_DEVENV_BACKEND_HEAP=1g` | 1.3 GiB | backend 1.2 GiB | met |
 | `--services frontend,backend:remote --backend-uri https://hourly.penpot.dev` | 2.7 GiB | frontend 2.5 GiB | at most 6 GiB: met |
 
+With the backend's 2g default (D67) and `[container] memory = "31g"`,
+the reference machine's RAM, so that the JVMs' ergonomics see what they
+would see there (cgroup `memory.max` 31 GiB; backend MaxHeapSize 2 GiB):
+
+| Start | Container | Largest service | Phase 3 target |
+|---|---|---|---|
+| `--services frontend:static,backend` | 1.9 GiB | backend 1.8 GiB | at most 2.5 GiB: met |
+| `--services frontend,backend:remote` | 2.7 GiB | frontend 2.5 GiB | at most 6 GiB: met |
+
 The API answered through the workspace's nginx from hourly
-(`get-profile`, 200); no login was tried. The rows of phase 3's "Done
-when" still need the reference machine for the first target, with the
-backend's default as D41 left it.
+(`get-profile`, 200); no login was tried. Both of phase 3's memory rows are met.

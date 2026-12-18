@@ -3608,9 +3608,11 @@ backend.
 rows below say where each landed. Work stayed in this repository on
 purpose (D53): no Penpot image stub and no branch `start-workspace.sh`,
 whose parts wait for the image release in phase 5 (D62). The rootless
-rows move to phase 5 (D67); the memory targets are met here with the
-backend's 2g default (D67), and the reference machine confirms them when
-it next runs the baseline.
+rows move to phase 5 (D67); the memory targets are met with the
+backend's 2g default (D67), also with the container held to the
+reference machine's 31 GiB, so the JVMs size themselves as they would
+there: `frontend:static,backend` rests at 1.9 GiB, `frontend,backend:remote`
+at 2.7 GiB.
 
 Checked live on 2026-12-18, on ws5 of a 62 GiB machine that is not the
 reference: the system suite (`scripts/devenv-system`, its new `phase3`
