@@ -5,11 +5,18 @@
 # only while the branch's recipe is the one pdv knows (devenv/pdv/recipes.py);
 # otherwise the branch's own ./scripts/watch runs.
 #
-#   frontend-watch app | storybook
+#   frontend-watch app | storybook | tests
+#
+# `storybook` and `tests` add their shadow-cljs build (:storybook, :test) to the
+# app's running server, through its nREPL port, and compile it once before
+# their own process starts: no second JVM. `pdv svc stop` takes the build out
+# of the server again.
 #
 # Each variable left unset keeps what develop's scripts do:
 #
-#   PENPOT_DEVENV_SERVICES          storybook's shadow-cljs build only when unset or naming it
+#   PENPOT_DEVENV_SERVICES          set by pdv: the app's server starts with main and worker alone,
+#                                   and storybook adds its build when it starts; unset, the server
+#                                   also builds storybook from the start, as develop's does
 #   PENPOT_DEVENV_FRONTEND_HEAP     the -Xmx of the shadow-cljs JVM
 #   PENPOT_DEVENV_FRONTEND_JVM_OPTS more options for that JVM
 #   PENPOT_DEVENV_WATCH_INSTALL     false skips the pnpm install
@@ -21,29 +28,72 @@ BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 set -ex
 
+# A cache clear that fails names the command that repairs it (section 5.5).
+clear_cache() {
+    pnpm run "$1" || {
+        echo "pdv: \`pnpm run $1\` failed, likely on a file penpot cannot remove; \`pdv svc fix-permissions\` makes the build files writable again" >&2
+        exit 1
+    }
+}
+
 if [ "${PENPOT_DEVENV_WATCH_INSTALL:-true}" != "false" ]; then
     pnpm install
 fi
 
+wait_for_server() {
+    # The app's shadow-cljs server, whose window has built its assets by then.
+    for _ in $(seq 1 300); do
+        curl -s -o /dev/null "http://127.0.0.1:${HTTP_PORT:-3448}" && return 0
+        sleep 2
+    done
+    return 1
+}
+
+server_build() {
+    # Add a build to the app's running shadow-cljs server and compile it once. The nREPL
+    # port answers a moment before the server in it has started: until then, try again.
+    local out status
+    for _ in $(seq 1 90); do
+        out=$("${PDV_NREPL_EVAL:-$BIN/nrepl-eval}" "${NREPL_PORT:-3447}" \
+                  "(do (shadow.cljs.devtools.api/watch :$1) (shadow.cljs.devtools.api/watch-compile! :$1))" 2>&1) \
+            && status=0 || status=$?
+        echo "$out"
+        if [ "$status" = 2 ] || [[ "$out" == *"has not been started yet"* ]]; then
+            sleep 2
+            continue
+        fi
+        break
+    done
+    if [ "$status" = 0 ]; then
+        echo "[:$1] Build completed. (on the app's shadow-cljs server)"
+    else
+        echo "[:$1] Build failure. (on the app's shadow-cljs server)"
+        return 1
+    fi
+}
+
 if [ "$TARGET" = storybook ]; then
     # develop's watch:storybook, with a wait first. Its build lives in the frontend's
     # shadow-cljs server, and both windows write the icon sprites at start: wait for
-    # that server, whose window has built its assets by then, and try the assets twice.
-    for _ in $(seq 1 300); do
-        curl -s -o /dev/null "http://127.0.0.1:${HTTP_PORT:-3448}" && break
-        sleep 2
-    done
+    # that server and try the assets twice.
+    wait_for_server
+    server_build storybook
     pnpm run build:storybook:assets || { sleep 5; pnpm run build:storybook:assets; }
     exec pnpm exec concurrently --kill-others-on-fail \
          "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"
+fi
+if [ "$TARGET" = tests ]; then
+    # The frontend's tests, run again on every compile of the :test build.
+    wait_for_server
+    server_build test
+    exec nodemon -C -d 2 -w target/tests --exec 'node target/tests/test.js'
 fi
 if [ "$TARGET" != app ]; then
     exec pnpm run "watch:$TARGET"
 fi
 
 builds="main worker"
-if [ -z "${PENPOT_DEVENV_SERVICES+set}" ] \
-       || [[ ",${PENPOT_DEVENV_SERVICES//[[:space:]]/}," == *",storybook,"* ]]; then
+if [ -z "${PENPOT_DEVENV_SERVICES+set}" ]; then
     builds+=" storybook"
 fi
 
@@ -59,7 +109,7 @@ shadow=(deps.edn ../common/deps.edn shadow-cljs.edn pnpm-lock.yaml ../pnpm-lock.
 wasm=(../render-wasm/_build_env ../render-wasm/Cargo.lock env:BUILD_MODE env:NODE_ENV env:SKIA_BINARIES_URL)
 
 if [ "$("$BIN/watch-cache" check frontend-shadow "${shadow[@]}")" = clear ]; then
-    pnpm run clear:shadow-cache
+    clear_cache clear:shadow-cache
     "$BIN/watch-cache" record frontend-shadow "${shadow[@]}"
 fi
 
@@ -75,7 +125,7 @@ if [ "$wasm_build" = auto ] && wasm_built; then
     echo "Renderer build kept (PENPOT_DEVENV_WASM_BUILD=auto, its output is there)."
 elif [ "$wasm_build" != "false" ]; then
     if [ "$("$BIN/watch-cache" check frontend-wasm "${wasm[@]}")" = clear ]; then
-        pnpm run clear:wasm
+        clear_cache clear:wasm
         "$BIN/watch-cache" record frontend-wasm "${wasm[@]}"
     fi
     pnpm run build:wasm

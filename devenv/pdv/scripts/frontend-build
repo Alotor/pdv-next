@@ -26,6 +26,14 @@
 #   PENPOT_DEVENV_CLEAN_CACHE        always, auto or never: see watch-cache
 set -euo pipefail
 
+# A cache clear that fails names the command that repairs it (section 5.5).
+clear_cache() {
+    pnpm run "$1" || {
+        echo "pdv: \`pnpm run $1\` failed, likely on a file penpot cannot remove; \`pdv svc fix-permissions\` makes the build files writable again" >&2
+        exit 1
+    }
+}
+
 prepare_only=false
 if [ "${1:-}" = --prepare ]; then
     prepare_only=true
@@ -120,7 +128,7 @@ if [ "$prepare_only" = true ]; then
 fi
 
 if [ "$("$BIN/watch-cache" check frontend-shadow "${shadow[@]}")" = clear ]; then
-    pnpm run clear:shadow-cache
+    clear_cache clear:shadow-cache
     "$BIN/watch-cache" record frontend-shadow "${shadow[@]}"
 fi
 

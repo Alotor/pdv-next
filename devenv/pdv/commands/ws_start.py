@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from .. import (agents, config_env, config_js, devenv_dir, image, infra, last_start, profiles, recipes,
-               remote_backend, rootless, serve, services, settings, tmux, workspace, worktrees)
+               remote_backend, rootless, selfcopy, serve, services, settings, tmux, workspace, worktrees)
 from ..command import Command, PdvError, add_ws
 from ..config import DeveloperConfig
 from ..shell import DockerShell
@@ -277,8 +277,9 @@ def run(ctx, args):
     session = session_env(
         args, ctx.environ, selected,
         penpot_flags=penpot_flags, from_config=from_config, given=given)
-    # Remote API: no local backend JVM and no shared infra for this start.
-    needs_infra = backend_uri is None
+    # The shared infra follows the local backends (section 5.4): a start with a deployed backend,
+    # or with no backend at all, starts none; `pdv svc start backend` brings it up later.
+    needs_infra = infra.needed_by(selected)
 
     if n == 0 and ctx.copy:
         raise PdvError(f"this is ws{ctx.copy}'s copy, and ws0 mounts the checkout pdv runs from; start ws0 "
@@ -363,7 +364,8 @@ def run(ctx, args):
         if config_js.add_words(inst.source_path, ["enable-mcp"]):
             print(f"[{inst.name}] added enable-mcp to {config_js.PATH}'s flags, for the mcp service.")
     config_env.write(inst.source_path,
-                     config_env.pairs_from_session(session) + [(config_env.WORKSPACE_KEY, inst.name)])
+                     config_env.pairs_from_session(session) + [(config_env.WORKSPACE_KEY, inst.name)]
+                     + ([(config_env.BACKEND_URI_KEY, backend_uri)] if backend_uri else []))
     if needs_infra:
         infra.ensure_up(ctx, docker)
     if want_mcp:
@@ -410,6 +412,9 @@ def run(ctx, args):
     # nginx's served checkout lives in the container, the watch's record in the checkout: agree them first.
     devenv_dir.ensure_layout(inst.source_path)
     recipes.install(inst.source_path)
+    if not selfcopy.link_in_container(docker, inst.container):
+        print(f"[{inst.name}] note: could not put pdv on the container's PATH; "
+              f"{selfcopy.CONTAINER_WRAPPER} runs it.")
     served_note = serve.reconcile(DockerShell(docker, inst.container))
     if served_note:
         print(f"[{inst.name}] {served_note}")
@@ -417,7 +422,8 @@ def run(ctx, args):
     names = selected if selected is not None else services.plain({**ctx.environ, **dict(session)}, args.agentic)
     once = [("PENPOT_DEVENV_CLEAN_CACHE", args.clean)] if args.clean else []
     services.start_session(docker, inst.container, session, names, inst.source_path,
-                           first_in_shell=selected is None, once=once, given=given)
+                           first_in_shell=selected is None, once=once, given=given,
+                           status_window=bool(selected))
     print_info(inst, backend_uri, ctx.has_nrepl_file)
 
     if args.attach:

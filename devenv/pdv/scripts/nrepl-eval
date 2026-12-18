@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Evaluate Clojure code on an nREPL server: pdv's client, standard library only.
+
+    nrepl-eval PORT CODE
+
+Prints what the evaluation prints and its value; exits 1 when it throws, and 2
+when the server cannot be reached. pdv uses it to start and stop builds in the
+frontend's running shadow-cljs server (port 3447), which needs no second JVM.
+"""
+
+import socket
+import sys
+import uuid
+
+
+def encode(value) -> bytes:
+    if isinstance(value, int):
+        return b"i%de" % value
+    if isinstance(value, str):
+        value = value.encode()
+    if isinstance(value, bytes):
+        return b"%d:%s" % (len(value), value)
+    if isinstance(value, list):
+        return b"l" + b"".join(encode(v) for v in value) + b"e"
+    if isinstance(value, dict):
+        return b"d" + b"".join(encode(k) + encode(v) for k, v in sorted(value.items())) + b"e"
+    raise TypeError(type(value))
+
+
+class Reader:
+    def __init__(self, sock):
+        self.sock, self.buf = sock, b""
+
+    def _need(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise EOFError("the nREPL server closed the connection")
+            self.buf += chunk
+
+    def _take(self, n):
+        self._need(n)
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def read(self):
+        self._need(1)
+        head = self.buf[:1]
+        if head == b"i":
+            self._take(1)
+            digits = b""
+            while (c := self._take(1)) != b"e":
+                digits += c
+            return int(digits)
+        if head in (b"l", b"d"):
+            self._take(1)
+            items = []
+            while True:
+                self._need(1)
+                if self.buf[:1] == b"e":
+                    self._take(1)
+                    break
+                items.append(self.read())
+            if head == b"l":
+                return items
+            return {items[i].decode() if isinstance(items[i], bytes) else items[i]: items[i + 1]
+                    for i in range(0, len(items), 2)}
+        digits = b""
+        while (c := self._take(1)) != b":":
+            digits += c
+        return self._take(int(digits))
+
+
+def text(value) -> str:
+    return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
+
+
+def main(argv) -> int:
+    if len(argv) != 2 or not argv[0].isdigit():
+        print("usage: nrepl-eval PORT CODE", file=sys.stderr)
+        return 2
+    port, code = int(argv[0]), argv[1]
+    try:
+        sock = socket.create_connection(("127.0.0.1", port), timeout=300)
+    except OSError as e:
+        print(f"nrepl-eval: no nREPL server on 127.0.0.1:{port}: {e}", file=sys.stderr)
+        return 2
+    with sock:
+        reader = Reader(sock)
+        msg_id = str(uuid.uuid4())
+        sock.sendall(encode({"op": "eval", "code": code, "id": msg_id}))
+        failed = False
+        while True:
+            reply = reader.read()
+            if not isinstance(reply, dict) or text(reply.get("id", b"")) != msg_id:
+                continue
+            if "out" in reply:
+                sys.stdout.write(text(reply["out"]))
+            if "err" in reply:
+                sys.stderr.write(text(reply["err"]))
+            if "value" in reply:
+                print(text(reply["value"]))
+            if "ex" in reply:
+                failed = True
+            status = [text(s) for s in reply.get("status", [])]
+            if "error" in status or "eval-error" in status:
+                failed = True
+            if "done" in status:
+                return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

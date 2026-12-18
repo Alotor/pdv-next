@@ -27,9 +27,10 @@ class FakeRunner:
     An answer is a Result, or a function of the argv that returns one.
     """
 
-    def __init__(self):
+    def __init__(self, infra_up: bool = True):
         self.calls: list[Call] = []
         self.rules = []
+        self.infra_up = infra_up
         # Calls that would have replaced pdv, which a real runner never returns from.
         self.execs: list[Call] = []
 
@@ -43,6 +44,9 @@ class FakeRunner:
         for match, result in self.rules:
             if match(argv):
                 return result(argv) if callable(result) else result
+        if compose_project(argv) == "penpotdev-infra" and "--status" in argv:
+            # Whether the shared infra runs: by default it does, as on a machine in use.
+            return Result(0, "f00d\n" if self.infra_up else "")
         return Result(0)
 
     def exec(self, argv, *, env=None, cwd=None):

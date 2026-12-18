@@ -22,7 +22,7 @@ class WatchScriptTest(unittest.TestCase):
         recipes.install(self.root)
         stubs = self.root / "stubs"
         stubs.mkdir()
-        for name in ("pnpm", "clojure", "curl"):
+        for name in ("pnpm", "clojure", "curl", "nodemon", "nrepl-eval"):
             (stubs / name).write_text(STUB)
             (stubs / name).chmod(0o755)
         for module in ("frontend", "exporter", "backend", "common", "render-wasm"):
@@ -72,6 +72,20 @@ class WatchScriptTest(unittest.TestCase):
         calls = self.run_script("frontend-watch", "app", cwd="frontend", **settings)
         self.assertEqual([c[1] for c in calls][:2], ["run clear:shadow-cache", "run build:wasm"])
 
+    def test_the_tests_target_adds_its_build_to_the_server(self):
+        calls = self.run_script("frontend-watch", "tests", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
+                                PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"))
+        self.assertEqual([c[:2] for c in calls], [
+            ["curl", "-s -o /dev/null http://127.0.0.1:3448"],
+            ["nrepl-eval", "3447 (do (shadow.cljs.devtools.api/watch :test) "
+                           "(shadow.cljs.devtools.api/watch-compile! :test))"],
+            ["nodemon", "-C -d 2 -w target/tests --exec node target/tests/test.js"]])
+
+    def test_a_selection_leaves_storybook_to_its_service(self):
+        calls = self.run_script("frontend-watch", "app", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
+                                PENPOT_DEVENV_SERVICES="frontend,storybook")
+        self.assertIn("watch main worker pnpm", calls[-1][1])
+
     def test_wasm_build_false_keeps_the_renderer_output(self):
         calls = self.run_script("frontend-watch", "app", cwd="frontend", PENPOT_DEVENV_WASM_BUILD="false",
                                 PENPOT_DEVENV_WATCH_INSTALL="false")
@@ -79,9 +93,12 @@ class WatchScriptTest(unittest.TestCase):
         self.assertNotIn("run build:wasm", [c[1] for c in calls])
 
     def test_the_storybook_target_runs_its_step(self):
-        calls = self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false")
+        calls = self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
+                                PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"))
         self.assertEqual([c[:2] for c in calls], [
             ["curl", "-s -o /dev/null http://127.0.0.1:3448"],
+            ["nrepl-eval", "3447 (do (shadow.cljs.devtools.api/watch :storybook) "
+                           "(shadow.cljs.devtools.api/watch-compile! :storybook))"],
             ["pnpm", "run build:storybook:assets"],
             ["pnpm", "exec concurrently --kill-others-on-fail storybook dev -p 3451 -h 0.0.0.0 --no-open "
                      "node ./scripts/watch-storybook.js"]])
@@ -109,6 +126,16 @@ class WatchScriptTest(unittest.TestCase):
         self.assertEqual([c[:2] for c in calls], [["pnpm", "run build:wasm"],
                                                   ["clojure", "-M:dev:shadow-cljs watch main"]])
         self.assertEqual(calls[-1][2], "-Xmx1152m -XX:+UseShenandoahGC/")
+
+    def test_a_failed_cache_clear_names_fix_permissions(self):
+        (self.stubs / "pnpm").write_text(STUB + '[ "$*" = "run clear:shadow-cache" ] && exit 1\nexit 0\n')
+        for name, cwd in (("exporter-watch", "exporter"), ("frontend-watch", "frontend")):
+            env = {**os.environ, "PATH": f"{self.stubs}:{os.environ['PATH']}", "CALLS": str(self.calls),
+                   "PENPOT_DEVENV_WATCH_INSTALL": "false"}
+            r = subprocess.run([str(self.root / ".devenv" / "bin" / name), "app"], cwd=self.root / cwd,
+                               env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, name)
+            self.assertIn("pdv svc fix-permissions", r.stderr)
 
     def test_the_backend_start_passes_its_jvm_settings_to_the_launcher(self):
         [call] = self.run_script("backend-start", cwd="backend")

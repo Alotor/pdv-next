@@ -3,6 +3,7 @@ workspace's test database on it."""
 
 import os
 
+from . import tmux
 from .command import PdvError
 from .context import Context
 from .docker import Docker
@@ -73,3 +74,53 @@ def ensure_test_database(ctx: Context, docker: Docker, inst: Instance) -> None:
     print(f"[{inst.name}] creating test database {inst.test_db} ...")
     if not docker.exec(postgres, *psql, f'CREATE DATABASE "{inst.test_db}"', env=env).ok:
         raise PdvError(f"[{inst.name}] could not create the test database {inst.test_db}")
+
+
+# The services that use the shared infra (section 5.4): the infra follows the workspaces running one.
+LOCAL_BACKEND = ("backend", "testjvm")
+
+
+def needed_by(names) -> bool:
+    """Whether a start of `names` needs the shared infra; None (no selection) is the plain start's backend."""
+    return names is None or any(n in LOCAL_BACKEND for n in names)
+
+
+def is_up(ctx: Context, docker: Docker) -> bool:
+    """Whether the infra's Postgres runs."""
+    r = docker.compose(ctx.compose_infra("ps", "-q", "--status", "running", "postgres"), capture=True)
+    return bool(r.stdout.strip())
+
+
+def ensure_for(ctx: Context, inst: Instance, names) -> None:
+    """Start the infra, and the workspace's test database, before a service that needs it.
+
+    A workspace started with a deployed backend, or with none, has no infra; a
+    later `pdv svc start backend` from the host brings it up first. Inside the
+    container there is no Docker: it says how to do it from the host.
+    """
+    if not needed_by(names):
+        return
+    if ctx.in_container:
+        return
+    docker = ctx.docker
+    if is_up(ctx, docker):
+        return
+    print(f"[{inst.name}] starting the shared infra first, for {', '.join(n for n in names if n in LOCAL_BACKEND)}...")
+    docker.ensure_network()
+    ensure_up(ctx, docker)
+    ensure_test_database(ctx, docker, inst)
+
+
+def users(ctx: Context, docker: Docker) -> list[int]:
+    """The running workspaces with a local backend, or a test JVM, in their session.
+
+    A running workspace whose session cannot be read, as one still starting, counts as one.
+    """
+    found = []
+    for n in sorted(docker.workspaces(running_only=True)):
+        r = docker.exec(ctx.instance(n).container, "sudo", "-EH", "-u", "penpot", "tmux", "list-windows",
+                        "-t", tmux.SESSION, "-F", "#{window_name}", capture=True)
+        names = set(r.stdout.split("\n")) if r.ok else None
+        if names is None or names & set(LOCAL_BACKEND):
+            found.append(n)
+    return found

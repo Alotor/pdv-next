@@ -20,8 +20,8 @@ from pathlib import Path
 from . import devenv_dir
 
 SCRIPTS = Path(__file__).parent / "scripts"
-INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "backend-start", "frontend-build",
-             "select-worktree", "run-tests")
+INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "exporter-run", "backend-start",
+             "frontend-build", "select-worktree", "run-tests", "nrepl-eval", "status-window", "service-menu")
 CONTAINER_BIN = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/bin"
 
 # What pdv's scripts copy from develop, as develop has it.
@@ -40,6 +40,15 @@ FRONTEND_STEPS = {
 EXPORTER_STEPS = {
     "watch:app": "pnpm run build:wasm && pnpm run clear:shadow-cache && clojure -M:dev:shadow-cljs watch main",
 }
+# What `exporter-run` copies after its compile: the exporter's start once its build is there.
+EXPORTER_START = ("#!/usr/bin/env bash\n\nSCRIPT_DIR=$(dirname $0);\n"
+                  "source $SCRIPT_DIR/../../backend/scripts/_env;\n\n"
+                  "if [ -f $SCRIPT_DIR/../../backend/scripts/_env.local ]; then\n"
+                  "    source $SCRIPT_DIR/../../backend/scripts/_env.local;\nfi\n\n"
+                  "export PENPOT_INTERNAL_URI=https://localhost:3449/\n\n"
+                  "bb -i '(babashka.wait/wait-for-port \"localhost\" 9630)';\n"
+                  "bb -i '(babashka.wait/wait-for-path \"target/app.js\")';\n"
+                  "sleep 2;\n\nexec node target/app.js\n")
 # The branch's steps pdv's scripts call by name.
 FRONTEND_CALLED = ("clear:shadow-cache", "clear:wasm", "build:wasm", "watch:app:assets",
                    "watch:app:libs", "build:storybook:assets")
@@ -48,7 +57,7 @@ EXPORTER_CALLED = ("clear:shadow-cache", "build:wasm")
 BUILD_CALLED = ("build:app:assets", "build:app:libs", "clear:shadow-cache", "build:wasm")
 
 # The services whose start line pdv's scripts replace, and the module each reads.
-MODULE = {"frontend": "frontend", "storybook": "frontend", "exporter": "exporter"}
+MODULE = {"frontend": "frontend", "storybook": "frontend", "frontend-tests": "frontend", "exporter": "exporter"}
 
 _noted: set[tuple[str, str]] = set()
 
@@ -97,6 +106,15 @@ def differences(tree: Path | None, module: str, read: Reader | None = None, *,
     return found
 
 
+def run_differences(tree: Path | None, read: Reader | None = None) -> list[str]:
+    """What keeps `exporter-run` from copying the branch's exporter; empty when nothing does."""
+    read = read or file_reader(tree)
+    found = differences(tree, "exporter", read)
+    if read("exporter/scripts/wait-and-start.sh") != EXPORTER_START:
+        found.append("exporter/scripts/wait-and-start.sh")
+    return found
+
+
 def matches(tree: Path | None, module: str) -> bool:
     """Whether pdv's script for `module` may run on this tree; says once why not."""
     if tree is None:
@@ -111,7 +129,9 @@ def matches(tree: Path | None, module: str) -> bool:
 
 
 def install(source: Path) -> None:
-    """Write pdv's scripts to `<source>/.devenv/bin/`, replacing older copies."""
+    """Write pdv's scripts to `<source>/.devenv/bin/`, replacing older copies, and pdv's own code (D64)."""
+    from . import selfcopy
+    selfcopy.install(source)
     bin_dir = devenv_dir.root(source) / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     for name in INSTALLED:

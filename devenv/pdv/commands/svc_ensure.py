@@ -2,7 +2,7 @@
 
 import json
 
-from .. import services
+from .. import infra, services
 from ..command import Command, PdvError, add_ws
 
 
@@ -55,6 +55,7 @@ def run(ctx, args):
     wanted, given = services.split(args.names)
     wanted = services.require_known(wanted)
     try:
+        infra.ensure_for(ctx, inst, services.with_needs(wanted))
         results = services.ensure(shell, wanted, ctx.environ,
                                   timeout=args.timeout, urls=ensure_urls(inst),
                                   source=inst.source_path, given=given)

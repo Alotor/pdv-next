@@ -1,5 +1,7 @@
 import unittest
 
+from pdv import selfcopy
+
 from pdv import settings
 from pdv.runner import Result
 from pdv import services
@@ -41,9 +43,13 @@ def session_starts(r):
 
 
 def opened(r):
-    """The windows pdv opened, in order: a renamed first window, then the new ones."""
-    return [a[-1] if "rename-window" in a else a[a.index("-n") + 1]
-            for a in r.argvs() if "rename-window" in a or "new-window" in a]
+    """The service windows pdv opened, in order: a renamed first window, then the new ones."""
+    return [w for w in (a[-1] if "rename-window" in a else a[a.index("-n") + 1]
+                        for a in r.argvs() if "rename-window" in a or "new-window" in a) if w != "status"]
+
+
+def status_window_opened(r):
+    return any("new-window" in a and a[a.index("-n") + 1] == "status" for a in r.argvs())
 
 
 def session_start(r):
@@ -197,8 +203,12 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(env_of(start)["PENPOT_DEVENV_SERVICES"], "frontend,backend")
         self.assertEqual(env_of(start)["PENPOT_DEVENV_FRONTEND_HEAP"], "1152m")
         windows = [a[a.index("-n") + 1] for a in r.argvs() if "new-window" in a]
-        self.assertEqual(windows, ["frontend watch", "backend"])
+        # The status window comes after the services', and the first service stays selected.
+        self.assertEqual(windows, ["frontend watch", "backend", "status"])
         self.assertTrue([a for a in r.argvs() if "select-window" in a and "penpot:frontend watch" in a])
+        # The session's keys: prefix S the status window, prefix A the service menu.
+        binds = [a for a in r.argvs() if "bind-key" in a]
+        self.assertEqual(sorted(a[a.index("bind-key") + 1] for a in binds), ["A", "S"])
         [pipe, *_] = [a for a in r.argvs() if "pipe-pane" in a]
         # tmux runs the command through strftime: only a doubled % reaches the shell as %.
         self.assertIn("date +%%Y-%%m-%%dT%%H:%%M:%%S%%z", pipe[-1])
@@ -210,6 +220,8 @@ class WsStartTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         env = env_of(session_start(r))
         self.assertEqual(env["PENPOT_DEVENV_SERVICES"], "")
+        # A shell with no service gets no status window either.
+        self.assertFalse(status_window_opened(r))
 
     def test_plain_start_opens_the_image_starts_windows_itself(self):
         r = fresh_runner()
@@ -220,7 +232,11 @@ class WsStartTest(unittest.TestCase):
         # The first service takes the session's first window, as in the image's start.
         self.assertTrue([a for a in r.argvs() if a[-2:] == ["penpot:shell", "frontend watch"]])
         self.assertEqual(opened(r), ["frontend watch", "frontend storybook", "exporter", "backend"])
+        # The recorded windows, no more: no status window on a plain start (the parity harness).
+        self.assertFalse(status_window_opened(r))
         self.assertFalse([a for a in r.argvs() if a[:2] == ["docker", "cp"]])
+        # pdv goes on the container's PATH, from the checkout's copy.
+        self.assertTrue([a for a in r.argvs() if a[-2:] == [selfcopy.CONTAINER_WRAPPER, selfcopy.CONTAINER_LINK]])
 
     def test_the_mcp_flag_adds_mcp_to_a_plain_start(self):
         r = fresh_runner()

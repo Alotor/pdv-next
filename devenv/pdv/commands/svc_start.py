@@ -1,6 +1,6 @@
 """`pdv svc start`: open tmux windows and send each service's start command."""
 
-from .. import services
+from .. import infra, services
 from ..command import Command, PdvError, add_ws
 
 
@@ -16,6 +16,7 @@ def run(ctx, args):
     wanted = services.require_known(wanted)
     expanded = services.with_needs(wanted)
     try:
+        infra.ensure_for(ctx, inst, services.with_needs(wanted))
         started = services.start(shell, wanted, ctx.environ, source=inst.source_path, given=given)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e

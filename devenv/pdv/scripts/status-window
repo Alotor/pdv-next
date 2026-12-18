@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The tmux status window: `pdv svc status` for every service, refreshed every
+# few seconds while the window is on screen in an attached client, and left
+# alone otherwise, so a workspace at rest stays idle (section 5.5).
+INTERVAL=${1:-5}
+shown=""
+while :; do
+    visible=$(tmux display-message -p -t "$TMUX_PANE" '#{window_active}#{session_attached}' 2>/dev/null)
+    if [ "${visible:0:1}" = 1 ] && [ "${visible:1}" != 0 ]; then
+        out=$(pdv svc status 2>&1)
+        printf '\033[H\033[2J%s\n\n%s · refreshed every %ss while shown · prefix A: the service menu\n' \
+               "$out" "$(date +%H:%M:%S)" "$INTERVAL"
+        shown=1
+    elif [ -z "$shown" ]; then
+        printf '\033[H\033[2Jpdv svc status shows here while this window is open.\n'
+        shown=0
+    fi
+    sleep "$INTERVAL"
+done

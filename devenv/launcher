@@ -75,6 +75,17 @@ def checkout_of(start):
     return None
 
 
+CONTAINER_PENPOT = "/home/penpot/penpot"
+
+
+def in_container(environ):
+    """True inside the devenv container; PDV_IN_CONTAINER overrides the check."""
+    override = environ.get("PDV_IN_CONTAINER")
+    if override is not None:
+        return override.strip().lower() in ("1", "true", "yes")
+    return Path("/.dockerenv").is_file()
+
+
 def config_repo(environ):
     """The `repo` key of [pdv] in the developer's file, or None."""
     base = environ.get("XDG_CONFIG_HOME") or os.path.join(environ.get("HOME", "~"), ".config")
@@ -107,6 +118,11 @@ def find_checkout(repo, environ, cwd):
     found = checkout_of(cwd)
     if found is not None:
         return found, "cwd"
+    if in_container(environ):
+        # Inside the devenv container the workspace's checkout is always mounted here.
+        found = checkout_of(CONTAINER_PENPOT)
+        if found is not None:
+            return found, "container"
     repo, path = config_repo(environ)
     if repo:
         found = checkout_of(repo)

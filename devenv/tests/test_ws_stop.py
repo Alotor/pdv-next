@@ -6,10 +6,15 @@ PS_ALL = starts("docker", "ps", "-a")
 PS_RUNNING = lambda argv: argv[:2] == ["docker", "ps"] and "-a" not in argv  # noqa: E731
 
 
-def runner(all_=(), running=()):
+LIST_WINDOWS = lambda argv: argv[:2] == ["docker", "exec"] and "list-windows" in argv  # noqa: E731
+
+
+def runner(all_=(), running=(), windows="frontend watch\nbackend\n"):
+    """`windows` are the session's windows in every running workspace."""
     return (FakeRunner()
             .on(PS_ALL, stdout="".join(f"penpotdev-{p}\n" for p in all_))
-            .on(PS_RUNNING, stdout="".join(f"penpotdev-{p}\n" for p in running)))
+            .on(PS_RUNNING, stdout="".join(f"penpotdev-{p}\n" for p in running))
+            .on(LIST_WINDOWS, stdout=windows))
 
 
 def downs(r):
@@ -34,6 +39,23 @@ class WsStopTest(unittest.TestCase):
 
     def test_the_infra_stays_while_another_workspace_runs(self):
         r = runner(all_=["infra", "ws1", "ws2"], running=["infra", "ws1"])
+        self.box.run(r, "ws", "stop", "--ws", "2")
+        self.assertEqual(downs(r), ["penpotdev-ws2"])
+
+    def test_the_infra_goes_when_no_running_workspace_has_a_local_backend(self):
+        # ws1 runs a frontend against a deployed backend: it needs no infra.
+        r = runner(all_=["infra", "ws1", "ws2"], running=["infra", "ws1"], windows="frontend watch\nstatus\n")
+        self.box.run(r, "ws", "stop", "--ws", "2")
+        self.assertEqual(downs(r), ["penpotdev-ws2", "penpotdev-infra"])
+
+    def test_a_test_jvm_keeps_the_infra(self):
+        r = runner(all_=["infra", "ws1", "ws2"], running=["infra", "ws1"], windows="shell\ntestjvm\n")
+        self.box.run(r, "ws", "stop", "--ws", "2")
+        self.assertEqual(downs(r), ["penpotdev-ws2"])
+
+    def test_a_session_that_cannot_be_read_keeps_the_infra(self):
+        r = runner(all_=["infra", "ws1", "ws2"], running=["infra", "ws1"]).on(LIST_WINDOWS, returncode=1)
+        r.rules.insert(0, r.rules.pop())
         self.box.run(r, "ws", "stop", "--ws", "2")
         self.assertEqual(downs(r), ["penpotdev-ws2"])
 

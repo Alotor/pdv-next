@@ -43,7 +43,8 @@ PLAIN_WINDOWS = {"frontend watch", "frontend storybook", "exporter", "backend"}
 SCRATCH = "/home/penpot/workdir/pdv-system"
 WORKTREE = "pdv-system-wt"
 MARKER = "frontend/.shadow-cljs/pdv-system-marker"
-INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "backend-start", "frontend-build")
+INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "exporter-run", "backend-start", "frontend-build",
+             "nrepl-eval", "status-window", "service-menu", "pdv")
 MIN_GIT = (2, 48)
 
 
@@ -350,6 +351,55 @@ def step_static(s):
     expect(row.get("window") == "frontend watch", f"frontend row after storybook {row}")
 
 
+def step_phase3(s):
+    """pdv in the container agrees with the host; storybook builds on the frontend's server; exporter:run."""
+    # pdv inside the container: on the PATH, and the same answer as the host's.
+    inside = run(["docker", "exec", "-u", "penpot", "-w", SOURCE, s.container, "pdv", "svc", "status", "--json"])
+    expect(inside.returncode in (0, 1), f"pdv in the container: {tail(inside.stderr)}")
+    host = s.status()
+    try:
+        rows = {row["name"]: row for row in json.loads(inside.stdout)}
+    except ValueError:
+        raise Fail(f"pdv svc status --json in the container is not JSON:\n{tail(inside.stdout + inside.stderr)}")
+    keys = ("state", "mode", "window", "uri")
+    differ = [n for n in host if {k: host[n].get(k) for k in keys} != {k: rows.get(n, {}).get(k) for k in keys}]
+    expect(not differ, f"host and container disagree on {differ}")
+    # Storybook's build joins and leaves the frontend's server, with no JVM of its own.
+    java = lambda: int(s.sh("pgrep -c java", check=False).stdout.strip() or 0)
+    builds = lambda: s.sh(f"{SOURCE}/.devenv/bin/nrepl-eval 3447 "
+                          "'(vec (sort (shadow.cljs.devtools.api/active-builds)))'", check=False).stdout
+    s.ws("svc", "ensure", "storybook", "--timeout", "900", timeout=1000)
+    before = java()
+    expect(":storybook" in builds(), f"the frontend's server builds no :storybook: {builds()}")
+    s.ws("svc", "stop", "storybook")
+    expect(":storybook" not in builds(), f"svc stop storybook left its build on the server: {builds()}")
+    expect(java() == before, f"stopping storybook changed the Java processes: {before} -> {java()}")
+    s.ws("svc", "ensure", "storybook", "--timeout", "900", timeout=1000)
+    expect(":storybook" in builds() and java() == before, f"storybook back: builds {builds()}, java {java()}")
+    # exporter:run: the exporter answers with no shadow-cljs JVM of its own.
+    exporter_jvms = lambda: int(s.sh("for p in $(pgrep -f shadow.cljs.devtools.cli); do readlink /proc/$p/cwd; done "
+                                     "| grep -c '/exporter$'", user="root", check=False).stdout.strip() or 0)
+    s.ws("svc", "ensure", "exporter:run", "--timeout", "900", timeout=1000)
+    row = s.status()["exporter"]
+    expect(row["state"] == "ready" and row.get("mode") == "run", f"exporter row {row}")
+    expect(exporter_jvms() == 0, "a shadow-cljs JVM runs beside the exporter in run mode")
+    expect(row.get("rss_mb"), f"exporter row has no memory: {row}")
+    s.ws("svc", "ensure", "exporter", "--timeout", "900", timeout=1000)
+    expect(s.status()["exporter"].get("mode") == "watch", "a plain exporter did not bring the watch back")
+    # A dependency stamp that differs is named, and a restart takes a new one.
+    stamp = s.repo / ".devenv" / "run" / "backend.stamp"
+    data = json.loads(stamp.read_text())
+    data["backend/deps.edn"] = "0" * 64
+    stamp.write_text(json.dumps(data))
+    expect(s.status()["backend"].get("stale") == ["backend/deps.edn"], f"backend row {s.status()['backend']}")
+    s.ws("svc", "restart", "backend", timeout=700)
+    expect(not s.status()["backend"].get("stale"), "the restart kept the backend's stale files")
+    s.ws("svc", "ensure", "backend", "--timeout", "600", timeout=700)
+    # The keys pdv binds in the session.
+    keys = s.sh("tmux list-keys -T prefix", check=False).stdout
+    expect("status-window" in keys and "service-menu" in keys, "prefix S or prefix A is not bound")
+
+
 def step_cache(s):
     """auto keeps the frontend's compile cache across a restart; --clean clears it."""
     marker = s.repo / MARKER
@@ -370,6 +420,7 @@ def step_selection(s):
     time.sleep(5)
     extra = s.windows() & {"exporter", "frontend storybook", "mcp", "serena"}
     expect(not extra, f"--services frontend,backend also opened {sorted(extra)}")
+    expect("status" in s.windows(), f"a selection opened no status window: {sorted(s.windows())}")
     s.ws("ws", "start", "--recreate", timeout=900)
     s.wait_windows({"frontend watch", "backend"})
     time.sleep(5)
@@ -515,6 +566,7 @@ STEPS = [
     ("exec", step_exec, ["start"]),
     ("tests", step_tests, ["ready"]),
     ("static", step_static, ["ready"]),
+    ("phase3", step_phase3, ["ready"]),
     ("cache", step_cache, ["ready"]),
     ("selection", step_selection, ["start"]),
     ("serve", step_serve, ["selection"]),

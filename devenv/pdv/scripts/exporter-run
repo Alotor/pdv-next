@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# pdv's exporter in run mode (exporter:run): the exporter compiled once and run
+# with node alone, so no shadow-cljs JVM stays up. It copies what develop's
+# exporter watch does before it watches (watch:app in exporter/package.json),
+# with `compile` in place of `watch`, then what scripts/wait-and-start.sh does
+# once the build is there. pdv runs it from exporter/ only while the branch's
+# recipe is the one pdv knows (devenv/pdv/recipes.py).
+#
+#   PENPOT_DEVENV_EXPORTER_HEAP     the -Xmx of the one-off compile's JVM
+#   PENPOT_DEVENV_EXPORTER_JVM_OPTS more options for that JVM
+#   PENPOT_DEVENV_CLEAN_CACHE       always, auto or never: see watch-cache
+BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+set -ex
+
+# A cache clear that fails names the command that repairs it (section 5.5).
+clear_cache() {
+    pnpm run "$1" || {
+        echo "pdv: \`pnpm run $1\` failed, likely on a file penpot cannot remove; \`pdv svc fix-permissions\` makes the build files writable again" >&2
+        exit 1
+    }
+}
+
+if [ -n "${PENPOT_DEVENV_EXPORTER_JVM_OPTS:-}" ]; then
+    export JAVA_OPTS="$PENPOT_DEVENV_EXPORTER_JVM_OPTS${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+if [ -n "${PENPOT_DEVENV_EXPORTER_HEAP:-}" ]; then
+    export JAVA_OPTS="-Xmx$PENPOT_DEVENV_EXPORTER_HEAP${JAVA_OPTS:+ $JAVA_OPTS}"
+fi
+
+pnpm run build:wasm
+
+shadow=(deps.edn ../common/deps.edn shadow-cljs.edn pnpm-lock.yaml ../pnpm-lock.yaml)
+if [ "$("$BIN/watch-cache" check exporter-shadow "${shadow[@]}")" = clear ]; then
+    clear_cache clear:shadow-cache
+    "$BIN/watch-cache" record exporter-shadow "${shadow[@]}"
+fi
+
+clojure -M:dev:shadow-cljs compile main
+echo "[exporter-run] compiled"
+
+# scripts/wait-and-start.sh, without its wait for the shadow-cljs server, which run mode has none of.
+source ../backend/scripts/_env
+if [ -f ../backend/scripts/_env.local ]; then
+    source ../backend/scripts/_env.local
+fi
+export PENPOT_INTERNAL_URI=https://localhost:3449/
+exec node target/app.js

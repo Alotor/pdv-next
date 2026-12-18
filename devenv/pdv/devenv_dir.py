@@ -10,6 +10,9 @@ CONTAINER_LOG_DIR = f"{CONTAINER_PENPOT}/.devenv/logs"
 _GITIGNORE = """\
 .gitignore
 bin/
+pdv/
+.pdv.new/
+.pdv.old/
 logs/
 locks/
 run/
@@ -57,7 +60,11 @@ def ensure_ignore(source: Path) -> None:
 
 
 def ensure_layout(source: Path) -> None:
-    """Create `.devenv/{logs,locks}` and the local gitignore."""
+    """Create `.devenv/{logs,locks}` and the local gitignore.
+
+    Penpot commits files of its own in `.devenv/` (its README, the MCP
+    templates): pdv writes only the entries its gitignore names.
+    """
     logs_dir(source).mkdir(parents=True, exist_ok=True)
     locks_dir(source).mkdir(parents=True, exist_ok=True)
     ensure_ignore(source)

@@ -33,10 +33,21 @@ class ParseTest(unittest.TestCase):
                          (["frontend"], True))
 
     def test_unknown_mode(self):
-        for raw in ("frontend:fast", "exporter:run", "backend:static"):
+        for raw in ("frontend:fast", "exporter:static", "backend:static"):
             with self.assertRaises(PdvError) as cm:
                 services.parse(raw)
             self.assertIn(raw, str(cm.exception))
+
+    def test_exporter_run(self):
+        self.assertEqual(services.modes("exporter:run,backend"), {"exporter": "run"})
+        self.assertEqual(services.window_for("exporter", "run"), "exporter run")
+        self.assertEqual(services.window_for("exporter"), "exporter")
+        self.assertEqual(services.mode_of(services.tmux.Window(1, "exporter run", 1)), "run")
+        self.assertEqual(services.mode_of(services.tmux.Window(1, "exporter", 2)), "watch")
+        self.assertEqual(services.mode_of(services.tmux.Window(1, "backend", 1)), None)
+        lines = services.start_lines("exporter", {}, mode="run")
+        self.assertIn("exporter-run", lines[-1])
+        self.assertIn("scripts/setup", lines[-1])
 
     def test_frontend_static(self):
         self.assertEqual(services.parse("frontend:static,backend"), (["frontend", "backend"], False))
@@ -83,8 +94,8 @@ def session_start(r):
 
 
 def pdv_opened(r):
-    """The windows pdv opened with new-window, in order."""
-    return [a[a.index("-n") + 1] for a in r.argvs() if "new-window" in a]
+    """The service windows pdv opened with new-window, in order; the status window left out."""
+    return [w for w in (a[a.index("-n") + 1] for a in r.argvs() if "new-window" in a) if w != "status"]
 
 
 def typed(r):
@@ -101,6 +112,7 @@ def develop_recipe(tree):
         (tree / module / "scripts" / "watch").write_text(watch)
         scripts = {name: "x" for name in called} | steps
         (tree / module / "package.json").write_text(json.dumps({"scripts": scripts}))
+    (tree / "exporter" / "scripts" / "wait-and-start.sh").write_text(recipes.EXPORTER_START)
 
 
 class SelectionTest(unittest.TestCase):
@@ -252,6 +264,8 @@ class RecipeTest(unittest.TestCase):
         if not (penpot / "frontend" / "package.json").is_file():
             self.skipTest("ref/penpot is not checked out")
         self.assertEqual(recipes.differences(penpot, "frontend") + recipes.differences(penpot, "exporter"), [])
+        # exporter:run copies the exporter's start too.
+        self.assertEqual(recipes.run_differences(penpot), [])
 
     def test_install_rewrites_a_changed_copy(self):
         recipes.install(self.tree)

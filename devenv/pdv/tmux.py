@@ -13,6 +13,14 @@ SESSION = "penpot"
 FIRST_WINDOW = "shell"
 # The developer's own tmux settings, kept in the home volume (the image replaces ~/.tmux.conf).
 LOCAL_CONF = "/home/penpot/.tmux.conf.local"
+# pdv's scripts in the container (recipes.CONTAINER_BIN).
+_BIN = "/home/penpot/penpot/.devenv/bin"
+# The status window (section 5.5): `pdv svc status`, refreshed while it is on screen.
+STATUS_WINDOW = "status"
+STATUS_COMMAND = f"{_BIN}/status-window"
+# Keys after the prefix, unbound in tmux's defaults: S the status window, A the service menu.
+STATUS_KEY = "S"
+MENU_KEY = "A"
 _WINDOW_LINE = re.compile(r"^(\d+)\t(.*)\t(\d+)$")
 
 
@@ -80,9 +88,26 @@ def ensure_session(shell: Shell, env: Iterable[tuple[str, str]] = ()) -> bool:
     if not r.ok:
         from .command import PdvError
         raise PdvError(f"could not create the tmux session: {r.stderr or r.stdout}")
-    # -q says nothing when the file is missing.
+    bind_keys(shell)
+    # -q says nothing when the file is missing; it comes last, so the developer's keys win.
     _tmux(shell, "source-file", "-q", LOCAL_CONF)
     return True
+
+
+def bind_keys(shell: Shell) -> bool:
+    """prefix S opens (or shows) the status window; prefix A opens the service menu."""
+    status = _tmux(shell, "bind-key", STATUS_KEY, "if-shell", "-F", f"#{{m:*{STATUS_WINDOW}*,#{{W:#{{window_name}} }}}}",
+                   f"select-window -t ={STATUS_WINDOW}", f"new-window -n {STATUS_WINDOW} {STATUS_COMMAND}").ok
+    menu = _tmux(shell, "bind-key", MENU_KEY, "run-shell", "-b", f"{_BIN}/service-menu '#{{client_name}}'").ok
+    return status and menu
+
+
+def open_status_window(shell: Shell) -> bool:
+    """The status window at the end of the session, not selected; False when it could not be opened."""
+    windows = list_windows(shell) or []
+    if any(w.name == STATUS_WINDOW for w in windows):
+        return True
+    return _tmux(shell, "new-window", "-d", "-t", f"{SESSION}:", "-n", STATUS_WINDOW, STATUS_COMMAND).ok
 
 
 def select_window(shell: Shell, window: str) -> bool:

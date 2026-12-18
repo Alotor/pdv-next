@@ -14,6 +14,14 @@ BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 set -ex
 
+# A cache clear that fails names the command that repairs it (section 5.5).
+clear_cache() {
+    pnpm run "$1" || {
+        echo "pdv: \`pnpm run $1\` failed, likely on a file penpot cannot remove; \`pdv svc fix-permissions\` makes the build files writable again" >&2
+        exit 1
+    }
+}
+
 # The heap limit goes first and the caller's JAVA_OPTS last, so an -Xmx there wins.
 if [ -n "${PENPOT_DEVENV_EXPORTER_JVM_OPTS:-}" ]; then
     export JAVA_OPTS="$PENPOT_DEVENV_EXPORTER_JVM_OPTS${JAVA_OPTS:+ $JAVA_OPTS}"
@@ -26,7 +34,7 @@ pnpm run build:wasm
 
 shadow=(deps.edn ../common/deps.edn shadow-cljs.edn pnpm-lock.yaml ../pnpm-lock.yaml)
 if [ "$("$BIN/watch-cache" check exporter-shadow "${shadow[@]}")" = clear ]; then
-    pnpm run clear:shadow-cache
+    clear_cache clear:shadow-cache
     "$BIN/watch-cache" record exporter-shadow "${shadow[@]}"
 fi
 

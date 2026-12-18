@@ -15,15 +15,15 @@ import shlex
 import time
 from collections.abc import Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import config_env, devenv_dir, locks, logs, readiness, recipes, tmux
+from . import config_env, devenv_dir, locks, logs, memory, readiness, recipes, stamps, tmux
 from .command import PdvError
 from .docker import Docker
 from .shell import DockerShell, Shell
 
-# Names `--services` accepts. Modes (`frontend:static`) come later in phase 3.
+# Names `--services` accepts; a service with modes takes one after a colon (`frontend:static`).
 KNOWN = (
     "frontend", "storybook", "exporter", "backend", "mcp", "serena",
     "media-processor", "wasm", "plugins", "frontend-tests", "testjvm",
@@ -56,27 +56,36 @@ WINDOW_TO_SERVICE = {
     "testjvm": "testjvm",
     # The frontend in static mode: one build of the workspace's checkout, which nginx serves.
     "frontend static": "frontend",
+    # The exporter in run mode: compiled once, then node alone, with no shadow-cljs JVM.
+    "exporter run": "exporter",
 }
 STATIC_WINDOW = "frontend static"
+RUN_WINDOW = "exporter run"
+# The window of a service in a mode other than its default.
+MODE_WINDOWS = {("frontend", "static"): STATIC_WINDOW, ("exporter", "run"): RUN_WINDOW}
 SERVICE_TO_WINDOW = {service: window for window, service in WINDOW_TO_SERVICE.items()
-                     if window != STATIC_WINDOW}
+                     if window not in MODE_WINDOWS.values()}
 
 # How a service may run, the default first (section 5.3). `backend:remote` is handled apart.
-MODES = {"frontend": ("watch", "static")}
+MODES = {"frontend": ("watch", "static"), "exporter": ("watch", "run")}
 
 
 def window_for(name: str, mode: str | None = None) -> str:
     """The tmux window of a service in a mode."""
-    return STATIC_WINDOW if name == "frontend" and mode == "static" else SERVICE_TO_WINDOW[name]
+    return MODE_WINDOWS.get((name, mode), SERVICE_TO_WINDOW[name])
 
 
 def mode_of(window: tmux.Window | None) -> str | None:
     """The mode a service's window runs in; None for one with a single mode."""
     if window is None:
         return None
-    if window.name == STATIC_WINDOW:
-        return "static"
-    return "watch" if window.name == SERVICE_TO_WINDOW["frontend"] else None
+    for (name, mode), mode_window in MODE_WINDOWS.items():
+        if window.name == mode_window:
+            return mode
+    for name, modes in MODES.items():
+        if window.name == SERVICE_TO_WINDOW[name]:
+            return modes[0]
+    return None
 
 # Stopping a service also stops these (section 5.4).
 DEPENDENTS = {
@@ -123,6 +132,8 @@ STATIC_FRONTEND = ("cd ~/penpot/frontend",
 STATIC_BUILT = "[frontend-build] built"
 STATIC_LOG_WAIT = 5  # seconds an idle static window's log gets to show the build's last line
 EXPORTER_SECOND_PANE = ("cd ~/penpot/exporter", "./scripts/wait-and-start.sh")
+# The exporter in run mode: pdv's script compiles it once, then runs node alone.
+EXPORTER_RUN = ("cd ~/penpot/exporter", f"{recipes.CONTAINER_BIN}/exporter-run")
 
 # The lines that replace START_LINES' when pdv's scripts are installed (recipes).
 PDV_LINES = {
@@ -130,7 +141,11 @@ PDV_LINES = {
     "storybook": ("cd ~/penpot/frontend", f"{recipes.CONTAINER_BIN}/frontend-watch storybook"),
     "exporter": ("cd ~/penpot/exporter", "rm -f target/app.js*", f"{recipes.CONTAINER_BIN}/exporter-watch"),
     "backend": ("cd ~/penpot/backend", f"{recipes.CONTAINER_BIN}/backend-start"),
+    "frontend-tests": ("cd ~/penpot/frontend", f"{recipes.CONTAINER_BIN}/frontend-watch tests"),
 }
+# The shadow-cljs build each of these adds to the frontend's running server (section 5.4).
+SERVER_BUILDS = {"storybook": "storybook", "frontend-tests": "test"}
+SHADOW_NREPL_PORT = 3447
 
 # What a start with no selection opens, as the image's start-tmux.sh does; mcp and serena when asked for.
 PLAIN = ("frontend", "storybook", "exporter", "backend")
@@ -159,17 +174,17 @@ class StatusRow:
     panes: int | None = None
     build: dict | None = None
     waiting_for: str | None = None
+    mode: str | None = None  # watch | static | run | remote, for a service with modes
+    rss_mb: int | None = None  # the memory of the window's processes
+    stale: list[str] | None = None  # dependency files changed since the start (section 5.6)
+    uri: str | None = None  # the deployed backend's address, for backend:remote
 
     def as_dict(self) -> dict:
         row = {"name": self.name, "state": self.state}
-        if self.window is not None:
-            row["window"] = self.window
-        if self.panes is not None:
-            row["panes"] = self.panes
-        if self.build is not None:
-            row["build"] = self.build
-        if self.waiting_for is not None:
-            row["waiting_for"] = self.waiting_for
+        for key in ("mode", "uri", "window", "panes", "build", "waiting_for", "rss_mb", "stale"):
+            value = getattr(self, key)
+            if value is not None:
+                row[key] = value
         return row
 
 
@@ -246,7 +261,7 @@ def _parse(raw: str, keep_default: bool = False) -> tuple[list[str], bool, dict[
             seen.add(name)
             names.append(name)
     if unknown:
-        known = ", ".join(KNOWN) + ", frontend:static, backend:remote"
+        known = ", ".join(KNOWN) + ", frontend:static, exporter:run, backend:remote"
         bad = ", ".join(sorted(unknown))
         raise PdvError(f"unknown service{'s' if len(unknown) > 1 else ''}: {bad} "
                        f"(known: {known})", 2)
@@ -303,17 +318,20 @@ def plain(environ: Mapping[str, str], agentic: bool) -> list[str]:
 def start_session(docker: Docker, container: str, env: list[tuple[str, str]],
                   names: list[str], source: Path | None = None,
                   first_in_shell: bool = False, once: list[tuple[str, str]] = (),
-                  given: Mapping[str, str] | None = None) -> None:
+                  given: Mapping[str, str] | None = None, status_window: bool = False) -> None:
     """Open the services' windows in a new session, as `pdv svc start` does.
 
     With `first_in_shell`, the first service takes the session's first window,
     as in the image's start, instead of a window after a `shell` one. `once` are
     variables for these windows only, not the session: a later start does not see them.
+    `status_window` adds the status window after the services' (section 5.5).
     """
     shell = DockerShell(docker, container)
     created = tmux.ensure_session(shell, env)
     started = start(shell, names, dict(env), source=source, first_in_shell=first_in_shell and created,
                     once=once, given=given)
+    if status_window:
+        tmux.open_status_window(shell)
     if started:
         tmux.select_window(shell, window_for(started[0], (given or {}).get(started[0])))
 
@@ -335,6 +353,14 @@ def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None,
     """
     if name == "frontend" and mode == "static":
         return list(STATIC_FRONTEND)
+    if name == "exporter" and mode == "run":
+        found = recipes.run_differences(tree) if tree is not None else []
+        if found:
+            raise PdvError(f"exporter:run copies develop's exporter start, and this branch's differs "
+                           f"({', '.join(found)}); the plain exporter runs its own")
+        lines = list(EXPORTER_RUN)
+        lines[-1] = f"{SETUP['exporter']} && {lines[-1]}"
+        return lines
     if name == "frontend" and checkout is not None:
         return [f"cd {checkout}/frontend", OTHER_FRONTEND]
     if name == "serena":
@@ -388,7 +414,11 @@ def _classify_static(shell: Shell, window: tmux.Window, source: Path | None) -> 
 
 def status_rows(shell: Shell,
                 source: Path | None = None) -> list[StatusRow] | None:
-    """One row per known service from the tmux session, or None if there is none."""
+    """One row per known service from the tmux session, or None if there is none.
+
+    Each running service has its mode, its memory and its stale dependency
+    files; a backend the workspace takes from a deployed one shows its address.
+    """
     windows = tmux.list_windows(shell)
     if windows is None:
         return None
@@ -397,8 +427,31 @@ def status_rows(shell: Shell,
         name = WINDOW_TO_SERVICE.get(window.name)
         if name and name not in by_service:
             by_service[name] = window
-    return [_classify(shell, name, by_service.get(name), source)
-            for name in KNOWN]
+    rss = memory.by_window(shell)
+    remote = remote_backend_uri(shell)
+    rows = []
+    for name in KNOWN:
+        window = by_service.get(name)
+        if name == "backend" and window is None and remote:
+            rows.append(_remote_row(shell, remote))
+            continue
+        row = _classify(shell, name, window, source)
+        if window is not None:
+            row = replace(row, mode=mode_of(window), rss_mb=rss.get(window.name),
+                          stale=(stamps.stale(source, name) or None) if source is not None else None)
+        rows.append(row)
+    return rows
+
+
+def remote_backend_uri(shell: Shell) -> str | None:
+    """The deployed backend the workspace's last start chose, from its config.env."""
+    return dict(config_env.session_settings(shell)).get(config_env.BACKEND_URI_KEY) or None
+
+
+def _remote_row(shell: Shell, uri: str) -> StatusRow:
+    if readiness.http_up(shell, f"{uri}/readyz"):
+        return StatusRow("backend", "ready", mode="remote", uri=uri)
+    return StatusRow("backend", "failed", mode="remote", uri=uri, waiting_for=f"{uri}/readyz")
 
 
 def require_known(names: list[str]) -> list[str]:
@@ -486,7 +539,19 @@ def stop(shell: Shell, names: list[str]) -> list[str]:
             stopped.append(name)
         else:
             raise PdvError(f"could not stop {name} (tmux window {window!r})")
+    # A build on the frontend's server goes with its service, while the server keeps running.
+    if "frontend" in by_service and "frontend" not in stopped:
+        for name in stopped:
+            if name in SERVER_BUILDS:
+                stop_server_build(shell, SERVER_BUILDS[name])
     return stopped
+
+
+def stop_server_build(shell: Shell, build: str) -> bool:
+    """Take a build out of the frontend's running shadow-cljs server; False when the server would not."""
+    return shell.exec("sudo", "-EH", "-u", "penpot", f"{recipes.CONTAINER_BIN}/nrepl-eval",
+                      str(SHADOW_NREPL_PORT), f"(shadow.cljs.devtools.api/stop-worker :{build})",
+                      capture=True).ok
 
 
 # Where the frontend watch runs while `pdv serve --watcher` has moved it to another
@@ -548,10 +613,11 @@ def start(shell: Shell, names: list[str],
         recipes.install(source)
     tmux.ensure_session(shell, saved)
     by_service = _windows_by_service(shell) or {}
-    if "frontend" in names and "frontend" in by_service and \
-            (mode_of(by_service["frontend"]) or "watch") != given.get("frontend", "watch"):
-        # Another mode is asked for: what runs on the old one goes, then the frontend.
-        stop(shell, ["frontend"])
+    switch = [n for n in names if n in MODES and n in by_service
+              and (mode_of(by_service[n]) or MODES[n][0]) != given.get(n, MODES[n][0])]
+    if switch:
+        # Another mode is asked for: what runs on the old one goes, then the service.
+        stop(shell, switch)
         by_service = _windows_by_service(shell) or {}
     if given.get("frontend") == "static" and "frontend" not in by_service and recorded_watch(shell):
         raise PdvError(f"`pdv serve --watcher` has the frontend watch in {recorded_watch(shell)}; "
@@ -585,7 +651,7 @@ def start(shell: Shell, names: list[str],
             for line in exports + start_lines(name, environ, source, frontend_checkout, given.get(name)):
                 if not tmux.send_line(shell, window, line):
                     raise PdvError(f"could not send start commands to {name}")
-            if name == "exporter":
+            if name == "exporter" and given.get(name) != "run":
                 if not tmux.split_window(shell, window):
                     raise PdvError("could not split the exporter window")
                 for line in EXPORTER_SECOND_PANE:
@@ -598,13 +664,19 @@ def start(shell: Shell, names: list[str],
             # Avoid a false "failed" (idle shell) while bashrc settles and the
             # command has not forked yet; ensure's wait loop classifies next.
             tmux.wait_pane_busy(shell, window, timeout=30)
+            if source is not None:
+                stamps.record(source, name)
             started.append(name)
-            by_service[name] = tmux.Window(0, window, 2 if name == "exporter" else 1)
+            by_service[name] = tmux.Window(0, window, 2 if window == SERVICE_TO_WINDOW["exporter"] else 1)
     return started
 
 
 def watched_checkout(shell: Shell) -> str | None:
     """The checkout the frontend window runs in, by its container path; None without the window."""
+    # tmux answers for the current pane when the target is missing, as inside the container.
+    if "frontend" not in (_windows_by_service(shell) or {}) or \
+            mode_of((_windows_by_service(shell) or {})["frontend"]) != "watch":
+        return None
     r = shell.exec("sudo", "-EH", "-u", "penpot", "tmux", "display-message", "-p",
                    "-t", tmux.target(SERVICE_TO_WINDOW["frontend"]), "#{pane_current_path}", capture=True)
     path = r.stdout.strip() if r.ok else ""
@@ -616,7 +688,8 @@ def watched_checkout(shell: Shell) -> str | None:
 def _service_row(shell: Shell, name: str,
                  source: Path | None = None) -> StatusRow:
     by_service = _windows_by_service(shell) or {}
-    return _classify(shell, name, by_service.get(name), source)
+    window = by_service.get(name)
+    return replace(_classify(shell, name, window, source), mode=mode_of(window))
 
 
 def _log_tail(source: Path | None, name: str) -> str | None:
@@ -647,7 +720,7 @@ def _ensure_one(shell: Shell, name: str,
     with hold:
         row = _service_row(shell, name, source)
         if name in MODES and row.state != "stopped" and \
-                (row.window == STATIC_WINDOW) != (given.get(name) == "static"):
+                (row.mode or MODES[name][0]) != given.get(name, MODES[name][0]):
             # Running in another mode than the one asked for (the default when none is).
             start(shell, [name], environ, source=source, locked=True, given=given)
             row = _service_row(shell, name, source)

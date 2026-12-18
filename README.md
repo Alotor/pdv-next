@@ -243,21 +243,21 @@ workspace: a worktree runs its workspace's backend.
 
 | Command | What it does |
 |---|---|
-| `pdv ws start [--ws N]` | Brings a workspace up: the image if missing, the shared infra, the test database, the container and its tmux session. Returns once the session starts, and prints the URLs. A running workspace is left as it is. |
+| `pdv ws start [--ws N]` | Brings a workspace up: the image if missing, the shared infra and the test database when it runs a local backend, the container and its tmux session. Returns once the session starts, and prints the URLs. A running workspace is left as it is. It also copies pdv into the checkout's `.devenv/pdv/` and links it as the container's `pdv` (D64). |
 | `pdv ws list [--json]` | Every workspace that has a container, running or not, with the service rows of `pdv svc status` for the running ones. A container that exited with an error is `failed` and shows the tail of its log. |
 | `pdv ws status [--ws N] [--json]` | One workspace as `ws list` shows each: the container's state and its services. Exit 0 when it runs with no failed service, 1 otherwise. |
 | `pdv ws link [N]` | Gives the checkout pdv runs from (a fork, another clone) a workspace of its own: links the first free slot, or wsN. `ws list` shows the checkout of a linked workspace. |
 | `pdv ws unlink [--ws N]` | Removes that link once the workspace is stopped; the checkout is untouched. |
-| `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. The stop that leaves no workspace running also stops the shared infra. It forgets the options the container was started with. |
+| `pdv ws stop [--ws N]` | Stops a workspace and removes its container, also a stopped one; volumes are kept. The stop that leaves no running workspace with a local backend (or a test JVM) also stops the shared infra. It forgets the options the container was started with. |
 | `pdv ws stop --all` | Every workspace, highest first, then the infra. |
 | `pdv ws attach [--ws N]` | Attaches to the workspace's tmux session; waits up to 30 s for one still starting. |
 | `pdv ws logs [--ws N]` | The container's log: the last 50 lines, then what it writes. `--tail N`, `--no-follow`. |
 | `pdv ws exec [--ws N] -- COMMAND` | Runs a command in the container as `penpot`, with the image's `bashrc` (emsdk, the JDK, cargo, pnpm), in the checkout directory matching the current one. Its exit status is the command's. |
 | `pdv ws drop [--ws N]`, `--all` | `ws stop`; for ws0 or `--all` it also removes the devenv image starts use (`DEVENV_TAG`'s), so the next start pulls it again; other tags, a local build among them, are kept. Volumes are kept. |
-| `pdv svc status [--ws N] [--json]` | The workspace's services: `stopped` (no window), `starting`, `ready` (its readiness probe answers) or `failed` (its pane ended or went back to a shell). |
-| `pdv svc start [--ws N] NAME...` | Opens a window for each service that has none, with the commands the start script uses; returns at once. `frontend:static` and `frontend` switch the frontend between its modes, here and in `ensure` and `restart`. |
+| `pdv svc status [--ws N] [--json]` | The workspace's services: `stopped` (no window), `starting`, `ready` (its readiness probe answers) or `failed` (its pane ended or went back to a shell). Each running one shows its mode, its memory, and the dependency files changed since it started, with what they need (a restart, an install); a backend that changed migrations says they apply to the shared database. A deployed backend shows its address. The header has the container's memory. |
+| `pdv svc start [--ws N] NAME...` | Opens a window for each service that has none, with the commands the start script uses; returns at once. `frontend:static` and `frontend`, `exporter:run` and `exporter` switch a service between its modes, here and in `ensure` and `restart`. A backend or test JVM in a workspace without the shared infra starts it first, from the host. |
 | `pdv svc ensure [--ws N] [--timeout SEC] NAME...` | Starts each service that is stopped, restarts one that failed, and waits until it is ready (default 300 s). Exit 0 ready, 3 build failed, 4 failed, 5 timeout, 130 Ctrl-C, which also stops the window; a failure prints the tail of the service's log. |
-| `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests. |
+| `pdv svc stop [--ws N] NAME...` | Closes the services' windows. Stopping the frontend also stops storybook and frontend-tests; stopping one of those takes its build out of the frontend's running shadow-cljs server. |
 | `pdv svc restart [--ws N] [--clean] NAME...` | Stops the services and starts them again, with what the stop took down (storybook and frontend-tests with the frontend). `--clean` clears their compile caches first; storybook's cache is the frontend's, kept while the frontend runs. While `pdv serve --watcher` has moved the frontend watch, a frontend start goes there and storybook waits for `pdv serve penpot`. |
 | `pdv svc logs [--ws N] [--since 5m] [-f] NAME` | The log of a service, from `.devenv/logs/NAME.log` in the checkout, each line with its time. Every window pdv opens has one. |
 | `pdv svc fix-permissions [--ws N]` | Makes the build and cache paths writable by `penpot` again after a `docker exec` as root left them unwritable. |
@@ -297,11 +297,11 @@ builds stay in `manage.sh`:
 |---|---|
 | `--sync` | copies the live repository into wsN before starting; not on ws0, nor on a running workspace |
 | `--attach` | attaches to the session once it is up |
-| `--services LIST` | starts only these services: a comma list of the services below, or `''` for none; `front` and `back` stand for `frontend` and `backend`, here and in `pdv svc`. Storybook and frontend-tests bring the frontend, whose watch compiles their builds. pdv opens the windows itself, as `pdv svc start` does, each running its folder's setup before the service (D52, D53). `PENPOT_DEVENV_SERVICES` in the environment selects the same way. A service may carry its mode: `frontend:static` builds the frontend once and serves it with no watch (below); a profile's or `config.toml`'s list takes the same words |
+| `--services LIST` | starts only these services: a comma list of the services below, or `''` for none; `front` and `back` stand for `frontend` and `backend`, here and in `pdv svc`. Storybook and frontend-tests bring the frontend, and add their builds to its running shadow-cljs server when they start. pdv opens the windows itself, as `pdv svc start` does, each running its folder's setup before the service (D52, D53). `PENPOT_DEVENV_SERVICES` in the environment selects the same way. A service may carry its mode: `frontend:static` builds the frontend once and serves it with no watch, `exporter:run` runs the exporter with no watch (below); a profile's or `config.toml`'s list takes the same words. A start with a selection also opens the `status` window |
 | `--no-services` | starts no service: the container and a shell, as `--services ''` |
 | `--profile NAME` | starts the services of a shipped profile (`pdv profiles list`); not combined with `--services` |
 | `--with LIST`, `--without LIST` | add or drop services from `--profile` (comma-separated) |
-| `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Needs a selection without a local `backend`; `backend:remote` in `--services` says so (`--services frontend,backend:remote`). Without the flag, `backend:remote` takes `backend_uri` from `config.toml`: `[ws.N]`, then the profile in use, then `[defaults]`; a list in `config.toml` or a profile may name `backend:remote` too |
+| `--backend-uri URL` | uses a deployed backend, such as `https://hourly.penpot.dev`: the container's nginx sends the API to URL, and neither the backend nor the shared infra starts. Cookies are scoped by host, not port, so open such a workspace in a browser profile of its own (D65). Needs a selection without a local `backend`; `backend:remote` in `--services` says so (`--services frontend,backend:remote`). Without the flag, `backend:remote` takes `backend_uri` from `config.toml`: `[ws.N]`, then the profile in use, then `[defaults]`; a list in `config.toml` or a profile may name `backend:remote` too |
 | `--agentic` | adds the mcp and serena services and writes the MCP configs; needs `frontend/resources/public/js/config.js` |
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
@@ -317,17 +317,34 @@ The services are:
 
 | Service | Window | What runs |
 |---|---|---|
-| `frontend` | `frontend watch` | the shadow-cljs watch of the app, the worker and the storybook build |
+| `frontend` | `frontend watch` | the shadow-cljs watch of the app and the worker; a plain start also builds storybook from the start, as develop's watch does |
 | `frontend:static` | `frontend static` | the frontend built once (renderer when missing, assets, `shadow-cljs compile main worker`, libraries), which nginx then serves; no frontend process is left, and the service is ready when the build is done. A plain `frontend` (`svc start`, `ensure`, or storybook's need) brings the watch back; `svc restart frontend` keeps the mode it runs in. Storybook and frontend-tests need the watch |
-| `storybook` | `frontend storybook` | the storybook server; needs `frontend` |
+| `storybook` | `frontend storybook` | the `:storybook` build, added to the frontend's running shadow-cljs server (no second JVM), and the storybook server; needs `frontend` |
 | `exporter` | `exporter` | the exporter's watch, and the exporter once compiled |
+| `exporter:run` | `exporter run` | the exporter compiled once, then node alone: no shadow-cljs JVM. A plain `exporter` brings the watch back |
 | `backend` | `backend` | the backend, through `backend/scripts/start-dev` |
 | `mcp` | `mcp` | Penpot's MCP server |
 | `serena` | `serena` | Serena, with `--serena-context` |
 | `media-processor` | `media-processor` | the media processor in development mode |
 | `wasm` | `wasm` | the renderer's watch, `render-wasm/watch frontend` |
 | `plugins` | `plugins` | the plugins runtime's watch |
-| `frontend-tests` | `frontend-tests` | the frontend's compiled tests, run again whenever `frontend/target/tests` changes; needs `frontend` |
+| `frontend-tests` | `frontend-tests` | the `:test` build, added to the frontend's running shadow-cljs server, and its tests, run again whenever it compiles; needs `frontend` |
+
+pdv writes these in a checkout's `.devenv/`, beside the files Penpot
+commits there, and ignores each in `.devenv/.gitignore`:
+
+| Entry | What it is |
+|---|---|
+| `bin/` | pdv's scripts, which the service windows run, and `pdv`, the command inside the container (`/usr/local/bin/pdv` links to it) |
+| `pdv/` | the copy of pdv's code `bin/pdv` runs: the host's, as of the last start (D64) |
+| `config.env` | the settings the last start resolved: flags, heaps, caches, the workspace's name, a deployed backend |
+| `logs/` | one log per service, timestamped: `pdv svc logs NAME` |
+| `locks/` | the locks that keep two starts of one service apart |
+| `run/` | stamps: each service's dependency files at its start, which `pdv svc status` compares, and the compile caches' inputs |
+
+In tmux, prefix S opens the `status` window (`pdv svc status`, refreshed
+while it is shown) and prefix A the service menu: pick a service, then
+start, stop, restart, ensure or its logs.
 | `testjvm` | `testjvm` | the warm backend test JVM, on nREPL port 6067, the one `backend/scripts/test-repl` uses, with `enable-backend-asserts` and `[tests] heap`; ready when its port answers. `pdv test backend --focus` starts it when it is down. A JVM `test-repl` started by itself does not show; starting the service replaces it |
 
 A start without `--services` opens today's windows: the first four,
@@ -401,7 +418,7 @@ takes only its own options.
 - on rootless Docker, the container's `penpot` is given write access to
   the mounted tree with ACLs, before the container starts (item 1.17).
   It needs `setfacl` on the host. On rootful Docker nothing is written.
-  The rootless path is not checked yet; that comes in phase 3.
+  The rootless path is not checked yet: it needs a rootless machine (D40, D66).
 
 pdv and `manage.sh` give the same containers, so either can stop or
 attach to what the other started.
@@ -412,16 +429,18 @@ attach to what the other started.
   released at the end of the plan (D48). pdv opens the windows itself,
   as `pdv svc start` does, before and after it (D52, D53).
   The shared cache volume (D45) waits for that image.
-- **pdv inside the container.** `pdv svc`, `pdv serve` and `pdv wt`
-  work there, on the container's own workspace (named from
-  `.devenv/config.env`; `--ws` is ignored, with a note), and `pdv ws`,
-  `pdv image` and `pdv agent` refuse, since they need the host's Docker.
-  The container has no `pdv` of its own yet: how it gets one is open
-  (`new-devenv.md`, section 8).
-- **Phase 3.** The exporter's `run` mode, the storybook build inside
-  the shadow-cljs server, the status window and the rootless checks
-  (D40) are still to come; `frontend:static` has shipped (D60).
-  `new-devenv.md`, section 7, has the rest.
+- **Phase 3's checks on other machines.** Its code is done (D66); the
+  rootless rows (D40) wait for a rootless machine, the memory targets
+  for the reference machine, and the deployed backend's login and upload
+  for an account there.
+- **`manage.sh` pointing to pdv** (item 3.9), and Penpot's own devenv
+  documents with it, come in phase 5, after the image (D62, D66).
+
+Inside the container `pdv` is on the `PATH` (D64): `pdv svc`, `pdv
+serve` and `pdv wt` work there, on the container's own workspace (named
+from `.devenv/config.env`; `--ws` is ignored, with a note), and `pdv
+ws`, `pdv image` and `pdv agent` refuse, since they need the host's
+Docker.
 
 ## Contributing
 

@@ -40,6 +40,8 @@ KEPT = ("PENPOT_FLAGS", "SERENA_ENABLED", "SERENA_CONTEXT")
 CONTAINER_PATH = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/{PATH_NAME}"
 # The workspace the file belongs to, for pdv run inside its container.
 WORKSPACE_KEY = "PDV_WORKSPACE"
+# The deployed backend a start with backend:remote points nginx at; absent with a local backend.
+BACKEND_URI_KEY = "PDV_BACKEND_URI"
 
 
 def parse(text: str) -> list[tuple[str, str]]:

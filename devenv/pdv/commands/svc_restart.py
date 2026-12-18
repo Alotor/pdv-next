@@ -1,6 +1,6 @@
 """`pdv svc restart`: stop then start; optional cache clear."""
 
-from .. import clean, services
+from .. import infra, clean, services
 from ..command import Command, PdvError, add_ws
 
 
@@ -22,6 +22,7 @@ def run(ctx, args):
         if name in services.MODES and name not in given and services.mode_of(windows.get(name)):
             given[name] = services.mode_of(windows.get(name))
     try:
+        infra.ensure_for(ctx, inst, services.with_needs(wanted))
         stopped = services.stop(shell, wanted)
         cleared: list[str] = []
         if args.clean:

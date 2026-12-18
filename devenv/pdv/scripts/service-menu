@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""The tmux service menu (section 5.4): pick a service, then start, stop or restart it.
+
+    service-menu CLIENT             the services, each with its state
+    service-menu CLIENT SERVICE     what to do with one
+
+The tmux binding pdv adds (prefix A) runs it with the client that pressed the
+key. Each action runs `pdv svc` in the background and says when it is done.
+"""
+
+import json
+import subprocess
+import sys
+
+KEYS = "123456789abcdefghijklmnopqrstuvwxyz"
+ACTIONS = (("start", "s"), ("stop", "t"), ("restart", "r"), ("ensure (start and wait until ready)", "e"),
+           ("logs (last lines)", "l"))
+
+
+def tmux_quote(text: str) -> str:
+    """A tmux command argument: single quotes, inside which tmux reads every character as it is."""
+    if "'" in text:
+        raise ValueError(text)
+    return f"'{text}'"
+
+
+def menu(client: str, title: str, items: list[tuple[str, str, str]]) -> int:
+    argv = ["tmux", "display-menu", "-c", client, "-T", f"#[align=centre]{title}"]
+    for label, key, command in items:
+        argv += [label, key, command]
+    return subprocess.run(argv).returncode
+
+
+def states() -> list[dict]:
+    r = subprocess.run(["pdv", "svc", "status", "--json"], capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return []
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print("usage: service-menu CLIENT [SERVICE]", file=sys.stderr)
+        return 2
+    client = argv[0]
+    self = sys.argv[0]
+    if len(argv) == 1:
+        rows = states()
+        if not rows:
+            subprocess.run(["tmux", "display-message", "-c", client, "pdv: no service status (is pdv on PATH?)"])
+            return 1
+        items = []
+        for key, row in zip(KEYS, rows):
+            label = f"{row['name']:<16} {row['state']}" + (f" ({row['mode']})" if row.get("mode") else "")
+            items.append((label, key, f"run-shell -b {tmux_quote(f'{self} {client} {row['name']}')}"))
+        return menu(client, "pdv services", items)
+    name = argv[1]
+    items = []
+    for action, key in ACTIONS:
+        verb = action.split()[0]
+        if verb == "logs":
+            command = f"new-window -n {tmux_quote(f'logs {name}')} {tmux_quote(f'pdv svc logs {name}; read -p done')}"
+        else:
+            sh = (f"pdv svc {verb} {name} > /tmp/pdv-menu.log 2>&1"
+                  f" && tmux display-message -c {client} \"pdv: {name} {verb} done\""
+                  f" || tmux display-message -c {client} \"pdv: {name} {verb} failed, see /tmp/pdv-menu.log\"")
+            command = f"run-shell -b {tmux_quote(sh)}"
+        items.append((action, key, command))
+    return menu(client, name, items)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

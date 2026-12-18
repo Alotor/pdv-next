@@ -89,6 +89,17 @@ class FindCheckoutTest(unittest.TestCase):
             self.find()
         self.assertIn("no Penpot checkout found", str(e.exception))
 
+    def test_inside_the_container_the_mounted_checkout_comes_after_cwd(self):
+        old = launcher.CONTAINER_PENPOT
+        launcher.CONTAINER_PENPOT = str(self.ws0)
+        try:
+            self.assertEqual(self.find(env={"PDV_IN_CONTAINER": "1"}), (self.ws0, "container"))
+            self.assertEqual(self.find(env={"PDV_IN_CONTAINER": "1"}, cwd=self.ws1), (self.ws1, "cwd"))
+            with self.assertRaises(launcher.LauncherError):
+                self.find(env={"PDV_IN_CONTAINER": "0"})
+        finally:
+            launcher.CONTAINER_PENPOT = old
+
     def test_a_bad_repo_flag_is_a_usage_error(self):
         with self.assertRaises(launcher.LauncherError) as e:
             self.find(repo=str(self.outside))

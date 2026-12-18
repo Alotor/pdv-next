@@ -2485,7 +2485,8 @@ one browser profile:
 - the local workspace's session cookie is sent through the proxy to the
   deployed backend, and the deployed one's to the local backend.
 
-Two ways out, decided in phase 3:
+Two ways out. Phase 3 took the second (D65), and revisits the first
+with phase 4C:
 
 | Option | For | Against |
 |---|---|---|
@@ -3590,7 +3591,7 @@ Spikes first: 0.4, 0.14, 0.15, 0.16 and 0.32 (section 9).
 | 3.5 | `pdv ws list` across workspaces, with `--json`; status window and service menu in tmux; `pdv svc fix-permissions` |
 | 3.6 | Dependency stamps and the migration warning (section 5.6) |
 | 3.7 | `backend.mode = "remote"` and `--backend-uri`: the nginx template, reloaded as root, in the next image release (section 5.15); the shared infra started and stopped by the rule of section 5.4; the session question of section 5.15 decided |
-| 3.8 | Docs: `devenv.md`, `agentic-devenv.md`, `.devenv/README.md`, `mem:devenv/core` |
+| 3.8 | Docs: pdv's README, `devenv/README.md` and `pdv --help`; Penpot's `.devenv/README.md`, `devenv.md`, `agentic-devenv.md` and `mem:devenv/core` change with item 3.9, in phase 5 (D66) |
 | 3.9 | Moved to phase 5 (D62): `manage.sh`'s devenv commands point to `pdv` once the rest has shipped |
 | 3.10 | `pdv serve`: `select-worktree` (pdv's copy of Penpot's, which also finds `.worktrees/`) run from either side, the served checkout in `pdv svc status`; one build before serving, and `--watcher`, which moves the frontend service to the served checkout and back (spike 0.32; section 5.11, D24, D54, D55) |
 
@@ -3602,10 +3603,22 @@ Outcome: services start and stop on demand from the host or the
 container; frontend and design-system work can run with no local
 backend.
 
-**First cuts in pdv-next (not yet the full items above).** Work stayed in
-this repository on purpose: no Penpot image stub, no branch
-`start-workspace.sh`, no `.devenv/` logs yet. Tracked so phase 3 is not
-re-opened from zero.
+**Where it stands** (D66). Every item of phase 3 is in pdv; the
+rows below say where each landed. Work stayed in this repository on
+purpose (D53): no Penpot image stub and no branch `start-workspace.sh`,
+whose parts wait for the image release in phase 5 (D62). What is left
+are the checks only other machines can run: the rootless rows (D40), the
+memory targets on the reference machine, and the deployed backend with
+an account on it.
+
+Checked live on 2026-12-18, on ws5 of a 62 GiB machine that is not the
+reference: the system suite (`scripts/devenv-system`, its new `phase3`
+step included) and the parity harness pass. `frontend,backend:remote`
+rests at 2.7 GiB (target 6). `frontend:static,backend` rests at 3.3 GiB
+with the backend unlimited (D41), whose JVM takes a quarter of the host
+as its ceiling, and at 1.3 GiB with a 1 GiB backend heap: the 2.5 GiB
+target holds only with a backend limit, which the reference machine's
+run decides (`measurements/2026-12-18/`).
 
 | What shipped | Where | Still open for the full item |
 |---|---|---|
@@ -3625,6 +3638,14 @@ re-opened from zero.
 | `pdv svc` from inside the container (local exec via `/.dockerenv`; refuse `ws` / `image`) | pdv-next #23 | Penpot bashrc PATH (1.36) so `pdv` is on PATH in the image |
 | `frontend:static` (item 3.4): the frontend built once and served, no frontend process; `name:mode` in `--services`, `pdv svc`, profiles and `config.toml`; the `backend` profile uses it (D60) | main | exporter `run`; the storybook build inside the shadow-cljs server |
 | `backend_uri` in `config.toml` (`[defaults]`, `[profile.NAME]`, `[ws.N]`): the address `backend:remote` uses without `--backend-uri`; config and profile lists may name `backend:remote` (D61) | main | |
+| pdv inside the container: its code copied into the checkout's `.devenv/pdv/` at each install, `/usr/local/bin/pdv` linked to it at `ws start` (D64) | phase3-leftovers | — |
+| `exporter:run` (item 3.4): compiled once, node alone, one pane, no shadow-cljs JVM; a branch whose start differs is refused (D66) | phase3-leftovers | — |
+| Storybook and frontend-tests build on the frontend's running shadow-cljs server, added and removed through its nREPL port with pdv's `nrepl-eval` (items 3.3, 3.4; D66) | phase3-leftovers | — |
+| Status window (a start with a selection) refreshed only while shown; prefix S and prefix A, the service menu (item 3.5; D66) | phase3-leftovers | — |
+| `svc status`: mode, memory per service and of the container, stale dependency files and migrations, the deployed backend's address (items 3.5, 3.6, 3.7) | phase3-leftovers | — |
+| The infra follows the local backends: none for a start without a backend or test JVM, stopped when no running workspace has one, started first by `svc start` / `ensure` / `restart` (item 3.7; D66) | phase3-leftovers | — |
+| A failed cache clear names `pdv svc fix-permissions` (item 3.5); pdv's README lists what pdv writes in `.devenv/` (item 3.8) | phase3-leftovers | Penpot's documents, with 3.9 in phase 5 |
+| Sessions: a browser profile per workspace (D65); nginx rewritten in place until the image (D66) | phase3-leftovers | `wsN.localhost` revisited with 4C |
 
 Also related, from phase 2's track ahead of the image release: selective
 startup is usable today via the injected script; the parity path without
@@ -3844,10 +3865,10 @@ everyone with the image release (D48).
 **Where it stands.** 4G.1 and 4G.2 run on the host, for ws0 and for
 a wsN copy, checked on ws2 with the local image: git and commits on
 both sides, a worktree made with plain git in the container read on the
-host, two installs sharing the checkout's store. From the container `pdv wt` waits for
-pdv there (section 8, Open); until then an agent in the container makes
-its worktrees with plain git, which `worktree.useRelativePaths`, set by
-the first `pdv wt new`, makes relative. 4G.3 is on `alotor-devenv-git`.
+host, two installs sharing the checkout's store. From the container,
+`pdv wt` runs since pdv is there (D64); an agent there can also make its
+worktrees with plain git, which `worktree.useRelativePaths`, set by the
+first `pdv wt new`, makes relative. 4G.3 is on `alotor-devenv-git`.
 Building and serving a checkout's frontend is item 3.10's (D54): `pdv
 serve NAME` finds a worktree in `.worktrees/` through pdv's copy of
 `select-worktree`, and `pdv wt list` and `pdv wt rm` know the one served
@@ -4027,6 +4048,9 @@ devenv image, and stays on the reference and rootless machines.
 | Cache clears on start | Penpot's scripts keep clearing; pdv's watch scripts read `PENPOT_DEVENV_CLEAN_CACHE` (`always`, `auto`, `never`), and pdv sets `auto` (D47, D53). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. `--clean` and `--no-clean` apply to the windows of the start they are given to; later starts in the session go back to its mode (D58). |
 | Changes to Penpot's scripts | None: pdv carries them, in watch scripts it installs in `.devenv/bin/` and runs while the branch's watch recipe is develop's; a branch whose recipe differs runs its own. They read `PENPOT_DEVENV_*` variables whose default is develop's behaviour; pdv sets them. `ref/penpot` follows develop (D53, superseding D43). |
 | Image release | One image with every phase's image changes, built and released at the end of the plan (D48), in phase 5, the cleanup, with item 3.9; phase 2 closed without it (D62). |
+| `pdv` inside the container | A copy of pdv's code in the checkout's `.devenv/pdv/`, written at every install of pdv's scripts, and `/usr/local/bin/pdv` linked to it at `ws start`; no mount, no image change (D64). |
+| Sessions | A browser profile per workspace that needs a session of its own, a deployed backend above all; `pdv svc status` says so. `wsN.localhost` is revisited with phase 4C, in the image release (D65). |
+| Backend mode and nginx | pdv rewrites the running container's `nginx.conf` for `backend:remote`; the choice between a branch template and an included file goes with the image release, in phase 5 (D66). |
 | Extra mounts | Host directories beyond the checkout, the workdir and the opencode configuration: `--mount` and `[container] mounts`, applied when the container is created (item 4B.7, D63). |
 | Selective start | pdv opens every start's windows from the host, with the code of `pdv svc start`; a plain start opens the image's four, the first in the session's first window (D52, D53). |
 | Heap limits | One limit per service. The shadow-cljs JVMs get it from pdv's watch scripts, before `JAVA_OPTS`; the backend, and `scripts/ci` through `pdv ws exec`, in `JDK_JAVA_OPTIONS`, which neither `bashrc` nor `_env` replaces, so an option `_env` also sets wins (D53). Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs, none for the backend (D41), set by pdv; `manage.sh` starts unlimited (D42, D53). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
@@ -4072,24 +4096,6 @@ devenv image, and stays on the reference and rootless machines.
 
 ### Open
 
-- **`pdv` inside the container** (D39). `pdv`'s code is not in the
-  branch, so the container has no `pdv` of its own: `pdv svc` from
-  phase 3, and agents in the container, need one. `pdv ws start`
-  could mount its own repository read-only and put it on the `PATH`
-  with a compose override of its own, or the image could carry a
-  released `pdv`. Decided before phase 3.
-- **Session isolation.** Every workspace and the deployed-backend proxy
-  serve `https://localhost` on different ports, and cookies are scoped
-  by host, not port. Distinct host names per workspace, or a browser
-  profile per workspace (section 5.15). Decided in phase 3, required by
-  phase 4C.
-- **How the backend mode reaches nginx** (section 5.15). Either
-  `init.sh` fills the whole `nginx.conf` from the branch's template, so
-  a branch can change its routes without a new image; or the image's
-  `nginx.conf` includes a backend file that a mode change replaces,
-  as `select-worktree` does for the checkout: less to fill and
-  validate, but a route change waits for an image release. Spike 0.15
-  tries both by hand. Decided in phase 3, with item 3.7.
 - **The devenv's base flags and the frontend.** The words in `_env`
   reach the backend only, as today. So the two sides disagree on
   `subscriptions` and `login-with-ldap` until someone sets them.

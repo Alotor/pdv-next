@@ -63,6 +63,9 @@ class WtBase(unittest.TestCase):
             r.on(EXEC_GIT, stdout=image_git)
             r.on(SERVED, Result(0, f'set $penpot_checkout "{served}";\n') if served else Result(1))
             r.on(WATCHED, Result(0, f"{watched}/frontend\n") if watched else Result(1))
+            if watched:
+                r.on(lambda a: "has-session" in a, Result(0))
+                r.on(lambda a: "list-windows" in a, Result(0, "0\tfrontend watch\t1\n"))
         r.on(IMAGE, Result(0))
         r.on(IMAGE_GIT, stdout=image_git)
         return r

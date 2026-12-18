@@ -19,8 +19,11 @@ this repository, not in Penpot (D39).
 | `pdv/defaults.py` | `docker/devenv/defaults.env`, read as manage.sh reads it. |
 | `pdv/runner.py` | Runs external commands; every command goes through `ctx.run`, so tests can replace it. |
 | `pdv/docker.py` | Docker calls: container state, image, network, exec, compose (`ctx.docker`). |
-| `pdv/infra.py` | The shared infra, and each workspace's test database on it. |
-| `pdv/tmux.py` | The session inside a container: waiting for it, attaching, its windows and panes, piping a pane to a file. |
+| `pdv/infra.py` | The shared infra, and each workspace's test database on it; which starts need it, and which running workspaces still do (D66). |
+| `pdv/tmux.py` | The session inside a container: waiting for it, attaching, its windows and panes, piping a pane to a file; the status window and the keys pdv binds (prefix S, prefix A). |
+| `pdv/memory.py` | The resident memory of each window's process trees, and the container's, for `svc status`. |
+| `pdv/stamps.py` | Each service's dependency stamp in `.devenv/run/`, taken at its start; the files changed since (section 5.6). |
+| `pdv/selfcopy.py` | pdv inside the container: its code copied into the checkout's `.devenv/pdv/`, and the link on the container's `PATH` (D64). |
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
 | `pdv/config.py` | The developer's `~/.config/pdv/config.toml`: profiles, flags, `[container]`, `[ws.N]`, and resolve for `pdv config`. |
@@ -42,7 +45,7 @@ this repository, not in Penpot (D39).
 | `pdv/settings.py` | The settings pdv gives the watch scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D44, D47, D53). |
 | `pdv/serve.py` | `pdv serve`: the checkout nginx serves, found and selected with pdv's copy of Penpot's `select-worktree`, built first or watched (D54, D57). |
 | `pdv/recipes.py` | Whether the branch's watch recipe is develop's, which pdv's watch scripts copy, and their install in `.devenv/bin/` (D53). |
-| `pdv/scripts/` | pdv's watch scripts: `frontend-watch`, `exporter-watch`, `backend-start` and `watch-cache`, and `frontend-build` and `select-worktree` for `pdv serve`, installed in each checkout's `.devenv/bin/`. |
+| `pdv/scripts/` | pdv's scripts, installed in each checkout's `.devenv/bin/`: the watches `frontend-watch` (also storybook's and the tests' builds on its server), `exporter-watch`, `exporter-run` (`exporter:run`), `backend-start` and `watch-cache`; `frontend-build` and `select-worktree` for `pdv serve`; `run-tests` for `pdv test`; `nrepl-eval`, pdv's nREPL client; `status-window` and `service-menu` for tmux. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 
@@ -63,6 +66,7 @@ this repository, not in Penpot (D39).
 | `pdv/commands/svc_start.py` | `pdv svc start` |
 | `pdv/commands/svc_ensure.py` | `pdv svc ensure` |
 | `pdv/commands/svc_stop.py` | `pdv svc stop` |
+| `pdv/commands/svc_restart.py` | `pdv svc restart` |
 | `pdv/commands/svc_logs.py` | `pdv svc logs` |
 | `pdv/commands/svc_fix_permissions.py` | `pdv svc fix-permissions` |
 | `pdv/commands/serve.py` | `pdv serve` |

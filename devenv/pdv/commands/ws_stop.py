@@ -32,9 +32,12 @@ def run(ctx, args):
         stop(ctx, n)
     else:
         print(f"[ws{n}] has no container.")
-    # The stop that leaves no workspace running stops the shared infra, whichever workspace it was.
-    if (stopped or n == 0) and not docker.workspaces(running_only=True):
-        infra.down(ctx, docker)
+    # The stop that leaves no running workspace with a local backend stops the shared infra,
+    # whichever workspace it was (section 5.4).
+    if stopped or n == 0:
+        left = infra.users(ctx, docker)
+        if not left:
+            infra.down(ctx, docker)
     return 0
 
 
@@ -42,7 +45,8 @@ COMMAND = Command(
     path=("ws", "stop"),
     summary="stop a workspace, running or not; volumes are kept",
     description="Stop a workspace and remove its container, also when it is already stopped; its volumes\n"
-                "are kept. The stop that leaves no workspace running also stops the shared infra.",
+                "are kept. The stop that leaves no running workspace with a local backend (or a\n"
+                "test JVM) also stops the shared infra.",
     run=run,
     arguments=arguments,
     order=2,

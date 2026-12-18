@@ -1756,3 +1756,117 @@ and one for ws1 in `[ws.1]` as `container.mounts`.
   options and targets pdv cannot check.
 - Mounts added to a running container: Docker cannot, and a silent
   recreate would end the session.
+
+
+## D64. pdv inside the container: a copy in the checkout, linked on the PATH
+
+Date: 2026-12-18. Where: `devenv/pdv/selfcopy.py`, `recipes.install`,
+`ws start`, the launcher. Settles section 8's open question "`pdv`
+inside the container" (D39).
+
+Every install of pdv's scripts into a checkout (`ws start`, `svc start`,
+`serve`, `test`) also copies pdv's own code, the launcher, `main.py` and
+the `pdv` package, into `<checkout>/.devenv/pdv/`, with a wrapper
+`.devenv/bin/pdv`. `ws start` links `/usr/local/bin/pdv` in the
+container to that wrapper. A copy whose digest matches is left alone.
+Inside the container the launcher finds the checkout at
+`/home/penpot/penpot` when the current directory is in none.
+
+**Why.**
+- **No mount.** The parity harness compares the container's mounts with
+  its recording; a mount of pdv's repository would change them for
+  everyone. The checkout is already mounted.
+- **The host's version.** The container runs the pdv of the last start,
+  never a released copy that lags: the same reasoning as pdv's watch
+  scripts (D53).
+- **No image change.** The image release is at the end (D62); a `pdv`
+  baked into the image would wait for it, and then lag.
+- The image's Python is 3.13, so the launcher's check passes.
+
+**Left out.**
+- pdv's repository mounted read-only: changes the recorded mounts, and
+  needs a compose override on every start.
+- A released pdv in the image: waits for phase 5, and goes stale between
+  image releases.
+- `bashrc` putting `.devenv/bin` on the `PATH`: an image change.
+
+
+## D65. Sessions: a browser profile per workspace, for now
+
+Date: 2026-12-18. Where: `new-devenv.md`, sections 5.15 and 8;
+`pdv svc status`. Settles the session question of phase 3 (item 3.7).
+
+Every workspace serves `https://localhost` on its own port, and the
+backend's `auth-token` cookie is scoped by host, not port, so two
+workspaces in one browser profile share a session (problem 48). Phase 3
+takes the option that changes nothing in the devenv: a workspace that
+needs a session of its own, one with a deployed backend above all, is
+opened in a browser profile of its own. `pdv svc status` says so beside
+a deployed backend, and the README says it.
+
+**Why.** A host name per workspace (`wsN.localhost`) changes the public
+URI, Caddy's site name and certificate, and every documented URL, and
+most of that is in the image, which waits for phase 5 (D62). Nobody has
+asked for two sessions at once yet; the remote mode is new.
+
+**Revisit** with phase 4C, whose workspaces have different users: if
+separate profiles prove a burden there, `wsN.localhost` is the answer,
+in the image release.
+
+**Left out.**
+- `wsN.localhost` now: an image change and a change of every URL, before
+  the need is shown.
+
+
+## D66. Phase 3's last items, and what moves out of it
+
+Date: 2026-12-18. Where: `devenv/pdv/services.py`, `stamps.py`,
+`memory.py`, `infra.py`, `tmux.py`, pdv's scripts; `new-devenv.md`,
+section 7.
+
+- **Storybook and the frontend's tests build on the frontend's server.**
+  Their windows add their build (`:storybook`, `:test`) to the running
+  shadow-cljs server through its nREPL port (3447) with pdv's own client,
+  `nrepl-eval`, standard library only, and compile it once; `pdv svc
+  stop` takes it out (`stop-worker`). A start with a selection starts the
+  server with `main` and `worker` alone; a plain start keeps develop's
+  three builds, as the recording has them.
+- **`exporter:run`**: pdv's `exporter-run` compiles the exporter once and
+  runs node alone, in one pane, with no shadow-cljs JVM; it copies
+  develop's `wait-and-start.sh` without its wait for that server, so a
+  branch whose start differs is refused.
+- **The status window and the service menu.** A start with a selection
+  opens a `status` window after the services', which refreshes `pdv svc
+  status` only while it is on screen, so a workspace at rest stays idle.
+  Every session pdv creates has prefix S (the status window) and prefix A
+  (the service menu: start, stop, restart, ensure, logs). A plain start
+  opens no status window, so the recorded windows hold.
+- **Stamps** (section 5.6): each service's start records its dependency
+  files, and the backend's migrations, in `.devenv/run/<service>.stamp`;
+  `pdv svc status` names what changed, and an install when a lockfile
+  did.
+- **Memory**: `pdv svc status` gives each running service the resident
+  memory of its window's process trees, and the container's in the
+  header.
+- **The infra follows the local backends** (section 5.4): `ws start`
+  starts it only for a backend or a test JVM; `ws stop` stops it when no
+  running workspace has either window; `svc start`, `ensure` and
+  `restart` of either start it first from the host.
+- **nginx for a deployed backend**: pdv rewrites the running container's
+  `nginx.conf` in place, as it does now. The choice between a template
+  from the branch and an included file (section 8) is an image change,
+  and moves to phase 5 with the image release.
+- **Switching between a deployed and a local backend in a running
+  workspace** stays kept for later, as section 5.15 says: the switch is a
+  restart with another service list.
+- **Documents (item 3.8).** pdv's README, which also lists what pdv
+  writes in a checkout's `.devenv/`, `devenv/README.md` and `pdv --help`.
+  `.devenv/README.md` is Penpot's, committed beside its MCP templates, and
+  so are `devenv.md`, `agentic-devenv.md` and `mem:devenv/core`: they
+  describe what Penpot ships, and change with item 3.9, when
+  `manage.sh`'s devenv commands point to pdv, in phase 5. pdv writes only
+  the entries its own `.devenv/.gitignore` names.
+- **What only other machines can check.** The rootless rows (D40) need
+  the rootless machine; the memory targets need the reference machine;
+  the deployed-backend row needs an account on the deployed environment.
+  Phase 3's code is done; those rows stay open until they are run there.
