@@ -1603,9 +1603,10 @@ any tool, but the entrypoint needs root to remap the user id and fix
 ownership at start, and a user cannot remap itself. Spike 0.28 tries
 it; the two layers above do not depend on it.
 
-**Guidance.** A skill (`.agents/skills/devenv-services/`) and
-`mem:devenv/core` tell agents to use `pdv svc ensure`, `test` and `pdv ws exec`
-(`ref/pdv`'s `skills/pdv/SKILL.md` is a model for its recipes),
+**Guidance.** A skill of pdv's own, which `pdv agent` hands to the
+agent, and `pdv help agents` for any other agent, tell agents to use
+`pdv svc ensure`, `test` and `pdv ws exec` (item 4A.4, D68; `ref/pdv`'s
+`skills/pdv/SKILL.md` is a model for its recipes),
 and not to start their own JVMs or worktrees inside the workspace, or
 call `docker exec`. An agent that needs the API reads its account from
 `.devenv/agent.json`, written when the workspace has a database of its
@@ -3693,7 +3694,7 @@ Needs phase 3.
 | 4A.1 | `test` for `frontend`, `common`, `exporter` and `backend`: dispatch per module, each module's shadow-cljs server reused when it runs (the exporter's nREPL port read from its file), heap limit, `enable-backend-asserts`, locks and `max_parallel`; full-suite and cold backend runs under `scripts/run-isolated`; `scripts/ci` calls it for those four |
 | 4A.2 | `testjvm` service on Penpot's `backend/scripts/test-repl`, used by `test backend --focus`; `ref/pdv`'s kaocha selection, exit statuses, restart check and idle exit added to the script, one pull request each (section 5.16) |
 | 4A.3 | `pdv ws start --ws new`, `pdv agent --ws N` starting a stopped workspace, `--ws new`, the confirmation and `--yes`, the slot rules of section 5.8 |
-| 4A.4 | Skill and memory for agents, with `ref/pdv`'s `skills/pdv/SKILL.md` as the model |
+| 4A.4 | What agents learn of pdv's tools (D68). One skill, `devenv/pdv/agents/pdv/SKILL.md` in the Agent Skills format that Claude Code, opencode and Codex read, with `ref/pdv`'s `skills/pdv/SKILL.md` as the model for its recipes: when to use `pdv svc ensure`, `svc status`, `svc logs`, `test`, `pdv ws exec`, `pdv wt` and `jobs`, and what not to do (start a JVM or a watcher of its own, `docker exec`, a worktree outside `pdv wt`). It stays short and sends the agent to `pdv <command> --help` for the options, so it does not restate them. It travels with pdv's copy in the checkout's `.devenv/pdv/` (D64), ignored by git, so it is in reach on the host and in the container. `pdv agent` hands it to each client by that client's own option for an extra skill or instruction file, which the execution plan settles per client, and never by writing into Penpot's tracked `AGENTS.md`, `.agents/skills/` or `.serena/memories/`, or the developer's own agent configuration. `pdv help agents` prints the same text as Markdown, for an agent started another way or one without skills. Penpot's `mem:devenv/core` and `agentic-devenv.md` get a line that points to it in phase 5, with item 3.9 |
 | 4A.5 | `jobs [count]`: the newest rows of the workspace database's `job` table for its tenant, from `ref/pdv`'s `jobs` |
 | 4A.6 | `report`: the bug-report checklist with the workspace's container, tenant and commands filled in, and placeholders when the workspace is down; from `ref/pdv`'s `bug-report` |
 
@@ -3711,6 +3712,7 @@ Needs phase 3.
 | Slots are safe | a stopped slot with uncommitted changes is never taken by `--ws new`; two `--ws new` at the same moment get two different workspaces; a start killed halfway does not hand its slot to the next; with every slot used, the message lists them |
 | Nothing starts unconfirmed | `pdv agent claude --ws new` with no terminal starts nothing; answering `N` starts nothing; `--yes` starts it |
 | Agents use it | given three test tasks in a fresh session, an agent runs them through `test` and starts no JVM of its own |
+| Agents find the guidance (D68) | in a session started by `pdv agent` with each of `claude`, `opencode` and `codex`, the agent lists pdv's skill, and asked to restart the frontend it runs `pdv svc restart frontend` without being told the command; `git status` in the checkout shows nothing new; a unit test fails when the skill names a command or flag pdv's parser does not have |
 
 #### 4B — Configuration and profiles
 
@@ -4101,6 +4103,7 @@ devenv image, and stays on the reference and rootless machines.
 | Deferred | Scratch checkouts, branch-change automation, the status widget, remote control, the extras and seed sets (`new-devenv-later.md`). |
 | Deployed backend | Any workspace that needs neither an up-to-date backend nor its own database may use one, with `backend:remote` and an address set by the developer. |
 | Claude skills link | Not committed. Each developer keeps their own `.claude` layout; item 1.23 dropped (D33). |
+| Agents' guidance on pdv | A skill that ships inside pdv, handed to each client by `pdv agent`, and the same text from `pdv help agents`; nothing written into Penpot's tracked agent files or the developer's own configuration (item 4A.4, D68). |
 
 ### Open
 

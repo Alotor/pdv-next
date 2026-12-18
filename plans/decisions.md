@@ -1903,3 +1903,41 @@ would check against comes there too.
 - 1g or 1152m: below the limit at which the large import failed.
 - Keeping no default and changing the target: the target is the point
   of the lighter setups.
+
+## D68. Agents learn pdv's tools from a skill that ships inside pdv
+
+Date: 2026-12-18. Where: `new-devenv.md`, item 4A.4 and its "Done
+when", section 5.7 ("Guidance") and section 8. Revises section 5.7's
+skill in `.agents/skills/devenv-services/`, written before D48 and D53.
+
+**What.** One skill, in the Agent Skills format (a `SKILL.md` with a
+name and a description), kept in pdv's code at
+`devenv/pdv/agents/pdv/SKILL.md`. It reaches every checkout through
+pdv's copy in `.devenv/pdv/` (D64), which git ignores. `pdv agent`
+hands it to the client it starts, by that client's own option. `pdv
+help agents` prints the same text as Markdown for any other agent. The
+skill says when to use each command and what to avoid; the options
+stay in `pdv <command> --help`.
+
+**Why.**
+- Penpot gets no devenv pull request (D48, D53): its tracked
+  `AGENTS.md`, `.agents/skills/` and memories cannot carry it, and a
+  file written among them shows in `git status`.
+- A skill is loaded when the task needs it, so it costs nothing in a
+  session that never touches the devenv; Claude Code, opencode and
+  Codex all read the format.
+- It changes with pdv's commands, in the same commit, and a unit test
+  checks that every command and flag it names exists, so it cannot
+  drift the way `mem:devenv/core` did (problem 28).
+- Markdown from `pdv help agents` covers an agent pdv did not start.
+
+**Left out.**
+- An `AGENTS.md` or `CLAUDE.md` section: tracked by Penpot, and always
+  in the context whether the task needs it or not.
+- Writing into `~/.claude/skills` or another user-level folder: the
+  developer's own configuration, which pdv does not touch (D33).
+- MCP tools for `pdv svc` and `test`: the gateway proposal's
+  (`new-devenv-gateway.md`); the skill comes first and does not stand in
+  its way.
+- A Serena memory as the main channel: it serves only agents with Serena,
+  and is Penpot's file.
