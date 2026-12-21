@@ -2168,3 +2168,55 @@ section 5.13 and phase 4E.
   developer's own profile.
 - Firefox, Windows and WSL, and a remote workspace: in the plan's
   "Left for later".
+
+## D74. The `browser` service and the e2e report: spikes 0.24 to 0.26
+
+Date: 2026-12-21. Where: `new-devenv.md`, sections 5.13, 8, 9 (spikes
+0.24 to 0.26) and phase 4E; `measurements/2026-12-21/browser-service-spikes/`.
+
+The three spikes before items 4E.2 to 4E.4 answered yes, on ws5, by
+hand. The design of section 5.13 stands, with these settings:
+
+- **The browser is the image's Chrome for Testing, headless, with
+  `--disable-dev-shm-usage`.** It draws Penpot's wasm canvas with WebGL2
+  on SwiftShader, with no GPU flag and no virtual display. It trusts the
+  workspace's certificate by its key, as `pdv browser`'s window does
+  (D73).
+- **It opens the public URI, which Caddy also serves inside the
+  container.** The application builds its websockets from that URI.
+- **The debugging port is forwarded by a small process in the
+  container**, Node or Python, from the container's interface at
+  `9222 + 10000·N` to Chrome's loopback port, and published on loopback
+  at the same number. No `Host` rewrite.
+- **The report is served under `/playwright-report/` by the workspace's
+  nginx and printed with the plain HTTP port's address**
+  (`http://localhost:13450/playwright-report/` for ws1).
+
+**Why.** Without `--disable-dev-shm-usage` the first page failed
+(`net::ERR_INSUFFICIENT_RESOURCES`): `/dev/shm` is Docker's 64 MiB.
+Opened at `localhost:3449`, the application's websockets went to the
+public port and failed; with Caddy on both, no console error. Chrome 151
+ignores `--remote-debugging-address` and listens on loopback, where a
+published port does not reach; it takes a `Host` of `localhost` or an
+IP with any port and builds its WebSocket links from it, so a plain TCP
+forward with the same number on both sides gave working links, a
+screencast and input from the host. The trace viewer needs a service
+worker, which Chrome refuses over HTTPS when it does not trust the
+certificate, and allows on `http://localhost`. Memory: 0.5 GiB started,
+2.1 GiB with one Penpot file open.
+
+**Left out.**
+- nginx as the forwarder: the image's nginx is built with `stream` as a
+  dynamic module that is not installed; a `location` in Penpot's server
+  would put the debugging port, full control of the browser, on the
+  public all-interfaces port. Installing `libnginx-mod-stream` or
+  `socat` is an image change (D48), not needed for a process this small.
+- The virtual display (`Xvfb`, in the image) and a headed browser:
+  headless rendered the canvas.
+- `--enable-gpu` or `--enable-unsafe-swiftshader`: not needed in
+  Chrome 151 headless.
+- The report over HTTPS only: the trace viewer would work only in a
+  browser that trusts the certificate.
+- A Docker `shm_size` for the container: it changes every start of every
+  workspace for a service that is off by default; the flag is the
+  browser's own.

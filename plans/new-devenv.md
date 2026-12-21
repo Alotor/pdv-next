@@ -2176,17 +2176,26 @@ inspection when the developer's browser is not wanted.
   the developer's browser through browse (above); this service is the
   browser for one that should not.
 
-Details to solve:
+How it runs (spikes 0.24 and 0.25, D74):
 
-1. Chrome's debugging port listens on loopback inside the container and
-   rejects requests whose `Host` header is not `localhost` or an IP.
-   Publishing it needs a few lines of nginx that forward to it and set the
-   header.
+1. Chrome's debugging port listens on loopback inside the container,
+   whatever `--remote-debugging-address` says, and a published port
+   cannot reach loopback. A small TCP forwarder (Node or Python, both in
+   the image) listens on the container's interface at the published
+   number, `9222 + 10000·N`, and connects to Chrome's port. Chrome
+   rejects a `Host` that is a name, but takes `localhost` or an IP with
+   any port and builds its links from it, so with the same number on
+   both sides nothing is rewritten. The image's nginx has no `stream`
+   module, so nginx does not do it.
 2. Inside the container the app is on port 3449, but for ws1+ the public
-   URI says 13449. Caddy should also listen on the public port inside the
-   container, so the browser can open the public URI.
-3. The certificate is self-signed: start this browser with certificate
-   errors ignored, or point it at the HTTP port.
+   URI says 13449, and the application builds its websockets from the
+   public URI. Caddy also listens on the public port inside the
+   container, so the browser opens the public URI.
+3. The certificate is self-signed: the browser trusts its key with
+   `--ignore-certificate-errors-spki-list`, as `pdv browser`'s window
+   does (D73).
+4. `--disable-dev-shm-usage`: the container's `/dev/shm` is 64 MiB, too
+   small for Chrome's shared memory.
 
 **Seeing a headless browser**
 
@@ -2220,8 +2229,12 @@ pdv test e2e --project default --grep "text editor"
 - runs the suite in the workspace with the HTML reporter,
 - prints each failed test with the paths of its expected, actual and diff
   images (also as JSON),
-- serves the report from the workspace's nginx at `/playwright-report/`:
-  `https://localhost:13449/playwright-report/` for ws1.
+- serves the report from the workspace's nginx at `/playwright-report/`,
+  and prints its address on the plain HTTP port:
+  `http://localhost:13450/playwright-report/` for ws1. The trace viewer
+  needs a service worker, which Chrome refuses on a page whose
+  certificate it does not trust; `localhost` over HTTP is trusted
+  (spike 0.26, D74).
 
 The report shows expected, actual and diff with a slider, the video, and
 the trace viewer, which replays the test step by step with a DOM snapshot
@@ -2230,13 +2243,11 @@ same Chromium build and fonts on every machine.
 
 Costs and risks:
 
-- Memory: a headless Chromium with the Penpot workspace open is likely
-  0.5–1.5 GiB (not measured), counted against the container.
+- Memory: 0.5 GiB started, 2.1 GiB with one Penpot file open
+  (proportional set size, spike 0.24), counted against the container.
 - Rendering: the renderer needs WebGL2, and a headless browser in a
-  container draws in software. The `render-wasm` Playwright project
-  already runs headless with `--enable-gpu`, so it works in some form; the
-  flags for the long-running browser need a test. A browser on the host
-  draws with the host's GPU.
+  container draws in software: SwiftShader through ANGLE, with no flag
+  (spike 0.24). A browser on the host draws with the host's GPU.
 - The debugging port gives full control of the browser. It is published
   on loopback only, whatever `bind` says, and reached from another
   machine with `ssh -L`.
@@ -3922,8 +3933,9 @@ Needs phase 3. Spike 0.22 first.
 #### 4E — Browser and agent tests
 
 First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33, answered (D72);
-4E.5 needs 4E.1; the rest needs phase 3 and spikes 0.24 to 0.26. The
-execution plan for 4E.1 and 4E.5 is `new-devenv-browser.md` (D73).
+4E.5 needs 4E.1; the rest needs phase 3 and spikes 0.24 to 0.26,
+answered (D74). The execution plan for 4E.1 and 4E.5 is
+`new-devenv-browser.md` (D73).
 
 | # | Change |
 |---|---|
@@ -3961,8 +3973,8 @@ servers; the system suite's `browse` step passes. Open: an agent session
 in the container driving the window (it needs the agent's credentials
 there), a pull request's suite run with the `pr-tests` skill, and two
 workspaces through `pdv browser` at once (the spike showed two profiles
-and two relays working together). 4E.2 to 4E.4 wait for spikes 0.24 to
-0.26.
+and two relays working together). Spikes 0.24 to 0.26 answered yes
+(D74); 4E.2 to 4E.4 need their execution plan.
 
 #### 4F — Deeper frontend work (spikes)
 
@@ -4216,7 +4228,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shared infra | Started for a workspace with a local backend; stopped by the `pdv ws stop` that leaves no running workspace needing it. |
 | Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A); Penpot has done that. |
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
-| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). Every start publishes the relay's port; `pdv browser` installs browse in the home volume until the image has it, and sets up the profile and the pairing (D73). |
+| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). Every start publishes the relay's port; `pdv browser` installs browse in the home volume until the image has it, and sets up the profile and the pairing (D73). The `browser` service is the image's Chrome for Testing, headless, drawing in software, with its debugging port forwarded to the published number by a small process in the container; the e2e report is served under `/playwright-report/` and opened over the plain HTTP port (spikes 0.24–0.26, D74). |
 | Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree keeps working. |
 | Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |
@@ -4611,6 +4623,48 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
 
   No agent ran: the MCP entry in an agent's configuration and the
   compose publish wait for item 4E.1.
+- **0.24: yes, in software, with shared memory moved to `/tmp`**
+  (2026-12-21, D74; `measurements/2026-12-21/browser-service-spikes/`). The image's
+  Chrome for Testing 151, `--headless=new`, opened ws5's Penpot, and
+  a rectangle drawn with the `r` tool showed on the wasm canvas.
+  WebGL2 runs on SwiftShader through ANGLE with no GPU flag and no
+  virtual display. Three conditions:
+  - `--disable-dev-shm-usage`: with the container's 64 MiB `/dev/shm`
+    every request of the first page failed
+    (`net::ERR_INSUFFICIENT_RESOURCES`).
+  - Penpot opened at its public URI, which Caddy must also serve inside
+    the container: from `https://localhost:3449` the application's
+    websockets go to the public port and fail.
+  - The certificate's key flag, `--ignore-certificate-errors-spki-list`,
+    which works headless too.
+
+  Memory, the proportional set size of all its processes: 0.5 GiB
+  started, 2.1 GiB with one file open, back to 0.5 GiB some time after
+  the tab closes. The workspace was ready 8.5 s after the file was made.
+- **0.25: yes, through a forwarder in the container** (2026-12-21, D74).
+  Chrome 151 ignores `--remote-debugging-address` and listens on the
+  container's loopback, which a published port cannot reach. A plain TCP
+  forwarder from `0.0.0.0:59222` to `127.0.0.1:9222` (15 lines of
+  Python) was enough: Chrome accepts a `Host` of `localhost` or an IP
+  with any port and builds its WebSocket links from it, so no header is
+  rewritten when the published port has the same number on both sides.
+  From the host, with only that port, a client opened a tab, received a
+  screencast (224 frames in 12 s) and clicked in the page. The image's
+  nginx cannot do the forward: its `stream` module is not installed.
+  `chrome://inspect` itself, in the developer's Chrome, was not tried.
+- **0.26: yes, over HTTP for any browser** (2026-12-21, D74). A real
+  visual test of the `default` project, made to fail, with the HTML
+  reporter; its folder served by one `location ... alias` line in the
+  workspace's nginx. Under `/playwright-report/` the report shows the
+  expected, actual and diff images with the slider, the video plays, and
+  the trace viewer's service worker registers with that sub-path as its
+  scope and replays the test. In a Chrome that does not trust the
+  certificate the service worker is refused over HTTPS ("An SSL
+  certificate error occurred"), and the trace viewer stays empty; over
+  the published plain HTTP port (`http://localhost:53450` for ws5) it
+  works. Side finding: the test passed with a different text's snapshot
+  as its expected image: `maxDiffPixelRatio: 0.001` of a 1920×1080
+  canvas is more than the text's area.
 
 **Before phase 3**
 
