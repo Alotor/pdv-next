@@ -14,16 +14,16 @@ printf '%s|%s|%s\\n' "$(basename "$0")" "$*" "${JAVA_OPTS:-}/${JDK_JAVA_OPTIONS:
 """
 
 
-def nrepl_stub(lines):
-    """An nrepl-eval that logs its call, prints `lines` and, with --follow, writes its result file
-    (status 0, then what it printed), as the real one does once the evaluation is done."""
-    text = "".join(f"{line}\\n" for line in lines)
+def nrepl_stub(lines, value=":ok"):
+    """An nrepl-eval that logs its call, prints `lines` and the value and, with --follow, writes
+    its result file (status 0, the value, then what it printed), as the real one does."""
+    text = "".join(f"{line}\\n" for line in lines + [value])
     return ("#!/usr/bin/env bash\n"
             'result=""\n'
             'if [ "$1" = --follow ]; then result=$2; shift 2; fi\n'
             "printf '%s|%s|%s\\n' nrepl-eval \"$*\" / >> \"$CALLS\"\n"
             f"printf '{text}'\n"
-            f'if [ -n "$result" ]; then printf \'0\\n{text}\' > "$result"; fi\n')
+            f'if [ -n "$result" ]; then printf \'0\\n{value}\\n{text}\' > "$result"; fi\n')
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")
@@ -37,7 +37,7 @@ class WatchScriptTest(unittest.TestCase):
         for name in ("pnpm", "clojure", "curl", "nodemon"):
             (stubs / name).write_text(STUB)
             (stubs / name).chmod(0o755)
-        (stubs / "nrepl-eval").write_text(nrepl_stub([":ok"]))
+        (stubs / "nrepl-eval").write_text(nrepl_stub([]))
         (stubs / "nrepl-eval").chmod(0o755)
         for module in ("frontend", "exporter", "backend", "common", "render-wasm"):
             (self.root / module).mkdir()
@@ -104,14 +104,15 @@ class WatchScriptTest(unittest.TestCase):
                       " File: /home/penpot/penpot/frontend/src/app/main/ui/ds/helpers.cljs:20:1"]
         else:
             lines += ["[:storybook] Build completed. (585 files, 5 compiled, 0 warnings, 12.26s)"]
-        path.write_text(nrepl_stub(lines + [value]))
+        path.write_text(nrepl_stub(lines, value))
         path.chmod(0o755)
         return str(path)
 
     def storybook_output(self, value):
         env = {k: v for k, v in os.environ.items() if not k.startswith("PENPOT_DEVENV_")}
         env.update(PATH=f"{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls),
-                   PENPOT_DEVENV_WATCH_INSTALL="false", PDV_NREPL_EVAL=self.eval_stub(value))
+                   PENPOT_DEVENV_WATCH_INSTALL="false", PDV_NREPL_EVAL=self.eval_stub(value),
+                   PENPOT_DEVENV_SERVICES="frontend,storybook")
         # One stream, in order, as the window's pane and log have it.
         r = subprocess.run([str(self.root / ".devenv" / "bin" / "frontend-watch"), "storybook"],
                            cwd=self.root / "frontend", env=env, stdout=subprocess.PIPE,
@@ -119,14 +120,55 @@ class WatchScriptTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         return r.stdout
 
-    def test_the_wait_for_a_long_compile_is_not_traced(self):
-        # A cold compile takes minutes; its wait must not fill the window with trace lines.
-        stub = self.stubs / "nrepl-eval-slow"
-        stub.write_text(nrepl_stub([":ok"]).replace('result=""\n', 'result=""\nsleep 3\n', 1))
+    def test_a_server_that_never_answers_does_not_end_the_window(self):
+        # A cold first start can keep the server down past the wait: storybook goes on, as develop's.
+        quick = self.root / "quick"
+        quick.mkdir()
+        for name, body in (("seq", 'echo 1'), ("sleep", 'true'), ("curl", 'exit 7')):
+            (quick / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+            (quick / name).chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PENPOT_DEVENV_")}
+        env.update(PATH=f"{quick}:{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls),
+                   PENPOT_DEVENV_WATCH_INSTALL="false")
+        self.calls.write_text("")
+        r = subprocess.run([str(self.root / ".devenv" / "bin" / "frontend-watch"), "storybook"],
+                           cwd=self.root / "frontend", env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("after ten minutes; going on", r.stdout)
+        self.assertIn("storybook dev -p 3451", self.calls.read_text())
+
+    def test_a_plain_start_leaves_storybook_to_the_server(self):
+        # Unset, the app's server builds :storybook from its start, as develop's does.
+        calls = self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
+                                PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"))
+        self.assertEqual([c[0] for c in calls], ["curl", "pnpm", "pnpm"])
+        self.assertFalse((self.root / ".devenv" / "run" / "server-build-storybook").exists())
+
+    def test_output_after_the_value_does_not_turn_ok_into_a_failure(self):
+        # The result file names the value on its own line: what is printed after it does not matter.
+        stub = self.stubs / "nrepl-eval-late"
+        stub.write_text(nrepl_stub(["[:storybook] Build completed. (1 files)"]).replace(
+            "> \"$result\"; fi", "> \"$result\"; printf 'late output\\n' >> \"$result\"; fi"))
         stub.chmod(0o755)
         env = {k: v for k, v in os.environ.items() if not k.startswith("PENPOT_DEVENV_")}
         env.update(PATH=f"{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls),
-                   PENPOT_DEVENV_WATCH_INSTALL="false", PDV_NREPL_EVAL=str(stub))
+                   PENPOT_DEVENV_WATCH_INSTALL="false", PDV_NREPL_EVAL=str(stub),
+                   PENPOT_DEVENV_SERVICES="frontend,storybook")
+        r = subprocess.run([str(self.root / ".devenv" / "bin" / "frontend-watch"), "storybook"],
+                           cwd=self.root / "frontend", env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(readiness.last_shadow_builds(r.stdout)["storybook"].status, "ok", r.stdout)
+
+    def test_the_wait_for_a_long_compile_is_not_traced(self):
+        # A cold compile takes minutes; its wait must not fill the window with trace lines.
+        stub = self.stubs / "nrepl-eval-slow"
+        stub.write_text(nrepl_stub([]).replace('result=""\n', 'result=""\nsleep 3\n', 1))
+        stub.chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PENPOT_DEVENV_")}
+        env.update(PATH=f"{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls),
+                   PENPOT_DEVENV_WATCH_INSTALL="false", PDV_NREPL_EVAL=str(stub),
+                   PENPOT_DEVENV_SERVICES="frontend,storybook")
         r = subprocess.run([str(self.root / ".devenv" / "bin" / "frontend-watch"), "storybook"],
                            cwd=self.root / "frontend", env=env, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True)
@@ -150,7 +192,7 @@ class WatchScriptTest(unittest.TestCase):
     def test_an_added_build_is_marked_and_a_new_server_clears_the_marks(self):
         run = self.root / ".devenv" / "run"
         self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
-                        PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"))
+                        PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"), PENPOT_DEVENV_SERVICES="frontend,storybook")
         self.assertTrue((run / "server-build-storybook").exists())
         self.run_script("frontend-watch", "app", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
                         PENPOT_DEVENV_SERVICES="frontend,storybook")
@@ -169,7 +211,8 @@ class WatchScriptTest(unittest.TestCase):
 
     def test_the_storybook_target_runs_its_step(self):
         calls = self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
-                                PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"))
+                                PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"),
+                                PENPOT_DEVENV_SERVICES="frontend,storybook")
         self.assertEqual([c[:2] for c in calls], [
             ["curl", "-s -o /dev/null http://127.0.0.1:3448"],
             ["nrepl-eval", "3447 (do (shadow.cljs.devtools.api/watch :storybook) "

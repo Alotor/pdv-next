@@ -9,8 +9,9 @@ when the server cannot be reached or drops the connection before the evaluation
 ends. pdv uses it to start and stop builds in the frontend's running shadow-cljs
 server (port 3447), which needs no second JVM.
 
-With --follow, it writes the evaluation's status (0 or 1) and then all it printed
-to the file RESULT once the evaluation is done, and stays connected, printing what
+With --follow, it writes to the file RESULT, once the evaluation is done, its
+status (0 or 1) on the first line, its value on the second (empty when it threw),
+and then all it printed, and stays connected, printing what
 the server sends later: shadow-cljs sends a build's later compiles to the
 connection that started its watch. It ends when the server closes the connection.
 """
@@ -101,7 +102,7 @@ def main(argv) -> int:
     reader = Reader(sock)
     with sock:
         try:
-            status, printed = exchange(sock, reader, code)
+            status, value, printed = exchange(sock, reader, code)
         except (EOFError, OSError) as e:
             print(f"nrepl-eval: the connection to 127.0.0.1:{port} ended before the evaluation did: {e}",
                   file=sys.stderr)
@@ -110,7 +111,7 @@ def main(argv) -> int:
             return status
         tmp = f"{result}.tmp"
         with open(tmp, "w") as f:
-            f.write(f"{status}\n{printed}")
+            f.write(f"{status}\n{value}\n{printed}")
         os.replace(tmp, result)
         try:
             follow(reader)
@@ -132,23 +133,25 @@ def emit(reply, printed: list[str]) -> None:
         printed.append(text(reply["value"]) + "\n")
 
 
-def exchange(sock, reader, code: str) -> tuple[int, str]:
-    """Send one eval and print its replies until it is done: 1 when it threw, and what it printed."""
+def exchange(sock, reader, code: str) -> tuple[int, str, str]:
+    """Send one eval and print its replies until it is done: 1 when it threw, its value, what it printed."""
     msg_id = str(uuid.uuid4())
     sock.sendall(encode({"op": "eval", "code": code, "id": msg_id}))
-    failed, printed = False, []
+    failed, value, printed = False, "", []
     while True:
         reply = reader.read()
         if not isinstance(reply, dict) or text(reply.get("id", b"")) != msg_id:
             continue
         emit(reply, printed)
+        if "value" in reply:
+            value = text(reply["value"]).replace("\n", " ")
         if "ex" in reply:
             failed = True
         status = [text(s) for s in reply.get("status", [])]
         if "error" in status or "eval-error" in status:
             failed = True
         if "done" in status:
-            return (1 if failed else 0), "".join(printed)
+            return (1 if failed else 0), value, "".join(printed)
 
 
 def follow(reader) -> None:

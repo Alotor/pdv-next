@@ -78,10 +78,26 @@ class NreplEvalTest(unittest.TestCase):
         r = subprocess.run([sys.executable, str(SCRIPT), "--follow", str(result), str(serve(answer)), "(x)"],
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(result.read_text(), "0\n[:storybook] Build completed. (1 files)\n:ok\n")
+        self.assertEqual(result.read_text(), "0\n:ok\n[:storybook] Build completed. (1 files)\n:ok\n")
         self.assertIn("[:storybook] Build failure:", r.stderr)
         self.assertIn("closed the connection", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+    def test_the_value_has_its_own_line_whatever_comes_after_it(self):
+        import tempfile
+        from pathlib import Path
+
+        def answer(conn, request):
+            msg_id = request.split(b"2:id36:")[1][:36].decode()
+            conn.sendall(bencode({"id": msg_id, "err": "[:storybook] Compiling ...\n"}))
+            conn.sendall(bencode({"id": msg_id, "value": ":ok"}))
+            conn.sendall(bencode({"id": msg_id, "out": "flushed late\n"}))
+            conn.sendall(bencode({"id": msg_id, "status": ["done"]}))
+
+        result = Path(tempfile.mkdtemp()) / "result"
+        subprocess.run([sys.executable, str(SCRIPT), "--follow", str(result), str(serve(answer)), "(x)"],
+                       capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.read_text().splitlines()[:2], ["0", ":ok"])
 
     def test_no_server_exits_2(self):
         srv = socket.socket()

@@ -561,7 +561,8 @@ def stop(shell: Shell, names: list[str]) -> list[str]:
         else:
             raise PdvError(f"could not stop {name} (tmux window {window!r})")
     # A build pdv's script added to the frontend's server goes with its service, while the
-    # server keeps running; one the server had from its start (a branch's own watch) stays.
+    # server keeps running; one the server had from its start (a plain start's :storybook,
+    # or a branch's own watch's) stays.
     if "frontend" in stopped:
         shell.exec("sh", "-c", f"rm -f {SERVER_BUILD_MARK}*", capture=True)
     elif "frontend" in by_service:

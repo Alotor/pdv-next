@@ -41,12 +41,14 @@ if [ "${PENPOT_DEVENV_WATCH_INSTALL:-true}" != "false" ]; then
 fi
 
 wait_for_server() {
-    # The app's shadow-cljs server, whose window has built its assets by then.
+    # The app's shadow-cljs server, whose window has built its assets by then. After ten
+    # minutes it goes on all the same, as develop's storybook does: a cold first start (the
+    # renderer built from scratch) can take longer, and server_build waits for it again.
     for _ in $(seq 1 300); do
         curl -s -o /dev/null "http://127.0.0.1:${HTTP_PORT:-3448}" && return 0
         sleep 2
     done
-    return 1
+    echo "frontend-watch: no shadow-cljs server on port ${HTTP_PORT:-3448} after ten minutes; going on" >&2
 }
 
 server_build() {
@@ -54,10 +56,10 @@ server_build() {
     # port answers a moment before the server in it has started: until then, try again.
     # nrepl-eval stays connected afterwards, in the background, and prints the build's
     # later compiles here: shadow-cljs sends them to the connection that started its watch.
-    local result="$BIN/../run/server-build-$1.result" out status follower
+    local result="$BIN/../run/server-build-$1.result" out status value follower
     # Says that pdv's script asked for the build, so `pdv svc stop` takes it out again; a
     # branch's own watch leaves no mark, and its build stays (services.py). In a plain start
-    # the server already had :storybook, and the stop takes it out all the same, as before.
+    # the server builds :storybook from its start, and this function does not run for it.
     mkdir -p "$BIN/../run" && touch "$BIN/../run/server-build-$1"
     for _ in $(seq 1 90); do
         rm -f "$result"
@@ -69,12 +71,13 @@ server_build() {
         while [ ! -e "$result" ] && kill -0 "$follower" 2>/dev/null; do sleep 1; done
         set -x
         if [ -e "$result" ]; then
-            status=$(head -n 1 "$result")
-            out=$(tail -n +2 "$result")
+            status=$(sed -n 1p "$result")
+            value=$(sed -n 2p "$result")
+            out=$(tail -n +3 "$result")
         else
             # It ended before the evaluation did: 2, no server yet.
             wait "$follower" && status=0 || status=$?
-            out=""
+            value="" out=""
         fi
         if [ "$status" = 2 ] || [[ "$out" == *"has not been started yet"* ]]; then
             kill "$follower" 2>/dev/null || true
@@ -88,7 +91,7 @@ server_build() {
     # reads, so a failed compile ends with a failure line, and the service starts all the same,
     # as develop's storybook does: the server compiles the build again when its files change,
     # and the follower prints each compile's line here.
-    if [ "$status" = 0 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = ":ok" ]; then
+    if [ "$status" = 0 ] && [ "$value" = ":ok" ]; then
         echo "[:$1] Build completed. (on the app's shadow-cljs server)"
     elif [ "$status" = 0 ]; then
         local where
@@ -111,7 +114,11 @@ if [ "$TARGET" = storybook ]; then
     # shadow-cljs server, and both windows write the icon sprites at start: wait for
     # that server and try the assets twice.
     wait_for_server
-    server_build storybook
+    # Unset, the app's server builds :storybook from its start, as develop's does, and
+    # logs its compiles in the frontend window: nothing to add.
+    if [ -n "${PENPOT_DEVENV_SERVICES+set}" ]; then
+        server_build storybook
+    fi
     pnpm run build:storybook:assets || { sleep 5; pnpm run build:storybook:assets; }
     exec pnpm exec concurrently --kill-others-on-fail \
          "storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"

@@ -174,8 +174,9 @@ def _last_build_stamp(source: Path, service: str, name: str) -> datetime | None:
 def _storybook_builds(shell: Shell, window: str, source: Path | None) -> dict[str, BuildInfo]:
     """Storybook's build, from its window's log, or from the frontend's when that log has it later.
 
-    pdv's frontend-watch compiles :storybook once in the storybook window; after that the
-    frontend's shadow-cljs server compiles it on each change, and says so in its own log.
+    With a selection, pdv's frontend-watch adds :storybook to the frontend's server and
+    prints its compiles in the storybook window. In a plain start the server builds it from
+    its start, as develop's does, and its compiles are in the frontend's log.
     """
     own = _shadow_log_builds(shell, window, source, "storybook")
     if source is None:
