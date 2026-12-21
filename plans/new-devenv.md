@@ -3382,7 +3382,7 @@ phase 2  pdv and selective startup  (the first release; closed, D62)
         │
         ├──► 4E.1 browse ─────────────────── any time after phase 2
         ▼
-phase 3  services on demand
+phase 3  services on demand  (closed, D69)
         │
         ▼
 phase 4  chosen by need, each with its own plan; 4E first:
@@ -3706,6 +3706,12 @@ startup is usable today via the injected script; the parity path without
 
 Rootless, phase 2's paths included (D40), is checked in phase 5, on the
 rootless machine (D67).
+
+**Closed** (D69). Every row above was checked live on 2026-12-18. The
+memory rows were measured on a 62 GiB machine with the container held to
+the reference machine's 31 GiB; the reference machine reconfirms them at
+its next baseline run, and a miss there reopens the backend's default,
+not the phase.
 
 ### Phase 4 — Chosen by need
 

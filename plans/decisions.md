@@ -1941,3 +1941,24 @@ stay in `pdv <command> --help`.
   its way.
 - A Serena memory as the main channel: it serves only agents with Serena,
   and is Penpot's file.
+
+## D69. Phase 3 is closed
+
+Date: 2026-12-21. Where: `new-devenv.md`, section 7 (the roadmap and
+phase 3).
+
+Phase 3's code is on the branch `phase3-leftovers`, and every row of
+its "Done when" was checked live on 2026-12-18 (`new-devenv.md`, phase
+3's "Where it stands"; `measurements/2026-12-18/`). Two checks are
+left, both on machines that were not at hand:
+- the rootless rows, which run in phase 5 (D67);
+- the memory rows on the reference machine. They were met on a 62 GiB
+  machine with the container held to the reference's 31 GiB: 1.9 GiB
+  for `frontend:static,backend` (target 2.5) and 2.7 GiB for
+  `frontend,backend:remote` (target 6). The reference machine
+  reconfirms them at its next baseline run.
+
+**Why.** The developer closed it as it stands: neither check can run on
+the machine the work was done on, and neither blocks phase 4.
+
+**Left out.** Keeping phase 3 open until both machines report.
