@@ -196,7 +196,8 @@ class InfraFollowsBackendsTest(unittest.TestCase):
         r.on(lambda a: compose_project(a) == "penpotdev-infra" and a[-2:] == ["-q", "postgres"], stdout="pg\n")
         status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "backend")
         self.assertEqual(status, 0, err)
-        self.assertIn("starting the shared infra first", out)
+        self.assertIn("starting the shared infra first", err)
+        self.assertNotIn("starting the shared infra first", out)
         self.assertTrue(infra_ups(r))
 
     def test_a_running_infra_is_left_alone(self):
@@ -209,6 +210,73 @@ class InfraFollowsBackendsTest(unittest.TestCase):
         r.infra_up = False
         self.box.run(r, "svc", "start", "--ws", "1", "frontend")
         self.assertFalse(infra_ups(r))
+
+    def test_a_running_infra_still_gets_the_workspaces_test_database(self):
+        # Another workspace started the infra; this one was started without a backend.
+        r = base_runner(windows=windows_text((0, "frontend watch", 1)))
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertFalse(infra_ups(r))
+        created = r.find(lambda a: any('CREATE DATABASE "penpot_test_ws1"' in x for x in a))
+        self.assertTrue(created, r.argvs())
+        self.assertTrue(all(c.capture for c in created), "psql's output would reach stdout")
+        self.assertIn("creating test database", err)
+
+    def test_an_existing_test_database_is_kept(self):
+        r = base_runner(windows=windows_text((0, "frontend watch", 1)))
+        r.on(lambda a: any("FROM pg_database" in x for x in a), stdout="1\n")
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertFalse([a for a in r.argvs() if any("CREATE DATABASE" in x for x in a)])
+
+
+    def failing_create(self):
+        r = base_runner(windows=windows_text((0, "frontend watch", 1)))
+        r.on(lambda a: any("CREATE DATABASE" in x for x in a), Result(1, "", "permission denied"))
+        return r
+
+    def test_a_test_database_that_cannot_be_made_only_warns_for_the_backend(self):
+        status, out, err = self.box.run(self.failing_create(), "svc", "start", "--ws", "1", "backend")
+        self.assertEqual(status, 0, err)
+        self.assertIn("warning: [ws1] could not create the test database penpot_test_ws1: permission denied", err)
+
+    def test_a_test_database_that_cannot_be_made_stops_the_test_jvm(self):
+        status, out, err = self.box.run(self.failing_create(), "svc", "start", "--ws", "1", "testjvm")
+        self.assertNotEqual(status, 0)
+        self.assertIn("could not create the test database", err)
+
+class InfraInContainerTest(unittest.TestCase):
+    """Inside the container pdv cannot start the infra: it says how to from the host."""
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.env = {"PDV_IN_CONTAINER": "1"}
+        (self.box.checkout / ".devenv").mkdir(exist_ok=True)
+        (self.box.checkout / ".devenv" / "config.env").write_text("PDV_WORKSPACE=ws2\n")
+
+    def runner(self, postgres: bool):
+        from .test_svc_in_container import in_container_runner
+        r = in_container_runner(windows=windows_text((0, "frontend watch", 1)))
+        r.on(lambda a: a[:2] == ["timeout", "3"] and "/dev/tcp/postgres/5432" in a[-1],
+             returncode=0 if postgres else 1)
+        return r
+
+    def test_no_postgres_names_the_host_command(self):
+        r = self.runner(postgres=False)
+        status, out, err = self.box.run(r, "svc", "start", "backend", env=self.env)
+        self.assertEqual(status, 0, err)
+        self.assertIn("run `pdv svc start backend --ws 2` on the host", err)
+        self.assertFalse(any(a[:1] == ["docker"] for a in r.argvs()))
+
+    def test_a_running_postgres_says_nothing(self):
+        status, out, err = self.box.run(self.runner(postgres=True), "svc", "start", "backend", env=self.env)
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("shared infra", err)
+
+    def test_a_frontend_does_not_probe(self):
+        r = self.runner(postgres=False)
+        self.box.run(r, "svc", "start", "frontend", env=self.env)
+        self.assertFalse([a for a in r.argvs() if a[:1] == ["timeout"]])
 
 
 if __name__ == "__main__":

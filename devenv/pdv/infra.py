@@ -1,13 +1,16 @@
 """The shared infra (postgres, valkey, rustfs, mailer, ldap) and each
 workspace's test database on it."""
 
+import contextlib
 import os
+import sys
 
 from . import tmux
 from .command import PdvError
 from .context import Context
 from .docker import Docker
 from .instance import Instance
+from .shell import LocalShell, Shell
 
 
 def ensure_up(ctx: Context, docker: Docker) -> None:
@@ -72,8 +75,12 @@ def ensure_test_database(ctx: Context, docker: Docker, inst: Instance) -> None:
     if exists.stdout.strip() == "1":
         return
     print(f"[{inst.name}] creating test database {inst.test_db} ...")
-    if not docker.exec(postgres, *psql, f'CREATE DATABASE "{inst.test_db}"', env=env).ok:
-        raise PdvError(f"[{inst.name}] could not create the test database {inst.test_db}")
+    # Captured: psql's command tag would land on stdout, inside `pdv svc ensure --json`'s output.
+    created = docker.exec(postgres, *psql, f'CREATE DATABASE "{inst.test_db}"', env=env, capture=True)
+    if not created.ok:
+        detail = (created.stderr or created.stdout).strip()
+        raise PdvError(f"[{inst.name}] could not create the test database {inst.test_db}"
+                       + (f": {detail}" if detail else ""))
 
 
 # The services that use the shared infra (section 5.4): the infra follows the workspaces running one.
@@ -94,21 +101,47 @@ def is_up(ctx: Context, docker: Docker) -> bool:
 def ensure_for(ctx: Context, inst: Instance, names) -> None:
     """Start the infra, and the workspace's test database, before a service that needs it.
 
-    A workspace started with a deployed backend, or with none, has no infra; a
-    later `pdv svc start backend` from the host brings it up first. Inside the
-    container there is no Docker: it says how to do it from the host.
+    A workspace started with a deployed backend, or with none, has no infra, nor
+    a test database; a later `pdv svc start backend` from the host brings them
+    up first, and creates the test database also when another workspace started
+    the infra. Inside the container there is no Docker: when Postgres does not
+    answer, it says how to do it from the host.
     """
     if not needed_by(names):
         return
+    wanted = [n for n in names if n in LOCAL_BACKEND]
     if ctx.in_container:
+        if not postgres_answers(LocalShell(ctx.run, ctx.environ)):
+            ws = inst.name.removeprefix("ws")
+            print(f"[{inst.name}] note: the shared infra does not answer, and pdv cannot start it from inside "
+                  f"the container; run `pdv svc start {' '.join(wanted)} --ws {ws}` on the host",
+                  file=sys.stderr)
         return
     docker = ctx.docker
-    if is_up(ctx, docker):
-        return
-    print(f"[{inst.name}] starting the shared infra first, for {', '.join(n for n in names if n in LOCAL_BACKEND)}...")
-    docker.ensure_network()
-    ensure_up(ctx, docker)
-    ensure_test_database(ctx, docker, inst)
+    # What it says goes to stderr, so `pdv svc ensure --json` prints JSON alone.
+    with contextlib.redirect_stdout(sys.stderr):
+        if not is_up(ctx, docker):
+            print(f"[{inst.name}] starting the shared infra first, for {', '.join(wanted)}...")
+            docker.ensure_network()
+            ensure_up(ctx, docker)
+        # Also when the infra was up: a workspace started without a backend has no test database yet.
+        # Only the test JVM uses it, so a backend alone starts with a warning when it cannot be made.
+        try:
+            ensure_test_database(ctx, docker, inst)
+        except PdvError as e:
+            if "testjvm" in wanted:
+                raise
+            print(f"warning: {e}; the backend starts, and `pdv svc start testjvm` tries again")
+
+
+# Where the container reaches the infra's Postgres (PENPOT_DATABASE_URI in docker/devenv/defaults.env).
+POSTGRES_HOST, POSTGRES_PORT = "postgres", 5432
+
+
+def postgres_answers(shell: Shell) -> bool:
+    """Inside the container: whether the infra's Postgres takes a connection."""
+    probe = f"exec 3<>/dev/tcp/{POSTGRES_HOST}/{POSTGRES_PORT}"
+    return shell.exec("timeout", "3", "bash", "-c", probe, capture=True).ok
 
 
 def users(ctx: Context, docker: Docker) -> list[int]:

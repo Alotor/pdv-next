@@ -44,8 +44,9 @@ class FakeRunner:
         for match, result in self.rules:
             if match(argv):
                 return result(argv) if callable(result) else result
-        if compose_project(argv) == "penpotdev-infra" and "--status" in argv:
-            # Whether the shared infra runs: by default it does, as on a machine in use.
+        if compose_project(argv) == "penpotdev-infra" and "ps" in argv and argv[-1] == "postgres":
+            # Whether the shared infra runs (and its Postgres container): by default it does,
+            # as on a machine in use.
             return Result(0, "f00d\n" if self.infra_up else "")
         return Result(0)
 
