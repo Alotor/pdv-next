@@ -1,6 +1,7 @@
 """`pdv svc ensure`: start if needed, wait until ready, print the URL."""
 
 import json
+import sys
 
 from .. import infra, services
 from ..command import Command, PdvError, add_ws
@@ -59,7 +60,7 @@ def run(ctx, args):
     try:
         infra.ensure_for(ctx, inst, services.with_needs(wanted))
     except KeyboardInterrupt:
-        print(f"[{inst.name}] interrupted.", flush=True)
+        print(f"[{inst.name}] interrupted.", file=sys.stderr, flush=True)
         return 130
     try:
         results = services.ensure(shell, wanted, ctx.environ,

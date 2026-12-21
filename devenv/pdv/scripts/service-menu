@@ -53,7 +53,8 @@ def main(argv: list[str]) -> int:
         items = []
         for key, row in zip(KEYS, rows):
             label = f"{row['name']:<16} {row['state']}" + (f" ({row['mode']})" if row.get("mode") else "")
-            items.append((label, key, f"run-shell -b {tmux_quote(f'{self} {client} {row['name']}')}"))
+            name = row["name"]
+            items.append((label, key, f"run-shell -b {tmux_quote(f'{self} {client} {name}')}"))
         return menu(client, "pdv services", items)
     name = argv[1]
     items = []

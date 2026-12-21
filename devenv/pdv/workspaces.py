@@ -9,7 +9,7 @@ from . import services
 from .services import StatusRow
 from .context import Context
 from .docker import Docker
-from .instance import Instance
+from .instance import Instance, max_index
 
 # docker stop / daemon restart / host shutdown (section 5.5).
 BENIGN_EXITS = frozenset({0, 143})
@@ -186,5 +186,7 @@ def list_rows(ctx: Context) -> list[WorkspaceRow]:
     """One row per workspace: each container, and each slot without one as stopped; by number."""
     containers = set(ctx.docker.workspaces(running_only=False))
     rows = [row(ctx, n) for n in containers]
-    rows += [_stopped_row(ctx, n) for n in slots(ctx.workspaces_dir) if n not in containers]
+    # A folder above the highest workspace the ports allow is no workspace pdv can start: left out.
+    top = max_index(ctx.bases)
+    rows += [_stopped_row(ctx, n) for n in slots(ctx.workspaces_dir) if n not in containers and n <= top]
     return sorted((r for r in rows if r is not None), key=lambda r: r.n)

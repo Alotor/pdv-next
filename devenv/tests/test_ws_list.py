@@ -60,6 +60,13 @@ class WsListTest(unittest.TestCase):
         self.assertEqual([(row["name"], row["state"]) for row in json.loads(out)],
                          [("ws1", "stopped"), ("ws3", "stopped")])
 
+    def test_a_folder_above_the_highest_workspace_is_left_out(self):
+        (self.box.workspaces / "ws99").mkdir()
+        r = FakeRunner().on(PS_ALL, stdout="")
+        status, out, err = self.box.run(r, "ws", "list", "--json")
+        self.assertEqual(status, 0, err)
+        self.assertEqual([row["name"] for row in json.loads(out)], ["ws1"])
+
     def test_running_and_stopped(self):
         # ws0 running with backend ready; ws1 exited 0.
         def on_state(argv):

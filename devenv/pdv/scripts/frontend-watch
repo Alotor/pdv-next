@@ -53,8 +53,9 @@ server_build() {
     # Add a build to the app's running shadow-cljs server and compile it once. The nREPL
     # port answers a moment before the server in it has started: until then, try again.
     local out status
-    # Says that pdv added the build, so `pdv svc stop` takes it out again; a branch's own
-    # watch builds storybook from the server's start, and its build stays (services.py).
+    # Says that pdv's script asked for the build, so `pdv svc stop` takes it out again; a
+    # branch's own watch leaves no mark, and its build stays (services.py). In a plain start
+    # the server already had :storybook, and the stop takes it out all the same, as before.
     mkdir -p "$BIN/../run" && touch "$BIN/../run/server-build-$1"
     for _ in $(seq 1 90); do
         out=$("${PDV_NREPL_EVAL:-$BIN/nrepl-eval}" "${NREPL_PORT:-3447}" \

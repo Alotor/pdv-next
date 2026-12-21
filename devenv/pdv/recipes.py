@@ -36,7 +36,10 @@ FRONTEND_STEPS = {
     "watch:app:main": "clojure -M:dev:shadow-cljs watch main worker storybook",
     "watch:storybook": ('pnpm run build:storybook:assets && concurrently --kill-others-on-fail '
                         '"storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"'),
-    # `frontend-watch tests` copies its nodemon, with the :test build on the app's server.
+}
+# What `frontend-watch tests` copies, its nodemon with the :test build on the app's server. Checked
+# for frontend-tests alone: a branch that changes it keeps pdv's app and storybook watch.
+TESTS_STEPS = {
     "watch:test": ('mkdir -p target/tests && concurrently "clojure -M:dev:shadow-cljs watch test" '
                    '"nodemon -C -d 2 -w target/tests --exec \'node target/tests/test.js\'"'),
 }
@@ -60,7 +63,9 @@ EXPORTER_CALLED = ("clear:shadow-cache", "build:wasm")
 BUILD_CALLED = ("build:app:assets", "build:app:libs", "clear:shadow-cache", "build:wasm")
 
 # The services whose start line pdv's scripts replace, and the module each reads.
-MODULE = {"frontend": "frontend", "storybook": "frontend", "frontend-tests": "frontend", "exporter": "exporter"}
+# frontend-tests is the frontend's check and watch:test.
+MODULE = {"frontend": "frontend", "storybook": "frontend", "frontend-tests": "frontend-tests",
+          "exporter": "exporter"}
 
 _noted: set[tuple[str, str]] = set()
 
@@ -93,6 +98,11 @@ def differences(tree: Path | None, module: str, read: Reader | None = None, *,
     container; `called` names more steps that must exist.
     """
     read = read or file_reader(tree)
+    if module == "frontend-tests":
+        found = differences(tree, "frontend", read, called=called)
+        have = _steps(read, "frontend") or {}
+        return found + [f"frontend/package.json {name}" for name, value in TESTS_STEPS.items()
+                        if have.get(name) != value and "frontend/package.json" not in found]
     if module == "frontend":
         watch, steps, names = FRONTEND_WATCH, FRONTEND_STEPS, FRONTEND_CALLED
     else:

@@ -110,7 +110,7 @@ def develop_recipe(tree):
             ("exporter", recipes.EXPORTER_WATCH, recipes.EXPORTER_STEPS, recipes.EXPORTER_CALLED)):
         (tree / module / "scripts").mkdir(parents=True, exist_ok=True)
         (tree / module / "scripts" / "watch").write_text(watch)
-        scripts = {name: "x" for name in called} | steps
+        scripts = {name: "x" for name in called} | steps | (recipes.TESTS_STEPS if module == "frontend" else {})
         (tree / module / "package.json").write_text(json.dumps({"scripts": scripts}))
     (tree / "exporter" / "scripts" / "wait-and-start.sh").write_text(recipes.EXPORTER_START)
 
@@ -262,7 +262,9 @@ class RecipeTest(unittest.TestCase):
         scripts = json.loads(package.read_text())["scripts"]
         scripts["watch:test"] = "vitest --watch"
         package.write_text(json.dumps({"scripts": scripts}))
-        self.assertEqual(recipes.differences(self.tree, "frontend"), ["frontend/package.json watch:test"])
+        self.assertEqual(recipes.differences(self.tree, "frontend-tests"), ["frontend/package.json watch:test"])
+        # The app's and storybook's watch keep pdv's script.
+        self.assertEqual(recipes.differences(self.tree, "frontend"), [])
 
     def test_a_missing_package_json_differs(self):
         self.assertIn("frontend/package.json", recipes.differences(self.box.root, "frontend"))
@@ -272,7 +274,7 @@ class RecipeTest(unittest.TestCase):
         penpot = Path(__file__).resolve().parents[2] / "ref" / "penpot"
         if not (penpot / "frontend" / "package.json").is_file():
             self.skipTest("ref/penpot is not checked out")
-        self.assertEqual(recipes.differences(penpot, "frontend") + recipes.differences(penpot, "exporter"), [])
+        self.assertEqual(recipes.differences(penpot, "frontend-tests") + recipes.differences(penpot, "exporter"), [])
         # exporter:run copies the exporter's start too.
         self.assertEqual(recipes.run_differences(penpot), [])
 
