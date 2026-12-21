@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pdv import recipes
+from pdv import readiness, recipes
 
 STUB = """#!/usr/bin/env bash
 printf '%s|%s|%s\\n' "$(basename "$0")" "$*" "${JAVA_OPTS:-}/${JDK_JAVA_OPTIONS:-}" >> "$CALLS"
@@ -80,6 +80,43 @@ class WatchScriptTest(unittest.TestCase):
             ["nrepl-eval", "3447 (do (shadow.cljs.devtools.api/watch :test) "
                            "(shadow.cljs.devtools.api/watch-compile! :test))"],
             ["nodemon", "-C -d 2 -w target/tests --exec node target/tests/test.js"]])
+
+    def eval_stub(self, value):
+        """An nrepl-eval that prints what watch-compile! printed and returned, and exits 0."""
+        path = self.stubs / f"nrepl-eval-{value.strip(':')}"
+        lines = ["[:storybook] Compiling ..."]
+        if value == ":error":
+            lines += ["[:storybook] Build failure:", "------ ERROR ------",
+                      " File: /home/penpot/penpot/frontend/src/app/main/ui/ds/helpers.cljs:20:1"]
+        else:
+            lines += ["[:storybook] Build completed. (585 files, 5 compiled, 0 warnings, 12.26s)"]
+        path.write_text("#!/usr/bin/env bash\n" + "".join(f"echo '{l}'\n" for l in lines + [value]))
+        path.chmod(0o755)
+        return str(path)
+
+    def storybook_output(self, value):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PENPOT_DEVENV_")}
+        env.update(PATH=f"{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls),
+                   PENPOT_DEVENV_WATCH_INSTALL="false", PDV_NREPL_EVAL=self.eval_stub(value))
+        # One stream, in order, as the window's pane and log have it.
+        r = subprocess.run([str(self.root / ".devenv" / "bin" / "frontend-watch"), "storybook"],
+                           cwd=self.root / "frontend", env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        return r.stdout
+
+    def test_a_compile_that_returns_ok_is_completed(self):
+        builds = readiness.last_shadow_builds(self.storybook_output(":ok"))
+        self.assertEqual(builds["storybook"].status, "ok")
+
+    def test_a_compile_that_returns_error_ends_with_a_failure_and_storybook_starts(self):
+        # watch-compile! returns :error and the evaluation succeeds (seen live on ws5, 2026-12-21).
+        out = self.storybook_output(":error")
+        build = readiness.last_shadow_builds(out)["storybook"]
+        self.assertEqual(build.status, "failed")
+        self.assertEqual(build.error, "File: /home/penpot/penpot/frontend/src/app/main/ui/ds/helpers.cljs:20:1")
+        self.assertNotIn("Build completed. (on the app", out)
+        self.assertIn("storybook dev -p 3451", self.calls.read_text())
 
     def test_an_added_build_is_marked_and_a_new_server_clears_the_marks(self):
         run = self.root / ".devenv" / "run"

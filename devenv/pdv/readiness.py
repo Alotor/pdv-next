@@ -28,7 +28,9 @@ _FRONTEND_TESTS_READY = re.compile(r"Ran \d+ tests")
 _PLUGINS_READY = re.compile(r"built in \d|watching for file changes")
 
 # The `[N] ` before it is the prefix concurrently adds to each watch's lines.
-_BUILD_LINE = re.compile(r"^(?:\[\d+\] )?\[:(\w+)\] Build (completed|failure)\.(.*)$")
+# shadow-cljs ends a completed build's line with a period and a failure's with a colon
+# ("[:main] Build failure:", then the error); pdv's frontend-watch writes the same.
+_BUILD_LINE = re.compile(r"^(?:\[\d+\] )?\[:(\w+)\] Build (completed|failure)[.:](.*)$")
 # Any line shadow-cljs prints about a build, which ends a failure's details.
 _SHADOW_LINE = re.compile(r"^(?:\[\d+\] )?\[:")
 

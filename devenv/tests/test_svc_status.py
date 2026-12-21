@@ -63,7 +63,7 @@ class SvcStatusTest(unittest.TestCase):
         capture = (
             "[:main] Build completed. (1 files, 0 warnings, 0.1s)\n"
             "[:worker] Build completed. (1 files, 0 warnings, 0.1s)\n"
-            "[:main] Build failure.\n"
+            "[:main] Build failure:\n"
             "app/main/ui/x.cljs:1 Unable to resolve symbol\n"
         )
         status, out, err = self.box.run(runner(capture=capture), "svc", "status", "--ws", "1")

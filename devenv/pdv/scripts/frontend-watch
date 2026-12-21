@@ -68,8 +68,22 @@ server_build() {
         fi
         break
     done
-    if [ "$status" = 0 ]; then
+    # watch-compile! returns :ok, or :error for a compile that failed, whose errors it printed
+    # above; the evaluation succeeds either way. The last build line is what `pdv svc status`
+    # reads, so a failed compile ends with a failure line, and the service starts all the same,
+    # as develop's storybook does: the server compiles the build again when its files change.
+    if [ "$status" = 0 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = ":ok" ]; then
         echo "[:$1] Build completed. (on the app's shadow-cljs server)"
+    elif [ "$status" = 0 ]; then
+        local where
+        where=$(printf '%s\n' "$out" | grep -m 1 -o 'File: .*' || true)
+        # No trace here: the status takes the lines after the failure's as its error.
+        { set +x; } 2>/dev/null
+        echo "The server compiles it again on each change, in the frontend window;"
+        echo "\`pdv svc restart ${2:-$1}\` shows the result here."
+        echo "[:$1] Build failure: ${where:-its compile errors are above}"
+        echo
+        set -x
     else
         echo "[:$1] Build failure. (on the app's shadow-cljs server)"
         return 1
@@ -89,7 +103,7 @@ fi
 if [ "$TARGET" = tests ]; then
     # The frontend's tests, run again on every compile of the :test build.
     wait_for_server
-    server_build test
+    server_build test frontend-tests
     exec nodemon -C -d 2 -w target/tests --exec 'node target/tests/test.js'
 fi
 if [ "$TARGET" != app ]; then

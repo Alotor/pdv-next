@@ -308,7 +308,7 @@ class SvcEnsureTest(unittest.TestCase):
         capture = (
             "[:main] Build completed. (1 files, 0 warnings, 0.1s)\n"
             "[:worker] Build completed. (1 files, 0 warnings, 0.1s)\n"
-            "[:main] Build failure.\n"
+            "[:main] Build failure:\n"
             "app/main/ui/x.cljs:1 Unable to resolve symbol\n"
         )
         wins = windows_text((0, "frontend watch", 1))
