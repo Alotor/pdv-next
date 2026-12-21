@@ -1951,7 +1951,7 @@ Phase 3's code is in pdv, its last part from the branch
 `phase3-leftovers`, and every row of its "Done when" was checked live
 on 2026-12-18 (`new-devenv.md`, phase 3's "Where it stands";
 `measurements/2026-12-18/`). Its spikes have written answers in section
-9 but 0.16, which was not run (below). Two checks are left, both on
+9; 0.16 was run after the close (below). Two checks are left, both on
 machines that were not at hand:
 - the rootless rows, which run in phase 5 (D67);
 - the memory rows on the reference machine. They were met on a 62 GiB
@@ -1961,13 +1961,13 @@ machines that were not at hand:
   reconfirms them at its next baseline run.
 
 Spike 0.16 (does a runtime rebuilt by the `plugins` watcher reach the
-running application?) was not run. The `plugins` service ships as
-section 5.3 describes; a "no" adds the frontend's rebuild of the
-library to the service, and does not reopen the phase.
+running application?) had no answer at the close, and was run on
+2026-12-21 on ws5: yes, after a page reload. The frontend's
+`watch:app:libs` rebuilds `libs.js` from the linked `dist/` in about
+2 s, so the `plugins` service needs nothing more, as section 5.3 has
+it.
 
 **Why.** The developer closed it as it stands: neither check can run on
-the machine the work was done on, 0.16 changes one service at most, and
-none of the three blocks phase 4.
+the machine the work was done on, and neither blocks phase 4.
 
-**Left out.** Keeping phase 3 open until both machines report and 0.16
-is run.
+**Left out.** Keeping phase 3 open until both machines report.

@@ -1320,7 +1320,10 @@ or an old image on a new branch. So:
   (`pnpm --filter @penpot/plugins-runtime run build:watch` in
   `plugins/`). The frontend links that package and builds it once, in
   its `postinstall`; after that, a change to the runtime reaches the
-  application only if someone starts this watcher by hand.
+  application only if someone starts this watcher by hand. The
+  frontend's `watch:app:libs` picks the new `dist/` up into `libs.js`,
+  and the application has it at the next page reload (spike 0.16); a
+  `static` frontend has no such watcher.
   `manage.sh` passes a `PENPOT_PLUGIN_DEV` variable to the tmux start
   script, but nothing reads it.
 - `backend.mode = "remote"` uses a deployed backend (section 5.15).
@@ -3238,8 +3241,9 @@ From: phases 0 to 3; phase 4B for the memory limit, 4D for `du` and
 
 1. `pdv ws start --services frontend,backend,plugins`, or in a
    running workspace `pdv svc ensure plugins`.
-2. The service rebuilds the runtime on every change, and the application
-   picks the new build up.
+2. The service rebuilds the runtime on every change; the frontend's
+   watch bundles it into `libs.js` about 2 s later, and a page reload
+   shows it (spike 0.16).
 3. An example plugin's own server, when needed:
    `pdv ws exec -- pnpm --dir plugins run start:plugin:contrast`.
 4. `pdv svc stop plugins` when done.
@@ -3716,8 +3720,8 @@ rootless machine (D67).
 memory rows were measured on a 62 GiB machine with the container held to
 the reference machine's 31 GiB; the reference machine reconfirms them at
 its next baseline run, and a miss there reopens the backend's default,
-not the phase. Spike 0.16 was not run (section 9); a "no" there adds
-the frontend's library rebuild to the `plugins` service.
+not the phase. Spike 0.16 was run after the close, on 2026-12-21: yes,
+after a reload (section 9).
 
 ### Phase 4 — Chosen by need
 
@@ -4364,17 +4368,25 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   loading in the browser was checked live the same day (phase 3, "The
   modes do what they say"). Opening a file in the static mode was not
   recorded on its own.
-- **0.16: not run.** Read in the code (`ref/penpot` on `develop`):
-  the frontend's `package.json` links `@penpot/plugins-runtime` to
-  `plugins/libs/plugins-runtime`, whose `module` is `dist/index.js`, and
-  its `postinstall` builds that once. The `plugins` service runs the
-  runtime's `vite build --watch`, which rewrites `dist/`. Whether the
-  frontend's shadow-cljs watch recompiles when a linked package's
-  `dist/` changes, and so whether the change reaches the application
-  without a frontend restart, needs the live check this table describes.
-  Phase 3 closed without it (D69): the `plugins` service ships as
-  section 5.3 describes, and a "no" adds the frontend's rebuild of the
-  library to the service.
+- **0.16: yes, after a reload** (2026-12-21, on ws5 with `--services
+  frontend,plugins`, on `develop` at `f308e8b4db`). The frontend's
+  `package.json` links `@penpot/plugins-runtime` to
+  `plugins/libs/plugins-runtime`, whose `module` is `dist/index.js`;
+  shadow-cljs takes it as a shim of a global, and the global comes from
+  `libs.js`, which esbuild bundles from `target/index.js`. The frontend's
+  watch runs `watch:app:libs`, esbuild in watch mode, which watches the
+  linked `dist/index.js` too. A marker string put in the runtime's
+  `src/index.ts` five times, with the `plugins` service running, was in
+  `dist/index.js` and then in `libs.js` 1.8 to 2.7 s later each time, and
+  nginx served it (`cache-control: no-store`). Nothing was started by
+  hand and no frontend restart was needed. `libs.js` is not hot-reloaded,
+  so the application sees the change at the next page reload; the
+  browser itself was not opened.
+  Two side effects of vite rewriting `dist/`: three of the five rebuilds
+  first logged esbuild's `Could not resolve "@penpot/plugins-runtime"`
+  in the frontend's window, followed within the same second by a clean
+  build; and `libs.js` was missing for under a second during one
+  rebuild. A reload in that moment fails once; the next one works.
 - **0.2, the thresholds: agreed** (2026-12-14, D37). Taken from the
   baseline of 0.1, whose spread is 5% in time and 1–2% in memory, so each
   threshold is outside the noise. Every number is the mean of three cold
