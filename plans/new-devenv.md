@@ -2929,6 +2929,7 @@ another user (D30).
 | | starts the workspace when it is down, after the developer confirms; `--ws new` | phase 4A |
 | `config` | `--json`; prints the resolved configuration and where each value came from | phase 4B |
 | `profiles list` | `--json`; each profile, where it is defined, its services and modes, and its estimated memory; more `profiles` commands may follow | phase 4B |
+| `browser` | `--ws N`; the developer's Chrome with a folder of pdv's own for the workspace, the browse extension added with one click the first time and paired by link, then the workspace's Penpot (section 5.13, D72) | phase 4E |
 
 **Services of one workspace**
 
@@ -3914,8 +3915,8 @@ Needs phase 3. Spike 0.22 first.
 
 #### 4E — Browser and agent tests
 
-First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33, answered (D72); the rest
-needs phase 3 and spikes 0.24 to 0.26.
+First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33, answered (D72);
+4E.5 needs 4E.1; the rest needs phase 3 and spikes 0.24 to 0.26.
 
 | # | Change |
 |---|---|
