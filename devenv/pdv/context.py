@@ -167,8 +167,9 @@ class Context:
         return (self.checkout / compose.NREPL_FILE).is_file()
 
     def compose_instance(self, n: int, *args: str, **options) -> compose.ComposeCall:
-        """A compose call for wsN; the nREPL file comes in when the checkout has it."""
+        """A compose call for wsN; the nREPL file comes in when the checkout has it, browse's always."""
         options.setdefault("nrepl", self.has_nrepl_file)
+        options.setdefault("browse", True)
         return compose.instance(self.instance(n), self.host, *args, **options)
 
 

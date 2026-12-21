@@ -193,6 +193,11 @@ class Docker:
                 return source
         return None
 
+    def publishes(self, container: str, port: int) -> bool:
+        """Whether the container publishes its TCP `port` on the host."""
+        r = self._capture("port", container, f"{port}/tcp")
+        return r.ok and bool(r.stdout.strip())
+
     def volume_exists(self, name: str) -> bool:
         return self._capture("volume", "inspect", "--format", "{{.Name}}", name).ok
 

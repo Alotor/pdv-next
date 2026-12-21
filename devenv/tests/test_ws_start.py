@@ -157,6 +157,20 @@ class WsStartTest(unittest.TestCase):
         self.assertIn("already running", out)
         self.assertFalse([a for a in r.argvs() if compose_project(a) and "up" in a])
 
+    def test_a_running_workspace_without_the_relay_port_is_told_to_recreate(self):
+        r = fresh_runner(state="running")
+        status, out, _ = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0)
+        self.assertIn("does not publish browse's relay port", out)
+        self.assertIn("pdv ws start --ws 1 --recreate", out)
+        self.assertIn("127.0.0.1:19991", out)
+
+    def test_a_running_workspace_with_the_relay_port_says_nothing_of_it(self):
+        r = fresh_runner(state="running").on(starts("docker", "port"), stdout="127.0.0.1:19991\n")
+        _, out, _ = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertNotIn("does not publish", out)
+        self.assertTrue(r.find(lambda a: a == ["docker", "port", "penpot-devenv-ws1-main", "19991/tcp"]))
+
     def test_from_a_copy_the_default_is_that_copy(self):
         copy = self.box.workspaces / "ws1"
         r = fresh_runner()

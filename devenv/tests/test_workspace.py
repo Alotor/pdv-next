@@ -1,6 +1,8 @@
 import subprocess
 import unittest
 
+from pdv import compose
+
 from pdv.runner import Result, Runner
 
 from .fake import Sandbox, compose_project, starts
@@ -209,6 +211,15 @@ class GpuAndNreplTest(unittest.TestCase):
         call = r.find(lambda a: a is up)[0]
         self.assertEqual(call.env["PENPOT_NREPL_PORT"], "16064")
         self.assertIn("127.0.0.1:16064", out)
+
+    def test_every_start_publishes_the_relay_port_with_pdvs_file(self):
+        r = fresh_runner()
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        [up] = ups(r, 1)
+        self.assertIn(str(compose.BROWSE_FILE), up)
+        call = r.find(lambda a: a is up)[0]
+        self.assertEqual(call.env["PDV_BROWSE_PORT"], "19991")
 
     def test_no_nrepl_overlay_without_the_file(self):
         r = fresh_runner()

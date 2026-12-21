@@ -59,6 +59,19 @@ class ComposeTest(unittest.TestCase):
             "-f", compose.WORKDIR_FILE, "-f", compose.GPU_FILE))
         self.assertEqual((call.env["PENPOT_OPENCODE_CONFIG_DIR"], call.env["PENPOT_WORKDIR"]), ("/oc", "/wd"))
 
+    def test_browse_publishes_the_relay_port_from_pdvs_own_file(self):
+        for n, port in ((0, "19990"), (5, "19995")):
+            with self.subTest(ws=n):
+                inst = Instance(n, BASES, Path(CHECKOUT), Path("/w"))
+                call = compose.instance(inst, HOST, "up", browse=True)
+                self.assertEqual(call.argv[-3:], ("-f", str(compose.BROWSE_FILE), "up"))
+                self.assertEqual(call.env["PDV_BROWSE_PORT"], port)
+        self.assertTrue(compose.BROWSE_FILE.is_file())
+        text = compose.BROWSE_FILE.read_text()
+        self.assertIn('"127.0.0.1:${PDV_BROWSE_PORT}:${PDV_BROWSE_PORT}"', text)
+        self.assertIn("OPENCODE_BROWSER_PORT=${PDV_BROWSE_PORT}", text)
+        self.assertIn("OPENCODE_BROWSER_AUTO_UPDATE=off", text)
+
 
 if __name__ == "__main__":
     unittest.main()
