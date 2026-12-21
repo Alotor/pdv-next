@@ -538,6 +538,29 @@ def step_jobs(s):
     return f"{len(host['jobs'])} rows in {host['database']}"
 
 
+def step_browse(s):
+    """browse's relay port is published on loopback with its environment; the relay answers on it (D73)."""
+    port = 19990 + s.n
+    r = run(["docker", "port", s.container, f"{port}/tcp"])
+    expect(r.returncode == 0 and r.stdout.strip().splitlines() == [f"127.0.0.1:{port}"],
+           f"relay port {port} published as {r.stdout.strip()!r}")
+    env = s.sh("printf '%s %s' \"$OPENCODE_BROWSER_PORT\" \"$OPENCODE_BROWSER_AUTO_UPDATE\"").stdout
+    expect(env == f"{port} off", f"container environment: {env!r}")
+    status = json.loads(s.ws("ws", "status", "--json", check=False).stdout)
+    expect(status.get("browse", {}).get("port") == port, f"ws status: {status.get('browse')}")
+    if s.sh("test -x ~/.local/bin/browse", check=False).returncode != 0:
+        s.notes.append("browse: not installed in the container; `pdv browser` installs it (needs Chrome)")
+        return f"port {port} published; browse not installed"
+    s.sh("bash -lc 'browse restart'", timeout=60)
+    inside = s.sh("bash -lc 'browse status'", check=False).stdout
+    expect(f"running at http://127.0.0.1:{port}" in inside, f"browse status:\n{tail(inside)}")
+    # Through the published port only the extension's link is open; the relay's HTTP API
+    # answers on the container's own loopback, so from the host it is a 404, but an answer.
+    code, _ = fetch(f"http://127.0.0.1:{port}/version")
+    expect(code in (200, 404), f"the relay on 127.0.0.1:{port} answered {code}")
+    return f"port {port} published; relay answers, {status['browse']['state']}"
+
+
 def step_parity(s):
     """The parity harness passes, plain and agentic (it removes the container)."""
     if (os.environ.get("DEVENV_TAG") or "latest") != "latest":
@@ -591,6 +614,7 @@ STEPS = [
     ("worktrees", step_worktrees, ["start"]),
     ("agent", step_agent, ["start"]),
     ("jobs", step_jobs, ["ready"]),
+    ("browse", step_browse, ["start"]),
     ("parity", step_parity, []),
     ("stop", step_stop, []),
     ("drop", step_drop, ["stop"]),

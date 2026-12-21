@@ -56,14 +56,14 @@ the parity check runs before anything else lands (AGENTS.md).
 
 ## Checks (section 7, phase 4E)
 
-| What | How |
-|---|---|
-| The browser is one command | `pdv browser --ws 1` on a machine that never ran it: after one click on **Add to Chrome**, ws1's relay lists the browser as connected with nothing typed; a second run opens ws1's Penpot in the same window and asks for nothing; the developer's own Chrome profiles are unchanged |
-| A fresh profile gets past the certificate | with B6 working, the new window opens Penpot with no warning; without it, the agent's first tab stops on Chrome's warning, the agent hands it over, and after Proceed and a login it goes on |
-| An agent in the container drives your browser | opencode in ws1, through `pdv browser --ws 1`'s window: it opens ws1's Penpot in a background tab, logs in after you take over and hand the tab back, opens a file and edits a shape; the screenshot shows the shapes |
-| A suite runs end to end | given a short user-level test suite for a pull request, the agent runs every case with the B7 skill and reports each as passed or failed, with a screenshot for each failure |
-| Two workspaces keep their tabs apart | agents in ws1 and ws2, each in its own window from `pdv browser`, each drives only the tabs it opened; both work at the same moment |
-| Starts are unchanged | the parity harness passes on a slot, and `./manage.sh run-devenv` gives the same container as before |
+| What | How | State |
+|---|---|---|
+| The browser is one command | `pdv browser --ws 1` on a machine that never ran it: after one click on **Add to Chrome**, ws1's relay lists the browser as connected with nothing typed; a second run opens ws1's Penpot in the same window and asks for nothing; the developer's own Chrome profiles are unchanged | live on ws5, 2026-12-21: one click, `paired`, Penpot opened; the second run printed one line and opened Penpot |
+| A fresh profile gets past the certificate | with B6 working, the new window opens Penpot with no warning; without it, the agent's first tab stops on Chrome's warning, the agent hands it over, and after Proceed and a login it goes on | B6 works on Chrome 159: headless, ws5 loaded with the flag and failed without it, badssl.com's self-signed certificate still failed with it; in the window, browse opened ws5's login page with status 200 |
+| An agent in the container drives your browser | opencode in ws1, through `pdv browser --ws 1`'s window: it opens ws1's Penpot in a background tab, logs in after you take over and hand the tab back, opens a file and edits a shape; the screenshot shows the shapes | browse's tools from the container, in that window, as in spike 0.33; `claude mcp list` in ws5 shows browse. Open: an agent session in the container, which needs the agent's credentials there |
+| A suite runs end to end | given a short user-level test suite for a pull request, the agent runs every case with the B7 skill and reports each as passed or failed, with a screenshot for each failure | open; Claude lists `pdv:pr-tests` |
+| Two workspaces keep their tabs apart | agents in ws1 and ws2, each in its own window from `pdv browser`, each drives only the tabs it opened; both work at the same moment | spike 0.33 showed two profiles on two relays at once; through `pdv browser`, open |
+| Starts are unchanged | the parity harness passes on a slot, and `./manage.sh run-devenv` gives the same container as before | `devenv-parity check --cmd pdv --ws 5` passes with no configuration; manage.sh never adds the file |
 
 ## Migration and rollback
 

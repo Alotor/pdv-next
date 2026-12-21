@@ -3943,11 +3943,26 @@ execution plan for 4E.1 and 4E.5 is `new-devenv-browser.md` (D73).
 | A suite runs end to end | given a short user-level test suite for a pull request, the agent runs every case and reports each as passed or failed, with a screenshot for each failure |
 | Two workspaces keep their tabs apart | agents in ws1 and ws2, each paired through its own relay port with its own profile of the developer's browser, each drives only the tabs it opened; both work at the same moment |
 | The browser is one command | `pdv browser --ws 1` on a machine that never ran it: after one click on **Add to Chrome**, ws1's relay lists the browser as connected with nothing typed; a second run opens ws1's Penpot in the same window and asks for nothing; the developer's own Chrome profiles are unchanged |
-| A fresh profile gets past the certificate | in a profile that never opened the workspace, the agent's first tab stops on Chrome's warning, the agent hands it over, and after Proceed and a login it goes on |
+| A fresh profile gets past the certificate | `pdv browser`'s window, on a folder that never opened the workspace, loads Penpot with no warning; another site's self-signed certificate still warns. Without the flag, the agent's first tab stops on Chrome's warning and the agent hands it over |
 | The browser service renders Penpot | `pdv svc ensure browser`, open a file: the screenshot shows the shapes, so WebGL2 works without a GPU |
 | Each workspace has its own browser | two workspaces, two debugging ports, and an agent in each drives only its own |
 | A headless browser can be watched | `chrome://inspect` on the debugging port shows the page live and accepts a click |
 | A failed visual test can be inspected | `test e2e` with a test made to fail prints a URL; the page shows expected, actual and diff, and the trace opens |
+
+**Where it stands** (D73). 4E.1 and 4E.5 are in pdv, after the plan
+`new-devenv-browser.md`: every start publishes the relay's port
+(parity checked on ws5), and `pdv browser` installs browse, adds it to
+the container's agents, opens a Chrome folder of the workspace's own and
+pairs it by link. Live on ws5 (2026-12-21): one click on **Add to
+Chrome**, the pairing with nothing typed, a folder that never opened
+Penpot loaded it with no certificate warning, a second run only opened
+Penpot, and Claude Code in the container listed browse among its MCP
+servers; the system suite's `browse` step passes. Open: an agent session
+in the container driving the window (it needs the agent's credentials
+there), a pull request's suite run with the `pr-tests` skill, and two
+workspaces through `pdv browser` at once (the spike showed two profiles
+and two relays working together). 4E.2 to 4E.4 wait for spikes 0.24 to
+0.26.
 
 #### 4F — Deeper frontend work (spikes)
 
