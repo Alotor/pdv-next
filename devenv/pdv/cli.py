@@ -33,7 +33,7 @@ GROUPS = {
 }
 
 # Top-level words in the order the help lists them.
-TOP_ORDER = ["status", "ws", "svc", "wt", "test", "jobs", "report", "agent", "serve", "image", "config", "profiles"]
+TOP_ORDER = ["status", "ws", "svc", "wt", "test", "jobs", "report", "agent", "browser", "serve", "image", "config", "profiles"]
 
 
 class Parser(argparse.ArgumentParser):
