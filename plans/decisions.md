@@ -2178,7 +2178,7 @@ The three spikes before items 4E.2 to 4E.4 answered yes, on ws5, by
 hand. The design of section 5.13 stands, with these settings:
 
 - **The browser is the image's Chrome for Testing, headless, with
-  `--disable-dev-shm-usage`.** It draws Penpot's wasm canvas with WebGL2
+  `--disable-dev-shm-usage` and a window size** (`1440,900`). It draws Penpot's wasm canvas with WebGL2
   on SwiftShader, with no GPU flag and no virtual display. It trusts the
   workspace's certificate by its key, as `pdv browser`'s window does
   (D73).
@@ -2200,7 +2200,10 @@ ignores `--remote-debugging-address` and listens on loopback, where a
 published port does not reach; it takes a `Host` of `localhost` or an
 IP with any port and builds its WebSocket links from it, so a plain TCP
 forward with the same number on both sides gave working links, a
-screencast and input from the host. The trace viewer needs a service
+screencast and input from the host, and `chrome://inspect` in the
+developer's Chrome showed the page live and passed a click. With no
+window size a headless page is 780×437, and the onboarding dialog's
+button was out of reach. The trace viewer needs a service
 worker, which Chrome refuses over HTTPS when it does not trust the
 certificate, and allows on `http://localhost`. Memory: 0.5 GiB started,
 2.1 GiB with one Penpot file open.

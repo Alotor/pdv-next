@@ -88,7 +88,13 @@ is from a fresh profile, one tab, processes listed once.
   and a double click (`Input.dispatchMouseEvent`) reached the page: it
   landed on the onboarding dialog and selected its first word
   (`2-driven-from-host.png`).
-- Not done: `chrome://inspect` itself in the developer's Chrome.
+- `chrome://inspect` in the developer's Chrome, with `localhost:59222`
+  added under Configure: the tab was listed, **inspect** showed it live,
+  and a click on an answer of the onboarding dialog reached the page
+  (read back over CDP: `work` checked). The dialog's **Next** was out of
+  reach: a tab of a headless Chrome started with no size has a 780×437
+  page, too small for Penpot. The service gives the browser a window
+  size (`--window-size=1440,900`).
 
 ## 0.26: the HTML report under a sub-path
 

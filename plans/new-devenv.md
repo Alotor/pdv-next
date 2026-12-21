@@ -2196,6 +2196,8 @@ How it runs (spikes 0.24 and 0.25, D74):
    does (D73).
 4. `--disable-dev-shm-usage`: the container's `/dev/shm` is 64 MiB, too
    small for Chrome's shared memory.
+5. `--window-size=1440,900`: with no size a headless page is 780×437,
+   and Penpot's dialogs do not fit.
 
 **Seeing a headless browser**
 
@@ -4649,9 +4651,12 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   with any port and builds its WebSocket links from it, so no header is
   rewritten when the published port has the same number on both sides.
   From the host, with only that port, a client opened a tab, received a
-  screencast (224 frames in 12 s) and clicked in the page. The image's
-  nginx cannot do the forward: its `stream` module is not installed.
-  `chrome://inspect` itself, in the developer's Chrome, was not tried.
+  screencast (224 frames in 12 s) and clicked in the page; in the
+  developer's Chrome, `chrome://inspect` listed the tab, showed it live
+  and passed a click to it. A headless Chrome started with no size gives
+  its pages 780×437, too small for Penpot's dialogs: the service sets a
+  window size. The image's nginx cannot do the forward: its `stream`
+  module is not installed.
 - **0.26: yes, over HTTP for any browser** (2026-12-21, D74). A real
   visual test of the `default` project, made to fail, with the HTML
   reporter; its folder served by one `location ... alias` line in the
