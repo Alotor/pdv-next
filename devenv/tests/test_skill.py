@@ -19,9 +19,19 @@ def pdv_lines(markdown: str) -> list[str]:
 
 class SkillTest(unittest.TestCase):
     def test_the_skill_names_only_commands_and_flags_pdv_has(self):
-        _, parsers = cli.build_parser(cli.discover())
         lines = pdv_lines(skill.text())
         self.assertGreater(len(lines), 15)
+        self.check_lines(lines)
+
+    def test_the_pr_tests_skill_names_only_commands_and_flags_pdv_has(self):
+        text = skill.text(skill=skill.PR_TESTS)
+        self.assertTrue(text.startswith("---\nname: pr-tests\ndescription: "))
+        lines = pdv_lines(text)
+        self.assertGreater(len(lines), 2)
+        self.check_lines(lines)
+
+    def check_lines(self, lines):
+        _, parsers = cli.build_parser(cli.discover())
         for line in lines:
             words = shlex.split(line)[1:]
             if words[:1] in (["<command>"], ["help"]):
@@ -47,12 +57,14 @@ class SkillTest(unittest.TestCase):
 
     def test_it_travels_with_pdvs_copy(self):
         self.assertIn(skill.SKILL, selfcopy.files())
+        self.assertIn(skill.PR_TESTS, selfcopy.files())
         self.assertIn(skill.PLUGIN / ".claude-plugin/plugin.json", selfcopy.files())
 
     def test_help_agents_prints_it_as_markdown(self):
         status, out, _ = Sandbox().run(FakeRunner(), "help", "agents")
         self.assertEqual(status, 0)
         self.assertTrue(out.startswith("# Working in a Penpot workspace that pdv runs"))
+        self.assertIn("# Testing a pull request in the browser", out)
         self.assertNotIn("description:", out)
 
 

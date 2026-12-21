@@ -215,6 +215,39 @@ class BrowserTest(unittest.TestCase):
         self.assertIn("no agent installed in the container", out)
 
 
+class WsStatusTest(unittest.TestCase):
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def state(self, container):
+        from pdv.context import from_environ
+        from pathlib import Path
+        ctx = from_environ({**self.box.env, "PDV_IN_CONTAINER": "0"}, Path("."))
+        ctx.run = container.r
+        ws = browse.Workspace("ws1", CONTAINER, 19991, "https://localhost:13449")
+        return browse.relay_state(ctx, ws)
+
+    def test_the_relay_states(self):
+        self.assertEqual(self.state(Container(published=False)), "unpublished")
+        self.assertEqual(self.state(Container(paired=True)), "paired")
+        self.assertEqual(self.state(Container()), "not paired")
+        missing = Container()
+        missing.r.rules.insert(0, (in_script("NOT-INSTALLED"), Result(0, "NOT-INSTALLED\n")))
+        self.assertEqual(self.state(missing), "not installed")
+
+    def test_the_address_and_the_relay_follow_the_memory_line(self):
+        from pdv.commands import ws_status
+        text = "[ws2]  running  main\n  memory  100 MiB\n  frontend  ready\n"
+        out = ws_status.with_access(text, {"url": "https://localhost:23449",
+                                           "browse": {"port": 19992, "state": "not paired"}})
+        self.assertEqual(out.splitlines()[2:4], [
+            "  penpot   https://localhost:23449",
+            "  browser  relay 127.0.0.1:19992, no browser paired; `pdv browser --ws 2` pairs one"])
+        self.assertEqual(out.splitlines()[4], "  frontend  ready")
+        self.assertEqual(ws_status.with_access(text, None), text)
+
+
 class PiecesTest(unittest.TestCase):
     def test_the_pairing_link_is_the_one_browse_install_opens(self):
         self.assertEqual(browse.pairing_link("AB12-CD34", 19993),

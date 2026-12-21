@@ -129,6 +129,16 @@ def paired(ctx, ws: Workspace) -> bool:
     return r.ok and _lists_a_browser(r.stdout)
 
 
+def relay_state(ctx, ws: Workspace) -> str:
+    """`unpublished`, `not installed`, `not paired` or `paired`, for `pdv ws status`."""
+    if not ctx.docker.publishes(ws.container, ws.port):
+        return "unpublished"
+    r = exec_in(ctx, ws, f"if [ -x {BIN} ]; then {BIN} pair --list; else echo NOT-INSTALLED; fi")
+    if "NOT-INSTALLED" in r.stdout:
+        return "not installed"
+    return "paired" if r.ok and _lists_a_browser(r.stdout) else "not paired"
+
+
 def _lists_a_browser(text: str) -> bool:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return bool(lines) and not any(line.lower().startswith("no ") for line in lines)

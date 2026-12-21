@@ -106,6 +106,15 @@ pdv jobs 40
 A save that seems to vanish leaves a `process-webhook-event` row that
 reaches `completed` seconds later; a failed job carries its error.
 
+## Penpot in the browser
+
+The workspace's Chrome window is the developer's, set up by `pdv browser`
+on the host; an agent in the container drives it with browse's tools.
+`pdv ws status` (host) shows Penpot's address and whether a browser is
+paired. Do not install or pair browse yourself: when no browser is
+connected, ask the developer to run `pdv browser`. To test a pull request
+as a user would, follow the `pr-tests` skill (also in `pdv help agents`).
+
 ## Something is broken
 
 - `pdv status` (host) shows every workspace and the shared infra.

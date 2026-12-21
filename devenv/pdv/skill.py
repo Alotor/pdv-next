@@ -22,17 +22,19 @@ from . import devenv_dir, selfcopy
 # Relative to pdv's code (devenv/): the plugin, and the skill inside it.
 PLUGIN = Path("pdv") / "agents"
 SKILL = PLUGIN / "skills" / "pdv" / "SKILL.md"
+# Testing a pull request in the browser with browse (item 4E.1, D73).
+PR_TESTS = PLUGIN / "skills" / "pr-tests" / "SKILL.md"
 # The configuration opencode is given in place of the MCP file alone.
 OPENCODE_CONFIG = Path(".devenv") / "run" / "opencode.json"
 
 
-def text(code: Path = selfcopy.CODE) -> str:
-    return (code / SKILL).read_text()
+def text(code: Path = selfcopy.CODE, skill: Path = SKILL) -> str:
+    return (code / skill).read_text()
 
 
-def body(code: Path = selfcopy.CODE) -> str:
-    """The skill without its front matter: Markdown any agent can read."""
-    return re.sub(r"\A---\n.*?\n---\n+", "", text(code), flags=re.S)
+def body(code: Path = selfcopy.CODE, skill: Path = SKILL) -> str:
+    """A skill without its front matter: Markdown any agent can read."""
+    return re.sub(r"\A---\n.*?\n---\n+", "", text(code, skill), flags=re.S)
 
 
 def in_checkout(workspace: Path) -> Path:

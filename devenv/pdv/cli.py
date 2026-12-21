@@ -136,6 +136,8 @@ def show_help(parsers: dict[tuple[str, ...], Parser], words: list[str]) -> int:
     if words == ["agents"]:
         from . import skill
         print(skill.body(), end="")
+        print("\n---\n")
+        print(skill.body(skill=skill.PR_TESTS), end="")
         return 0
     path: tuple[str, ...] = ()
     for word in words:
