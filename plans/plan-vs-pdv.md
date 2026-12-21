@@ -107,7 +107,7 @@ plan has read, or when the plan changes a row below.
 | Seed data from files | Profiles in a private fixture repository; bundles, generators, `bundle save` | Seed sets, kept for later (`new-devenv-later.md`, section 6) | `ref/pdv` only for now (D10) |
 | A changed seed | Rebuilds the database | Warns; `force_db_reset` in the set asks for the rebuild | Differs (D7) |
 | Checking files | `seed verify` over the seeded files | `pdv db verify` over every file (item 4C.5) | Taken, widened (D9) |
-| Session per workspace | None | Distinct host names or a browser profile per workspace, decided in phase 3 | Plan only |
+| Session per workspace | None | A browser profile per workspace, decided in phase 3 (D65); distinct host names revisited with 4C | Plan only |
 
 ## Agents and tests
 
@@ -131,4 +131,4 @@ plan has read, or when the plan changes a row below.
 | Area | `ref/pdv` | The plan | Status |
 |---|---|---|---|
 | Parity harness | `test/parity.sh`: offline against the checkout's `start-tmux.sh`, and its tools against a stub `docker`; live against `run-devenv` | Moved into Penpot in phase 1, comparing with a recording, adapted from `0ca38d7` or later without `ref/pdv`'s database-naming checks; both `pdv ws start` and `./manage.sh run-devenv` are checked against it | Taken, adapted |
-| Rootful and rootless | Its author runs rootless | Every phase tested on both; phase 2's rootless checks run in phase 3 (D40) | Same goal |
+| Rootful and rootless | Its author runs rootless | Every phase tested on both; phases 2 and 3's rootless checks run in phase 5 (D40, D67) | Same goal |
