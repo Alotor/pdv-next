@@ -2223,3 +2223,49 @@ certificate, and allows on `http://localhost`. Memory: 0.5 GiB started,
 - A Docker `shm_size` for the container: it changes every start of every
   workspace for a service that is off by default; the flag is the
   browser's own.
+
+## D75. Phase 4E's second execution plan: the browser's port, the report's folder
+
+Date: 2026-12-21. Where: `new-devenv-browser-service.md`;
+`new-devenv.md`, section 5.13 and phase 4E.
+
+Items 4E.2 to 4E.4 get their execution plan, on the settings of D74:
+
+- **The debugging port is `9223 + 10000·N`, published on loopback on
+  every start pdv makes, at the same number inside.** Chrome stays on
+  `127.0.0.1:9222` in the container, and a forwarder of pdv's, run by
+  the service, listens on the published number.
+- **`pdv agent` points a host agent's Playwright entry at that port
+  while the service is ready**, in the files and options it generates;
+  otherwise the entry stays on the developer's own Chrome at 9222.
+- **The screenshot needs the service running**; it does not start it.
+- **The report goes to the workspace checkout's
+  `.devenv/run/playwright-report/`**, served by a `location` pdv adds
+  to the container's nginx when it is missing, and printed with the
+  plain HTTP port's address.
+- **`test e2e` is a module of `pdv test`**: Penpot's setup and lock,
+  the `list`, `html` and `json` reporters, the frontend ensured in
+  whatever mode it runs.
+
+**Why.** Section 5.13 named 9222 for ws0, but 9222 on the host is the
+Chrome developers start by hand for Penpot's shared Playwright entry:
+a publish there fails ws0's start while that Chrome runs, and would
+silently swap it for the headless one otherwise. 9223 keeps every
+workspace on the `10000·N` scheme up to ws5, the last slot. Chrome
+listening on 9222 inside means agents in the container need no
+configuration: Penpot's entry already names it. Publishing on every
+start, as for browse's relay (D73), costs nothing until the service
+runs and saves a recreate. A fixed report folder does not depend on
+which checkout `pdv serve` selected or which worktree ran the tests.
+
+**Left out.**
+- Publishing the port only when the service starts: a running
+  container cannot gain a port without a recreate.
+- Penpot's `frontend/playwright-report/` as the folder: nginx would need
+  to follow the served checkout, and a worktree's run would not show.
+- An nginx `include` of pdv's for the location: the image's
+  configuration has none at server level other than the served
+  checkout's file, which `select-worktree` rewrites whole.
+- The screenshot through the frontend's Playwright: it exists only
+  after the frontend's setup; Node 22 speaks CDP with what it has.
+

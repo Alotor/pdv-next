@@ -2164,11 +2164,13 @@ inspection when the developer's browser is not wanted.
 - `pdv svc ensure browser` starts it with `--remote-debugging-port`, its own
   profile directory, and `--headless=new` (the full browser without a
   window).
-- One debugging port per workspace (9222 for ws0, 19222 for ws1, …),
-  in place of today's fixed 9222 in the generated Playwright MCP
-  configuration.
-- A developer who prefers their own Chrome can start it by hand on that
-  port; Playwright MCP does not care which browser answers.
+- One debugging port per workspace on the host, `9223 + 10000·N`
+  (9223 for ws0, 19223 for ws1, …), published on every start; inside
+  the container Chrome stays on `127.0.0.1:9222`, where Penpot's shared
+  Playwright MCP entry looks. `pdv agent` points a host agent's entry at
+  the workspace's port while the service runs (D75).
+- 9222 on the host stays the developer's own Chrome, started by hand,
+  as today; Playwright MCP does not care which browser answers.
 - It is off by default, and the developer starts it: it costs memory,
   and it gives full control of a browser.
 - The developer's Chrome on the host stays the default browser for an
@@ -3937,7 +3939,8 @@ Needs phase 3. Spike 0.22 first.
 First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33, answered (D72);
 4E.5 needs 4E.1; the rest needs phase 3 and spikes 0.24 to 0.26,
 answered (D74). The execution plan for 4E.1 and 4E.5 is
-`new-devenv-browser.md` (D73).
+`new-devenv-browser.md` (D73); for 4E.2 to 4E.4,
+`new-devenv-browser-service.md` (D75).
 
 | # | Change |
 |---|---|
@@ -3976,7 +3979,8 @@ in the container driving the window (it needs the agent's credentials
 there), a pull request's suite run with the `pr-tests` skill, and two
 workspaces through `pdv browser` at once (the spike showed two profiles
 and two relays working together). Spikes 0.24 to 0.26 answered yes
-(D74); 4E.2 to 4E.4 need their execution plan.
+(D74); 4E.2 to 4E.4 have their execution plan,
+`new-devenv-browser-service.md` (D75).
 
 #### 4F — Deeper frontend work (spikes)
 
@@ -4230,7 +4234,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shared infra | Started for a workspace with a local backend; stopped by the `pdv ws stop` that leaves no running workspace needing it. |
 | Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A); Penpot has done that. |
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
-| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). Every start publishes the relay's port; `pdv browser` installs browse in the home volume until the image has it, and sets up the profile and the pairing (D73). The `browser` service is the image's Chrome for Testing, headless, drawing in software, with its debugging port forwarded to the published number by a small process in the container; the e2e report is served under `/playwright-report/` and opened over the plain HTTP port (spikes 0.24–0.26, D74). |
+| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). Every start publishes the relay's port; `pdv browser` installs browse in the home volume until the image has it, and sets up the profile and the pairing (D73). The `browser` service is the image's Chrome for Testing, headless, drawing in software, with its debugging port, `9223 + 10000·N`, forwarded to the published number by a small process in the container; the e2e report is served under `/playwright-report/` from the checkout's `.devenv/run/` and opened over the plain HTTP port (spikes 0.24–0.26, D74, D75). |
 | Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree keeps working. |
 | Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |

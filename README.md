@@ -115,6 +115,7 @@ files are split out of it and refer to its section numbers.
 | [`new-devenv-test.md`](plans/new-devenv-test.md) | Execution plan for phase 4A's `test` command (items 4A.1, 4A.2) |
 | [`new-devenv-agents.md`](plans/new-devenv-agents.md) | Execution plan for the rest of phase 4A: new slots, starts for an agent, the agents' skill, `jobs`, `report` |
 | [`new-devenv-browser.md`](plans/new-devenv-browser.md) | Execution plan for phase 4E's browse items: browse for agents in the container, `pdv browser` (items 4E.1, 4E.5) |
+| [`new-devenv-browser-service.md`](plans/new-devenv-browser-service.md) | Execution plan for the rest of phase 4E: the headless `browser` service, its screenshot, `pdv test e2e` with its report (items 4E.2 to 4E.4) |
 | [`new-devenv-gateway.md`](plans/new-devenv-gateway.md) | The MCP gateway, a separate proposal off the roadmap |
 | [`new-devenv-later.md`](plans/new-devenv-later.md) | Designs kept for later |
 | [`decisions.md`](plans/decisions.md) | The decision log, with the reasons and the options left out |

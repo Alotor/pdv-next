@@ -4,8 +4,8 @@ Execution plan for items 4E.1 and 4E.5 of `new-devenv.md` (section 7,
 phase 4E). The design is section 5.13; the decisions are D25, D65, D72
 and D73 in `decisions.md`; spike 0.33 is the ground it stands on
 (`measurements/2026-12-21/browse-spike/`). Items 4E.2 to 4E.4, the
-headless `browser` service, its screenshot and `test e2e`, wait for
-spikes 0.24 to 0.26 and get their own plan.
+headless `browser` service, its screenshot and `test e2e`, are
+`new-devenv-browser-service.md`.
 
 ## Outcome
 
@@ -89,4 +89,4 @@ until removed by hand.
   the port is the same on both ends, so `ssh -L P:localhost:P` keeps
   the pairing proof; written up with remote control
   (`new-devenv-later.md`).
-- Items 4E.2 to 4E.4, after spikes 0.24 to 0.26.
+- Items 4E.2 to 4E.4: `new-devenv-browser-service.md`.
