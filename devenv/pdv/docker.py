@@ -193,6 +193,9 @@ class Docker:
                 return source
         return None
 
+    def volume_exists(self, name: str) -> bool:
+        return self._capture("volume", "inspect", "--format", "{{.Name}}", name).ok
+
     def update_memory(self, container: str, size: str) -> Result:
         """Set the container's memory limit (`docker update --memory`).
 

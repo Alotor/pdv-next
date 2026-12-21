@@ -4,12 +4,19 @@ import argparse
 import shutil
 from pathlib import Path
 
-from .. import agents, config_js, services
+from .. import agents, config_js, confirm, services, skill, slots
 from ..agents import MERGE_SCRIPT
 from ..cli import hint
-from ..command import Command, PdvError, add_ws
+from ..command import Command, PdvError
 from ..shell import DockerShell
+from . import ws_start
 from .ws_exec import CHECKOUT_MOUNT, strip_separator
+
+# The profile a workspace started for an agent gets, unless --profile names another (section 5.8).
+AGENT_PROFILE = "agent"
+# The options pdv agent takes right after the client too: those with a value, then the switches.
+_VALUED = ("--ws", "--bin", "--profile")
+_SWITCHES = ("--yes",)
 
 # client: (executable, the file it reads, relative to the workspace)
 CLIENTS = {
@@ -21,7 +28,13 @@ CLIENTS = {
 
 
 def arguments(parser):
-    add_ws(parser)
+    parser.add_argument("--ws", metavar="N",
+                        help="the workspace; `new` takes a slot never used. A workspace that is down is "
+                             "started first, after you confirm. Default: the copy pdv runs from, or 0")
+    parser.add_argument("--profile", metavar="NAME",
+                        help=f"the profile a workspace started for the agent gets (default: {AGENT_PROFILE})")
+    parser.add_argument("--yes", action="store_true",
+                        help="answer yes to the confirmation before a start, as a script must")
     parser.add_argument("--bin", metavar="EXE", help="run EXE in place of the client's own executable")
     # One remainder for the client and its arguments, so a `--` among them reaches the client
     # on every Python version.
@@ -30,7 +43,7 @@ def arguments(parser):
 
 
 def client_and_args(args) -> tuple[str, list[str]]:
-    """The client, and its arguments once --ws and --bin given right after it are taken."""
+    """The client, and its arguments once pdv's own options given right after it are taken."""
     words = strip_separator(list(args.words))
     if not words:
         raise PdvError(f"agent needs a client: one of {', '.join(CLIENTS)}", 2)
@@ -39,8 +52,12 @@ def client_and_args(args) -> tuple[str, list[str]]:
         raise PdvError(f"unknown client '{client}' (one of {', '.join(CLIENTS)}){hint(client, list(CLIENTS))}", 2)
     while rest:
         word = rest[0]
+        if word in _SWITCHES:
+            setattr(args, word[2:], True)
+            rest = rest[1:]
+            continue
         key, eq, value = word.partition("=")
-        if key not in ("--ws", "--bin"):
+        if key not in _VALUED:
             break
         if not eq:
             if len(rest) < 2:
@@ -88,20 +105,48 @@ def mcp_flag_note(inst, workspace: Path) -> None:
               "connects a file to the agent is hidden; add the word to it and reload the page.")
 
 
+def start_args(args, n: int | None = None):
+    """The `pdv ws start` options of a start made for the agent: its profile, with mcp and serena."""
+    parser = argparse.ArgumentParser(add_help=False)
+    ws_start.arguments(parser)
+    words = ["--profile", args.profile or AGENT_PROFILE, "--agentic"]
+    if n is not None:
+        words += ["--ws", str(n)]
+    if args.yes:
+        words.append("--yes")
+    return parser.parse_args(words)
+
+
+def start_for(ctx, args, client: str) -> int:
+    """Start the workspace the agent asked for when it is down, or a new one, after the developer's yes."""
+    if slots.is_new(args.ws):
+        start = start_args(args)
+        n = ws_start.claim_new_slot(ctx, start, f" for {client}")
+    else:
+        n = ctx.ws(args.ws)
+        inst = ctx.instance(n)
+        if ctx.docker.state(inst.container) == "running":
+            return n
+        start = start_args(args, n)
+        confirm.ask(f"[{inst.name}] is not running.\n" + ws_start.start_summary(ctx, start, n, f" for {client}"),
+                    args.yes)
+    start.ws = str(n)
+    status = ws_start.run(ctx, start)
+    if status:
+        raise PdvError(f"[ws{n}] did not start", status)
+    return n
+
+
 def run(ctx, args):
     client, passthrough = client_and_args(args)
-    n = ctx.ws(args.ws)
-    inst = ctx.instance(n)
-    flag = "" if n == 0 else f" --ws {n}"
-    if ctx.docker.state(inst.container) != "running":
-        raise PdvError(f"[{inst.name}] is not running; its MCP servers exist only while it runs. "
-                       f"Start it with `pdv ws start{flag} --agentic`")
-    workspace = Path(ctx.docker.mount_source(inst.container, CHECKOUT_MOUNT) or inst.source_path)
-
-    exe, config = CLIENTS[client]
-    exe = args.bin or exe
+    exe = args.bin or CLIENTS[client][0]
     if not shutil.which(exe, path=ctx.environ.get("PATH")):
         raise PdvError(f"'{exe}' is not on the PATH; install it, or name another with --bin")
+    n = start_for(ctx, args, client)
+    inst = ctx.instance(n)
+    workspace = Path(ctx.docker.mount_source(inst.container, CHECKOUT_MOUNT) or inst.source_path)
+
+    config = CLIENTS[client][1]
     # Written at each run, from the workspace's own ports, whatever its start was.
     agents.write_mcp_configs(ctx, ctx.run, inst, workspace)
     if not (workspace / config).is_file():
@@ -117,18 +162,22 @@ def run(ctx, args):
     env = dict(ctx.environ)
     for key in ("PDV_CHECKOUT", "PDV_FOUND_BY", "PDV_DEVENV_DIR"):
         env.pop(key, None)
+    # pdv's skill (4A.4, D68), from pdv's copy in the checkout, by each client's own option.
     if client == "claude":
         # One value with =: Claude's --mcp-config takes several, and would take a prompt after it.
-        argv = [exe, f"--mcp-config={configured}", *passthrough]
+        argv = [exe, f"--mcp-config={configured}", f"--plugin-dir={skill.plugin_dir(workspace)}", *passthrough]
     elif client == "opencode":
         argv = [exe, *passthrough]
-        env["OPENCODE_CONFIG"] = configured
+        given = skill.opencode_config(workspace, workspace / config)
+        env["OPENCODE_CONFIG"] = (str(given.relative_to(workspace)) if cwd == workspace else str(given))
     elif client == "vscode":
         argv = [exe, str(cwd), *passthrough]
+        print(f"[{inst.name}] note: VS Code takes no skill by an option; `pdv help agents` prints pdv's "
+              "guidance for its agent.")
     else:
         env["PENPOT_MCP_PORT"] = str(inst.ports.mcp)
         env["SERENA_MCP_PORT"] = str(inst.ports.serena)
-        argv = [exe, *codex_overrides(ctx, workspace, env), *passthrough]
+        argv = [exe, *codex_overrides(ctx, workspace, env), *skill.codex_option(workspace), *passthrough]
     ctx.run.exec(argv, env=env, cwd=cwd)
     return 0
 
@@ -138,9 +187,13 @@ COMMAND = Command(
     summary="run a coding agent against a workspace's MCP servers",
     description="Run a coding agent on the host, in the workspace's checkout, with the workspace's\n"
                 "Penpot and Serena MCP servers: claude, opencode, vscode or codex. What follows the\n"
-                "client goes to it. The workspace must be running; pdv writes the clients' MCP\n"
-                "files and starts its mcp and serena services when they are not ready.\n\n"
+                "client goes to it. pdv writes the clients' MCP files and starts the mcp and serena\n"
+                "services when they are not ready.\n\n"
+                "A workspace that is down is started first, with the agent profile (--profile names\n"
+                "another), and --ws new takes a slot never used; both say what the start costs and\n"
+                "ask first. With no terminal they start nothing; --yes answers for a script.\n\n"
                 "  pdv agent claude --ws 1\n"
+                "  pdv agent claude --ws new\n"
                 "  pdv agent --bin claude-alt claude -- --continue",
     run=run,
     arguments=arguments,

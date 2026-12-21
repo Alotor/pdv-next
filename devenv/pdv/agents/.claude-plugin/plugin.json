@@ -1,0 +1,5 @@
+{
+  "name": "pdv",
+  "description": "How to work in a Penpot devenv workspace that pdv runs: services, tests, commands in the container, worktrees.",
+  "version": "1.0.0"
+}

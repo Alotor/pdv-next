@@ -2828,6 +2828,7 @@ refused the same way.
 | `--repo PATH` | the checkout to act on, when not the one of the current directory (section 5.2) | phase 2 |
 | `--json` | machine-readable output, on `pdv svc status`, `pdv ws list`, `test`, `config`, `db status`, `du`, `profiles list` | phase 3, and with each command after |
 | `-h`, `--help`; `pdv help [COMMAND]`; `pdv` alone | usage | phase 2 |
+| `pdv help agents` | pdv's guidance for coding agents, as Markdown (D68) | phase 4A |
 
 **The devenv image**
 
@@ -2930,8 +2931,8 @@ All of them take `--ws N` on the host and none inside the container.
 | `db verify` | opens every file with the branch's code | phase 4C |
 | `db drop` | `NAME`; refuses a database in use | phase 4C |
 | `db clone` | `--as NAME` | after 4C, when its checks are designed (section 5.14) |
-| `jobs` | a count; recent backend tasks of the workspace's tenant | phase 4A |
-| `report` | bug-report checklist with container and tenant filled in | phase 4A |
+| `jobs` | a count, `--json`; recent backend tasks of the workspace's tenant, from the host or inside the container | phase 4A |
+| `report` | bug-report checklist with container, tenant, database, branch and commit filled in; placeholders when the workspace is down | phase 4A |
 
 **Environment variables**
 
@@ -3267,7 +3268,7 @@ measured). From: phase 3.
 | Odd behaviour after a branch switch | `pdv svc status` for stale dependencies; if it persists, `pdv svc restart frontend --clean` |
 | Logged out of one workspace when using another | separate browser profiles per workspace (section 5.15) |
 | The disk is full | `pdv du`, `clean <category>` |
-| Reporting a bug | `pdv report`, if the command is kept (section 8) |
+| Reporting a bug | `pdv report` |
 
 From: phases 0 to 4.
 
@@ -3739,9 +3740,28 @@ Needs phase 3.
 | 4A.1 | `test` for `frontend`, `common`, `exporter` and `backend`: dispatch per module, each module's shadow-cljs server reused when it runs (the exporter's nREPL port read from its file), heap limit, `enable-backend-asserts`, locks and `max_parallel`; full-suite and cold backend runs under `scripts/run-isolated`; `scripts/ci` calls it for those four |
 | 4A.2 | `testjvm` service on Penpot's `backend/scripts/test-repl`, used by `test backend --focus`; `ref/pdv`'s kaocha selection, exit statuses, restart check and idle exit added to the script, one pull request each (section 5.16) |
 | 4A.3 | `pdv ws start --ws new`, `pdv agent --ws N` starting a stopped workspace, `--ws new`, the confirmation and `--yes`, the slot rules of section 5.8 |
-| 4A.4 | What agents learn of pdv's tools (D68). One skill, `devenv/pdv/agents/pdv/SKILL.md` in the Agent Skills format that Claude Code, opencode and Codex read, with `ref/pdv`'s `skills/pdv/SKILL.md` as the model for its recipes: when to use `pdv svc ensure`, `svc status`, `svc logs`, `test`, `pdv ws exec`, `pdv wt` and `jobs`, and what not to do (start a JVM or a watcher of its own, `docker exec`, a worktree outside `pdv wt`). It stays short and sends the agent to `pdv <command> --help` for the options, so it does not restate them. It travels with pdv's copy in the checkout's `.devenv/pdv/` (D64), ignored by git, so it is in reach on the host and in the container. `pdv agent` hands it to each client by that client's own option for an extra skill or instruction file, which the execution plan settles per client, and never by writing into Penpot's tracked `AGENTS.md`, `.agents/skills/` or `.serena/memories/`, or the developer's own agent configuration. `pdv help agents` prints the same text as Markdown, for an agent started another way or one without skills. Penpot's `mem:devenv/core` and `agentic-devenv.md` get a line that points to it in phase 5, with item 3.9 |
+| 4A.4 | What agents learn of pdv's tools (D68). One skill, `devenv/pdv/agents/skills/pdv/SKILL.md` in the Agent Skills format, inside a Claude Code plugin (D71), that Claude Code, opencode and Codex read, with `ref/pdv`'s `skills/pdv/SKILL.md` as the model for its recipes: when to use `pdv svc ensure`, `svc status`, `svc logs`, `test`, `pdv ws exec`, `pdv wt` and `jobs`, and what not to do (start a JVM or a watcher of its own, `docker exec`, a worktree outside `pdv wt`). It stays short and sends the agent to `pdv <command> --help` for the options, so it does not restate them. It travels with pdv's copy in the checkout's `.devenv/pdv/` (D64), ignored by git, so it is in reach on the host and in the container. `pdv agent` hands it to each client by that client's own option for an extra skill or instruction file, which the execution plan settles per client, and never by writing into Penpot's tracked `AGENTS.md`, `.agents/skills/` or `.serena/memories/`, or the developer's own agent configuration. `pdv help agents` prints the same text as Markdown, for an agent started another way or one without skills. Penpot's `mem:devenv/core` and `agentic-devenv.md` get a line that points to it in phase 5, with item 3.9 |
 | 4A.5 | `jobs [count]`: the newest rows of the workspace database's `job` table for its tenant, from `ref/pdv`'s `jobs` |
 | 4A.6 | `report`: the bug-report checklist with the workspace's container, tenant and commands filled in, and placeholders when the workspace is down; from `ref/pdv`'s `bug-report` |
+
+**Where it stands** (D59, D71). Every item's code is in pdv. Their
+execution plans are `new-devenv-test.md` (4A.1, 4A.2) and
+`new-devenv-agents.md` (4A.3 to 4A.6).
+- 4A.1 and 4A.2: `pdv test` and the `testjvm` service, checked live by
+  the system suite's `tests` step at phase 3's close (2026-12-18).
+  Still open: `scripts/ci` calling `pdv test`, and `ref/pdv`'s additions
+  to Penpot's `test-repl`, which are pull requests to Penpot.
+- 4A.3: `--ws new` on `ws start` and `agent`, the confirmation, `--yes`,
+  `pdv agent` starting a workspace that is down, and the memory line of
+  every start, in unit tests. A live `--ws new` waits for a machine
+  with a slot and the memory to spare.
+- 4A.4: the skill, handed to Claude (`--plugin-dir`), opencode
+  (`instructions`) and Codex (`developer_instructions`); `pdv help
+  agents`. Live with Claude: it lists the skill and answers `pdv svc
+  restart frontend`. opencode and Codex, and the three-task check, wait
+  for a live session with each.
+- 4A.5 and 4A.6: `pdv jobs` and `pdv report`, live on ws2 and on a
+  stopped ws4 (2026-12-21).
 
 **Done when**
 

@@ -39,6 +39,7 @@ section numbers.
 |---|---|
 | `new-devenv.md` | Measurements (3), problems (4), design (5), user journeys (6), roadmap of phases 0 to 4 (7), decisions and open questions (8), spikes (9) |
 | `new-devenv-release-1.md` | Execution plan for phase 2, the first release: pdv's commands, with selective startup through `--services` |
+| `new-devenv-test.md`, `new-devenv-agents.md` | Execution plans for phase 4A: the `test` command (4A.1, 4A.2); new slots, starts for an agent, the agents' skill, `jobs` and `report` (4A.3 to 4A.6) |
 | `new-devenv-gateway.md` | The MCP gateway, a separate proposal off the roadmap |
 | `new-devenv-later.md` | Designs kept for later: remote control, status widget, scratch checkouts, branch-change automation, extras, seed sets |
 | `decisions.md` | The decision log: each decision with its reasons and the options left out |

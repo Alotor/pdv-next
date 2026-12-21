@@ -1,0 +1,115 @@
+---
+name: pdv
+description: Work in a Penpot devenv workspace that pdv runs. Covers starting, stopping and checking a service (backend, frontend, exporter, storybook and the others), reading a service's log, running the tests of backend, frontend, common or exporter, running a command inside the container, making a worktree for a side task, serving another checkout's frontend, checking that background jobs ran, and filing a devenv bug. Use it before starting a JVM, a watcher or a test run of your own, before calling docker, and when a task needs the running Penpot.
+---
+
+# Working in a Penpot workspace that pdv runs
+
+A workspace (`ws0`, `ws1`, …) is one devenv: a checkout, a container
+`penpot-devenv-wsN-main`, its ports, and a tmux session with one window
+per service. pdv runs the services; you ask pdv. `pdv <command> --help`
+lists each command's options and exit statuses, so this skill holds
+only what to reach for and what to avoid.
+
+On the host, the commands act on the workspace of the checkout you run
+them from; `--ws N` names another. Inside the container, `pdv svc`,
+`pdv test`, `pdv wt`, `pdv serve`, `pdv jobs` and `pdv report` act on
+that container's workspace, and the `ws` commands, `pdv status` and
+`pdv agent` are refused: they need Docker, which only the host has.
+
+## Never
+
+- Start a JVM, a shadow-cljs watcher, `clojure -M…`, `pnpm run watch…`
+  or a test runner of your own. The workspace already runs them, or pdv
+  starts them on demand, and each extra JVM takes 1 to 8 GiB.
+- Call `docker exec`, `docker compose` or `docker rm`. A bare `docker
+  exec` runs as root and leaves files the `penpot` user cannot write;
+  removing a container by hand loses what pdv records about it.
+- Make a git worktree, clone or copy of the repository inside the
+  checkout by hand. Use `pdv wt new`.
+- Call `(app.main/restart)` in the backend. Restart the process.
+- Stop or restart a service another session is using without saying so.
+
+## Services
+
+```sh
+pdv svc status                 # every service: stopped, starting, ready or failed; --json for a script
+pdv svc ensure backend         # start it when it is not running, and wait until it answers
+pdv svc logs backend --since 10m
+pdv svc restart frontend       # a full process restart; --clean also clears its compile cache
+pdv svc stop storybook
+```
+
+`pdv svc ensure NAME` is the one call to make before you use a service.
+It returns at once when the service is ready, and its exit status says
+what happened: 0 ready, 3 the build failed (the log tail shows the
+compile error; fix it and ensure again), 4 the service failed, 5 it
+timed out. `pdv svc status` also names the dependency files changed
+since a service started: restart it to take them.
+
+A change a reload cannot reach (a new dependency, a config value read at
+start, a component of `app.system`) needs `pdv svc restart backend`.
+
+## Tests
+
+```sh
+pdv test backend --focus backend-tests.rpc-team-test     # warm test JVM, reloads what changed
+pdv test backend --focus backend-tests.rpc-team-test/test-create-team
+pdv test frontend --focus frontend-tests.logic.groups-test
+pdv test common
+pdv test backend                                          # the whole suite, isolated: takes minutes
+```
+
+`pdv test` is the one way to run these four modules' tests. It reuses
+what runs: the warm test JVM for a focused backend run, the frontend's
+running shadow-cljs server for the frontend's tests. Read the exit
+status: 0 passed, 1 a test failed or none matched, 2 the build or the
+reload failed, 3 busy (another run in this checkout; `--wait` waits).
+`--json` adds the counts. The other modules of `scripts/ci` (`mcp`,
+`plugins`, `library`, `render-wasm`, `media-processor`) run with `pdv
+ws exec -- scripts/ci --test MODULE` from the host.
+
+## A command in the container
+
+```sh
+pdv ws exec -- pnpm --dir frontend run lint:clj
+pdv ws exec -- scripts/ci --test mcp
+```
+
+From the host, `pdv ws exec` runs the command as `penpot`, in the
+directory that matches yours. Inside the container, run it directly.
+When a build fails on a file it cannot write, `pdv svc fix-permissions`
+repairs the build and cache folders.
+
+## A side task in a worktree
+
+```sh
+pdv wt new fix-tooltip -b fix-tooltip      # <checkout>/.worktrees/fix-tooltip, on a new branch
+pdv serve fix-tooltip                      # the workspace serves its frontend, built once
+pdv serve fix-tooltip --watcher            # and rebuilds on change, with the workspace's watcher
+pdv serve penpot                           # back to the workspace's own checkout
+pdv wt rm fix-tooltip
+```
+
+A worktree shares the workspace's backend and database. Run `pdv test`
+from inside the worktree to test its code. A task that changes the
+backend, the database schema or the API needs a workspace of its own:
+ask the developer for one (`pdv ws start --ws new`, on the host).
+
+## Background jobs
+
+```sh
+pdv jobs           # the newest rows of the job table for this workspace
+pdv jobs 40
+```
+
+A save that seems to vanish leaves a `process-webhook-event` row that
+reaches `completed` seconds later; a failed job carries its error.
+
+## Something is broken
+
+- `pdv status` (host) shows every workspace and the shared infra.
+- `pdv svc status` and `pdv svc logs NAME` show a service's state and
+  why it failed.
+- `pdv report` prints the checklist for a devenv bug report, with this
+  workspace's names filled in. Paste it to the developer, or follow it.

@@ -25,6 +25,10 @@ this repository, not in Penpot (D39).
 | `pdv/stamps.py` | Each service's dependency stamp in `.devenv/run/`, taken at its start; the files changed since (section 5.6). |
 | `pdv/selfcopy.py` | pdv inside the container: its code copied into the checkout's `.devenv/pdv/`, and the link on the container's `PATH` (D64). |
 | `pdv/agents.py` | The MCP configuration files of the coding agents. |
+| `pdv/agents/` | pdv's skill for coding agents, `skills/pdv/SKILL.md`, inside a Claude Code plugin (`.claude-plugin/plugin.json`) (D68, D71). |
+| `pdv/skill.py` | The skill's text, and how each client gets it: Claude's `--plugin-dir`, opencode's `instructions`, Codex's `developer_instructions`; `pdv help agents`. |
+| `pdv/slots.py` | `--ws new`: the lowest slot never used, taken under `slots.lock` with its folder and a marker until its copy is complete (section 5.8). |
+| `pdv/confirm.py` | A start's estimated memory against the host's, in one line (D30), and the developer's yes before a start `--ws new` or `pdv agent` makes. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
 | `pdv/config.py` | The developer's `~/.config/pdv/config.toml`: profiles, flags, `[container]`, `[ws.N]`, and resolve for `pdv config`. |
 | `pdv/profiles.py` | Shipped service profiles for `ws start --profile`. |
@@ -72,7 +76,10 @@ this repository, not in Penpot (D39).
 | `pdv/commands/svc_fix_permissions.py` | `pdv svc fix-permissions` |
 | `pdv/commands/serve.py` | `pdv serve` |
 | `pdv/commands/wt_new.py`, `wt_list.py`, `wt_rm.py` | `pdv wt new`, `pdv wt list`, `pdv wt rm` |
-| `pdv/commands/agent.py` | `pdv agent` |
+| `pdv/commands/agent.py` | `pdv agent`, starting the workspace first when it is down or new |
+| `pdv/commands/test.py` | `pdv test` |
+| `pdv/commands/jobs.py` | `pdv jobs` |
+| `pdv/commands/report.py` | `pdv report` |
 | `pdv/commands/config_show.py` | `pdv config`: resolved settings and their source |
 | `pdv/commands/profiles_list.py` | `pdv profiles list` |
 | `pdv/commands/image_pull.py` | `pdv image pull` |

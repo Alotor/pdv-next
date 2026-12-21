@@ -4,9 +4,10 @@ import os
 import time
 from pathlib import Path
 
-from .. import (agents, config_env, config_js, devenv_dir, image, infra, last_start, profiles, recipes,
-               remote_backend, rootless, selfcopy, serve, services, settings, tmux, workspace, worktrees)
-from ..command import Command, PdvError, add_ws
+from .. import (agents, config_env, config_js, confirm, devenv_dir, image, infra, last_start, profiles,
+               recipes, remote_backend, rootless, selfcopy, serve, services, settings, slots, tmux, workspace,
+               worktrees)
+from ..command import Command, PdvError
 from ..config import DeveloperConfig
 from ..shell import DockerShell
 
@@ -17,7 +18,11 @@ FORWARDED_PREFIXES = ("PENPOT_DEVENV_",)
 
 
 def arguments(parser):
-    add_ws(parser)
+    parser.add_argument("--ws", metavar="N",
+                        help="the workspace to start; `new` takes a slot never used, after you confirm; "
+                             "default: the copy pdv runs from, or 0 from the main checkout")
+    parser.add_argument("--yes", action="store_true",
+                        help="answer yes to the confirmation --ws new asks for, as a script must")
     parser.add_argument("--sync", action="store_true",
                         help="copy the live repository into wsN before starting; not on ws0")
     parser.add_argument("--attach", action="store_true", help="attach to the tmux session after starting")
@@ -240,7 +245,38 @@ def check_gpu(docker) -> None:
         raise PdvError(f"--gpu needs a readable {NVIDIA_ICD}; install the host's NVIDIA Vulkan driver")
 
 
+def with_modes(selected: list[str] | None, given: dict[str, str]) -> list[str] | None:
+    """The selection as `--services` writes it, each mode with its service."""
+    return None if selected is None else [w for w in services.encode(selected, given).split(",") if w]
+
+
+def start_summary(ctx, args, n: int, what: str = "") -> str:
+    """What a start of wsN with `args` opens and what it costs, for the developer to confirm."""
+    selected, _, profile_name, given = resolve_start(args, ctx.environ, ctx.config, n)
+    words = with_modes(selected, given)
+    return confirm.summary(f"ws{n}", what, words, profile_name, confirm.estimate_mb(words, profile_name, ctx.config))
+
+
+def claim_new_slot(ctx, args, what: str = "") -> int:
+    """`--ws new`: say what the start costs, ask, then take the lowest slot never used.
+
+    `what` names who the start is for, as " for claude". Nothing is claimed before the yes.
+    """
+    if args.sync or args.workdir is not None:
+        raise PdvError("--ws new copies the live repository into a new slot; it takes no --sync or --workdir", 2)
+    candidate = slots.free(ctx)
+    if candidate is None:
+        slots.take(ctx)  # says which slots are used
+    confirm.ask(start_summary(ctx, args, candidate, what), args.yes)
+    n = slots.take(ctx)
+    if n != candidate:
+        print(f"ws{candidate} was taken meanwhile; starting ws{n}.")
+    return n
+
+
 def run(ctx, args):
+    if slots.is_new(args.ws):
+        args.ws = str(claim_new_slot(ctx, args))
     if args.workdir is not None and (args.ws is not None or args.sync):
         raise PdvError("--workdir is for ws0 alone; it cannot go with --ws or --sync", 2)
     n = ctx.ws(args.ws)
@@ -297,7 +333,8 @@ def run(ctx, args):
     memory_limit = memory_setting.value
     bind = bind_setting.value if bind_setting.value != "0.0.0.0" else None
     workdir = workspace.check_workdir(ctx.run, ctx.checkout, workdir_raw) if workdir_raw else None
-    copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir())
+    # A slot `--ws new` took holds a marker until its copy is complete.
+    copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir() or slots.unfinished(inst.source_path))
     if copy_needed:
         workspace.check_sync(ctx.checkout, inst)
     opencode = None
@@ -326,6 +363,10 @@ def run(ctx, args):
         print_info(inst, backend_uri, ctx.has_nrepl_file)
         return tmux.attach(shell, parse_env_args(args.env)) if args.attach else 0
 
+    note = confirm.memory_note(inst.name, confirm.estimate_mb(with_modes(selected, given), profile_name,
+                                                              ctx.config))
+    if note:
+        print(note)
     name, email = host_git_identity(ctx.run, ctx.checkout, args.git_user_name, args.git_user_email)
     if not (name and email):
         print(f"[{inst.name}] warning: host git identity is incomplete (name='{name}', email='{email}'); "
@@ -353,9 +394,10 @@ def run(ctx, args):
     else:
         image_notices(ctx, inst, state)
     if copy_needed:
-        if not inst.source_path.is_dir():
+        if not inst.source_path.is_dir() or slots.unfinished(inst.source_path):
             print(f"[{inst.name}] has no copy at {inst.source_path} yet; creating it.")
         workspace.sync(ctx.run, ctx.checkout, inst)
+        slots.finish(inst.source_path)
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
     flags_text = penpot_flags or ""
     js = config_js.apply(
@@ -456,7 +498,11 @@ COMMAND = Command(
                 "API traffic to that deployed backend and no local backend window starts.\n"
                 "pdv opens the windows itself, those of the image's start when no list is given, and\n"
                 "runs its own watch scripts while the branch's watch recipe is develop's.\n"
-                "Returns once the session is started, and prints the workspace's URLs.",
+                "Returns once the session is started, and prints the workspace's URLs.\n\n"
+                "--ws new takes the lowest slot never used (no folder, container or home volume),\n"
+                "after it says what the start costs and you confirm; with no terminal it starts\n"
+                "nothing, and --yes answers for a script. Every start says, in one line, when its\n"
+                "estimated memory is more than the host has available, and starts anyway.",
     run=run,
     arguments=arguments,
     order=1,

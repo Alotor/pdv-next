@@ -501,7 +501,8 @@ def step_worktrees(s):
 
 
 def step_agent(s):
-    """pdv agent starts mcp and serena, writes the MCP configs and passes Claude its own."""
+    """pdv agent starts mcp and serena, writes the MCP configs and passes Claude its own and pdv's skill."""
+    before = run(["git", "-C", str(s.repo), "status", "--porcelain"]).stdout
     stub = s.home / "claude-stub"
     out = s.home / "claude-argv"
     stub.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {out}\n")
@@ -517,7 +518,24 @@ def step_agent(s):
     st = s.status()
     expect(st["mcp"]["state"] == "ready" and st["serena"]["state"] == "ready",
            f"mcp {st['mcp']['state']}, serena {st['serena']['state']}")
-    return f"servers {sorted(servers)}"
+    plugins = [a.split("=", 1)[1] for a in argv if a.startswith("--plugin-dir=")]
+    expect(len(plugins) == 1 and (Path(plugins[0]) / "skills/pdv/SKILL.md").is_file(), f"claude got {argv}")
+    after = run(["git", "-C", str(s.repo), "status", "--porcelain"]).stdout
+    expect(after == before, f"pdv agent left files git sees:\n{after}")
+    return f"servers {sorted(servers)}, skill {plugins[0]}"
+
+
+def step_jobs(s):
+    """pdv jobs reads the workspace's tenant from the host and inside the container; pdv report fills it in."""
+    host = json.loads(s.ws("jobs", "3", "--json").stdout)
+    expect(host["tenant"] == f"devenv-ws{s.n}", f"tenant {host['tenant']}")
+    expect(len(host["jobs"]) <= 3, f"{len(host['jobs'])} rows for 3")
+    inside = json.loads(s.sh("pdv jobs 3 --json").stdout)
+    expect(inside["tenant"] == host["tenant"] and inside["database"] == host["database"],
+           f"inside {inside['tenant']}/{inside['database']}, host {host['tenant']}/{host['database']}")
+    report = s.ws("report").stdout
+    expect(f"penpot-devenv-ws{s.n}-main" in report and f"tenant='devenv-ws{s.n}'" in report, report[-400:])
+    return f"{len(host['jobs'])} rows in {host['database']}"
 
 
 def step_parity(s):
@@ -572,6 +590,7 @@ STEPS = [
     ("serve", step_serve, ["selection"]),
     ("worktrees", step_worktrees, ["start"]),
     ("agent", step_agent, ["start"]),
+    ("jobs", step_jobs, ["ready"]),
     ("parity", step_parity, []),
     ("stop", step_stop, []),
     ("drop", step_drop, ["stop"]),

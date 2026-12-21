@@ -20,7 +20,8 @@ The Penpot devenv. pdv acts on the Penpot checkout named by --repo or
 PENPOT_REPO, or else the one of the current directory, or the `repo` key
 of ~/.config/pdv/config.toml.
 
-`pdv help COMMAND` shows the help of any command."""
+`pdv help COMMAND` shows the help of any command; `pdv help agents` prints the
+guidance pdv gives coding agents, as Markdown."""
 
 # Groups of commands, with their line in the help; a group left out is hidden.
 GROUPS = {
@@ -32,7 +33,7 @@ GROUPS = {
 }
 
 # Top-level words in the order the help lists them.
-TOP_ORDER = ["status", "ws", "svc", "wt", "test", "agent", "serve", "image", "config", "profiles"]
+TOP_ORDER = ["status", "ws", "svc", "wt", "test", "jobs", "report", "agent", "serve", "image", "config", "profiles"]
 
 
 class Parser(argparse.ArgumentParser):
@@ -132,6 +133,10 @@ def build_parser(commands: list[Command]) -> tuple[Parser, dict[tuple[str, ...],
 
 
 def show_help(parsers: dict[tuple[str, ...], Parser], words: list[str]) -> int:
+    if words == ["agents"]:
+        from . import skill
+        print(skill.body(), end="")
+        return 0
     path: tuple[str, ...] = ()
     for word in words:
         if path + (word,) not in parsers:

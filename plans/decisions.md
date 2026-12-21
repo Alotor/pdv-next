@@ -1998,3 +1998,66 @@ from a checkout only, with every service row, and without the infra.
   --ws N` the one-workspace form `status` points to.
 - A ws0 row without a container: ws0 has no slot, so without its
   container nothing says which checkout it is.
+
+## D71. Phase 4A's last items: new slots, starts for an agent, the skill per client, `jobs` and `report`
+
+Date: 2026-12-21. Where: `new-devenv-agents.md`; `new-devenv.md`,
+sections 5.7, 5.8, 5.17 and phase 4A; pdv's README.
+
+**What.**
+- **`--ws new`**, on `pdv ws start` and `pdv agent`, takes the lowest
+  slot with no folder, no container and no home volume, under
+  `slots.lock` beside the workspaces folder (`~/.penpot/locks/` for the
+  default one). The folder is made before the lock is released, with a
+  marker file that stays until the copy is complete: a start that finds
+  the marker copies again, and a start killed halfway leaves a used
+  slot, reopened by its number. The question comes before the slot is
+  taken, so a no takes nothing.
+- **The confirmation** names the slot, the profile or list with its
+  modes, the estimate and the host's available memory. With no
+  terminal it starts nothing (exit 1); `--yes` answers. `pdv agent`
+  asks the same before starting a workspace that is down, which it
+  starts with the `agent` profile and serena, or `--profile NAME`.
+- **The estimate** is the profile's; a service list counts as the
+  shipped profile it is, modes included, mcp and serena aside; a
+  plain start as `full`; any other list is not estimated. Every start
+  compares it with the host's `MemAvailable`, which already leaves out
+  what the running workspaces use, and prints one line naming a smaller
+  profile when it does not fit (D30).
+- **The skill** is `devenv/pdv/agents/skills/pdv/SKILL.md`, inside
+  `devenv/pdv/agents/`, a Claude Code plugin; D68 named
+  `agents/pdv/SKILL.md`. Claude gets it with `--plugin-dir` (the skill
+  loads when a task needs it), opencode among the `instructions` of a
+  copy of its MCP configuration in `.devenv/run/opencode.json`, Codex
+  as `-c developer_instructions=…`. VS Code has no such option: `pdv
+  agent vscode` prints a note, and `pdv help agents` the text. The paths
+  are pdv's copy in the checkout (D64), which `pdv agent` refreshes.
+- **`pdv jobs`** runs the query with the container's `psql` and its
+  `PENPOT_DATABASE_*` and `PENPOT_TENANT`, so the host and the container
+  read the same rows. A workspace on a deployed backend is refused.
+- **`pdv report`** fills in the container, tenant, database, branch and
+  commit, with placeholders for the last two when the workspace is
+  down, and names pdv's commands where `ref/pdv`'s named its own.
+
+**Why.**
+- A marker, not an empty folder, says "not copied yet": an empty slot
+  folder is also what a start killed before its copy leaves, and a slot
+  folder is never taken as a copy without its `.git`.
+- Claude's plugin folder is the one option that adds a skill for one
+  session without writing in the checkout or the developer's
+  configuration. opencode's `skills` paths are not in every version,
+  and `instructions` is. Codex's skills folders are the developer's or
+  the repository's, so the text goes as instructions.
+- Postgres through the container keeps `jobs` one code path on both
+  sides, with the values the backend itself uses.
+
+**Left out.**
+- A per-service memory table: the shipped profiles are the only
+  measured sizes, and a guess per service would read as one.
+- `pdv ws drop --ws N` removing a slot's folder, which section 5.8
+  mentions for an interrupted start: dropping a folder can lose work,
+  so it stays by hand, and the message says so.
+- `scripts/ci` calling `pdv test` (item 4A.1) and `ref/pdv`'s kaocha
+  selection, restart check and idle exit in `test-repl` (item 4A.2):
+  they are pull requests to Penpot, not changes to this repository, and
+  stay open in 4A until someone takes them there.
