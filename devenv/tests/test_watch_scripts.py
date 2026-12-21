@@ -81,6 +81,15 @@ class WatchScriptTest(unittest.TestCase):
                            "(shadow.cljs.devtools.api/watch-compile! :test))"],
             ["nodemon", "-C -d 2 -w target/tests --exec node target/tests/test.js"]])
 
+    def test_an_added_build_is_marked_and_a_new_server_clears_the_marks(self):
+        run = self.root / ".devenv" / "run"
+        self.run_script("frontend-watch", "storybook", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
+                        PDV_NREPL_EVAL=str(self.stubs / "nrepl-eval"))
+        self.assertTrue((run / "server-build-storybook").exists())
+        self.run_script("frontend-watch", "app", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
+                        PENPOT_DEVENV_SERVICES="frontend,storybook")
+        self.assertFalse((run / "server-build-storybook").exists())
+
     def test_a_selection_leaves_storybook_to_its_service(self):
         calls = self.run_script("frontend-watch", "app", cwd="frontend", PENPOT_DEVENV_WATCH_INSTALL="false",
                                 PENPOT_DEVENV_SERVICES="frontend,storybook")

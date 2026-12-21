@@ -448,6 +448,22 @@ def remote_backend_uri(shell: Shell) -> str | None:
     return dict(config_env.session_settings(shell)).get(config_env.BACKEND_URI_KEY) or None
 
 
+def refuse_local_backend(shell: Shell, names, ws_name: str) -> None:
+    """Refuse a local backend in a workspace whose start chose a deployed one.
+
+    That start pointed the container's nginx at the deployed backend, and only a
+    new container points it back: a local backend started beside it would get
+    the infra and a window, while the browser kept talking to the deployed one.
+    """
+    if "backend" not in names or "backend" in (_windows_by_service(shell) or {}):
+        return
+    uri = remote_backend_uri(shell)
+    if uri:
+        raise PdvError(f"[{ws_name}] takes its backend from {uri} (backend:remote), and its nginx points there; "
+                       f"a local backend needs a new container: `pdv ws start --ws {ws_name.removeprefix('ws')} "
+                       f"--recreate` with backend in its services", 2)
+
+
 def _remote_row(shell: Shell, uri: str) -> StatusRow:
     if readiness.http_up(shell, f"{uri}/readyz"):
         return StatusRow("backend", "ready", mode="remote", uri=uri)
@@ -539,16 +555,30 @@ def stop(shell: Shell, names: list[str]) -> list[str]:
             stopped.append(name)
         else:
             raise PdvError(f"could not stop {name} (tmux window {window!r})")
-    # A build on the frontend's server goes with its service, while the server keeps running.
-    if "frontend" in by_service and "frontend" not in stopped:
+    # A build pdv's script added to the frontend's server goes with its service, while the
+    # server keeps running; one the server had from its start (a branch's own watch) stays.
+    if "frontend" in stopped:
+        shell.exec("sh", "-c", f"rm -f {SERVER_BUILD_MARK}*", capture=True)
+    elif "frontend" in by_service:
         for name in stopped:
             if name in SERVER_BUILDS:
                 stop_server_build(shell, SERVER_BUILDS[name])
     return stopped
 
 
+# Left by pdv's frontend-watch when it adds a build to the server (scripts/frontend-watch).
+SERVER_BUILD_MARK = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/run/server-build-"
+
+
 def stop_server_build(shell: Shell, build: str) -> bool:
-    """Take a build out of the frontend's running shadow-cljs server; False when the server would not."""
+    """Take a build pdv added out of the frontend's running shadow-cljs server.
+
+    False when pdv did not add it, or the server would not let it go.
+    """
+    mark = f"{SERVER_BUILD_MARK}{build}"
+    if not shell.exec("test", "-e", mark, capture=True).ok:
+        return False
+    shell.exec("rm", "-f", mark, capture=True)
     return shell.exec("sudo", "-EH", "-u", "penpot", f"{recipes.CONTAINER_BIN}/nrepl-eval",
                       str(SHADOW_NREPL_PORT), f"(shadow.cljs.devtools.api/stop-worker :{build})",
                       capture=True).ok

@@ -36,6 +36,9 @@ FRONTEND_STEPS = {
     "watch:app:main": "clojure -M:dev:shadow-cljs watch main worker storybook",
     "watch:storybook": ('pnpm run build:storybook:assets && concurrently --kill-others-on-fail '
                         '"storybook dev -p 3451 -h 0.0.0.0 --no-open" "node ./scripts/watch-storybook.js"'),
+    # `frontend-watch tests` copies its nodemon, with the :test build on the app's server.
+    "watch:test": ('mkdir -p target/tests && concurrently "clojure -M:dev:shadow-cljs watch test" '
+                   '"nodemon -C -d 2 -w target/tests --exec \'node target/tests/test.js\'"'),
 }
 EXPORTER_STEPS = {
     "watch:app": "pnpm run build:wasm && pnpm run clear:shadow-cache && clojure -M:dev:shadow-cljs watch main",

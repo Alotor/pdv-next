@@ -173,6 +173,20 @@ class ServerBuildTest(unittest.TestCase):
         [call] = [a for a in r.argvs() if NREPL(a)]
         self.assertEqual(call[-2:], ["3447", "(shadow.cljs.devtools.api/stop-worker :storybook)"])
 
+    def test_a_build_pdv_did_not_add_stays_on_the_server(self):
+        # A branch whose recipe differs runs its own watch, whose server builds storybook from its start.
+        r = base_runner(windows=windows_text((0, "frontend watch", 1), (1, "frontend storybook", 1)))
+        r.on(lambda a: a[-3:-1] == ["test", "-e"] and a[-1].endswith("/.devenv/run/server-build-storybook"),
+             returncode=1)
+        status, out, err = self.box.run(r, "svc", "stop", "--ws", "1", "storybook")
+        self.assertEqual(status, 0, err)
+        self.assertFalse([a for a in r.argvs() if NREPL(a)])
+
+    def test_stopping_the_frontend_clears_the_marks_of_its_builds(self):
+        r = base_runner(windows=windows_text((0, "frontend watch", 1), (1, "frontend storybook", 1)))
+        self.box.run(r, "svc", "stop", "--ws", "1", "frontend")
+        self.assertTrue([a for a in r.argvs() if a[-1].startswith("rm -f ") and "server-build-" in a[-1]])
+
     def test_stopping_the_frontend_leaves_the_server_alone(self):
         r = base_runner(windows=windows_text((0, "frontend watch", 1), (1, "frontend-tests", 1)))
         self.box.run(r, "svc", "stop", "--ws", "1", "frontend")
@@ -245,6 +259,34 @@ class InfraFollowsBackendsTest(unittest.TestCase):
         self.assertNotEqual(status, 0)
         self.assertIn("pdv: [ws1] could not create the test database penpot_test_ws1: permission denied\n", err)
         self.assertNotIn("[ws1] [ws1]", err)
+
+class RemoteBackendTest(unittest.TestCase):
+    """A workspace started with backend:remote keeps nginx on the deployed backend."""
+
+    def setUp(self):
+        self.box = Sandbox()
+        self.box.copy(1)
+
+    def runner(self, *windows):
+        r = base_runner(windows=windows_text(*windows))
+        r.on(CONFIG_ENV, stdout="PDV_BACKEND_URI=https://hourly.example\n")
+        return r
+
+    def test_a_local_backend_is_refused(self):
+        for command in ("start", "ensure", "restart"):
+            r = self.runner((0, "frontend watch", 1))
+            status, out, err = self.box.run(r, "svc", command, "--ws", "1", "backend")
+            self.assertEqual(status, 2, (command, err))
+            self.assertIn("takes its backend from https://hourly.example", err)
+            self.assertIn("pdv ws start --ws 1 --recreate", err)
+            self.assertFalse(infra_ups(r))
+            self.assertFalse([a for a in r.argvs() if "new-window" in a])
+
+    def test_other_services_still_start(self):
+        r = self.runner((0, "frontend watch", 1))
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "exporter")
+        self.assertEqual(status, 0, err)
+
 
 class InfraInContainerTest(unittest.TestCase):
     """Inside the container pdv cannot start the infra: it says how to from the host."""

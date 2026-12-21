@@ -15,6 +15,7 @@ def run(ctx, args):
     wanted, given = services.split(args.names)
     wanted = services.require_known(wanted)
     expanded = services.with_needs(wanted)
+    services.refuse_local_backend(shell, services.with_needs(wanted), inst.name)
     # Outside the try below: the infra's errors name the workspace themselves, when they concern it.
     infra.ensure_for(ctx, inst, services.with_needs(wanted))
     try:

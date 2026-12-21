@@ -255,6 +255,15 @@ class RecipeTest(unittest.TestCase):
                          ["frontend/package.json watch:app:main", "frontend/package.json clear:wasm (missing)"])
         self.assertEqual(recipes.differences(self.tree, "exporter"), ["exporter/scripts/watch"])
 
+    def test_a_changed_test_watch_differs(self):
+        # frontend-watch tests copies develop's watch:test.
+        develop_recipe(self.tree)
+        package = self.tree / "frontend" / "package.json"
+        scripts = json.loads(package.read_text())["scripts"]
+        scripts["watch:test"] = "vitest --watch"
+        package.write_text(json.dumps({"scripts": scripts}))
+        self.assertEqual(recipes.differences(self.tree, "frontend"), ["frontend/package.json watch:test"])
+
     def test_a_missing_package_json_differs(self):
         self.assertIn("frontend/package.json", recipes.differences(self.box.root, "frontend"))
 

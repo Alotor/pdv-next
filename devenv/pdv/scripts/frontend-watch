@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# pdv's frontend watch: develop's frontend/scripts/watch and the watch:app
-# and watch:storybook steps of frontend/package.json, with pdv's settings.
+# pdv's frontend watch: develop's frontend/scripts/watch and the watch:app,
+# watch:storybook and watch:test steps of frontend/package.json, with pdv's settings.
 # pdv installs it in the checkout's .devenv/bin/ and runs it from frontend/,
 # only while the branch's recipe is the one pdv knows (devenv/pdv/recipes.py);
 # otherwise the branch's own ./scripts/watch runs.
@@ -53,6 +53,9 @@ server_build() {
     # Add a build to the app's running shadow-cljs server and compile it once. The nREPL
     # port answers a moment before the server in it has started: until then, try again.
     local out status
+    # Says that pdv added the build, so `pdv svc stop` takes it out again; a branch's own
+    # watch builds storybook from the server's start, and its build stays (services.py).
+    mkdir -p "$BIN/../run" && touch "$BIN/../run/server-build-$1"
     for _ in $(seq 1 90); do
         out=$("${PDV_NREPL_EVAL:-$BIN/nrepl-eval}" "${NREPL_PORT:-3447}" \
                   "(do (shadow.cljs.devtools.api/watch :$1) (shadow.cljs.devtools.api/watch-compile! :$1))" 2>&1) \
@@ -93,6 +96,8 @@ if [ "$TARGET" != app ]; then
 fi
 
 builds="main worker"
+# A new server has none of the builds an earlier one was given.
+rm -f "$BIN/../run/server-build-"*
 if [ -z "${PENPOT_DEVENV_SERVICES+set}" ]; then
     builds+=" storybook"
 fi

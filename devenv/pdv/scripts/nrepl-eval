@@ -4,7 +4,7 @@
     nrepl-eval PORT CODE
 
 Prints what the evaluation prints and its value; exits 1 when it throws, and 2
-when the server cannot be reached. pdv uses it to start and stop builds in the
+when the server cannot be reached or drops the connection. pdv uses it to start and stop builds in the
 frontend's running shadow-cljs server (port 3447), which needs no second JVM.
 """
 
@@ -81,32 +81,44 @@ def main(argv) -> int:
         return 2
     port, code = int(argv[0]), argv[1]
     try:
-        sock = socket.create_connection(("127.0.0.1", port), timeout=300)
+        sock = socket.create_connection(("127.0.0.1", port), timeout=10)
     except OSError as e:
         print(f"nrepl-eval: no nREPL server on 127.0.0.1:{port}: {e}", file=sys.stderr)
         return 2
-    with sock:
-        reader = Reader(sock)
-        msg_id = str(uuid.uuid4())
-        sock.sendall(encode({"op": "eval", "code": code, "id": msg_id}))
-        failed = False
-        while True:
-            reply = reader.read()
-            if not isinstance(reply, dict) or text(reply.get("id", b"")) != msg_id:
-                continue
-            if "out" in reply:
-                sys.stdout.write(text(reply["out"]))
-            if "err" in reply:
-                sys.stderr.write(text(reply["err"]))
-            if "value" in reply:
-                print(text(reply["value"]))
-            if "ex" in reply:
-                failed = True
-            status = [text(s) for s in reply.get("status", [])]
-            if "error" in status or "eval-error" in status:
-                failed = True
-            if "done" in status:
-                return 1 if failed else 0
+    # No timeout once connected: a cold compile sends nothing until it ends, which can take minutes.
+    sock.settimeout(None)
+    try:
+        with sock:
+            return exchange(sock, code)
+    except (EOFError, OSError) as e:
+        print(f"nrepl-eval: the connection to 127.0.0.1:{port} ended before the evaluation did: {e}",
+              file=sys.stderr)
+        return 2
+
+
+def exchange(sock, code: str) -> int:
+    """Send one eval and print its replies until it is done; 1 when it threw."""
+    reader = Reader(sock)
+    msg_id = str(uuid.uuid4())
+    sock.sendall(encode({"op": "eval", "code": code, "id": msg_id}))
+    failed = False
+    while True:
+        reply = reader.read()
+        if not isinstance(reply, dict) or text(reply.get("id", b"")) != msg_id:
+            continue
+        if "out" in reply:
+            sys.stdout.write(text(reply["out"]))
+        if "err" in reply:
+            sys.stderr.write(text(reply["err"]))
+        if "value" in reply:
+            print(text(reply["value"]))
+        if "ex" in reply:
+            failed = True
+        status = [text(s) for s in reply.get("status", [])]
+        if "error" in status or "eval-error" in status:
+            failed = True
+        if "done" in status:
+            return 1 if failed else 0
 
 
 if __name__ == "__main__":
