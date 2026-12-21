@@ -2102,14 +2102,52 @@ problem 23 without the MCP gateway.
   browser with that workspace once. browse's own traffic is not
   encrypted, so it stays on loopback, or goes through `ssh -L`, Tailscale
   or WireGuard for a remote machine (`new-devenv-later.md`).
+- **The relay's port is the same inside and outside** (spike 0.33, D72).
+  The pairing proof includes the port, so the relay is pinned with
+  `OPENCODE_BROWSER_PORT` to the host port it is published on, and set
+  to listen on every interface of the container (`browse set hostname
+  0.0.0.0`; its HTTP API stays on the container's loopback). The port
+  is browse's own fallback port `19990 + N` (ws0 to ws5: 19990 to
+  19995), not the `10000·N` scheme of the others: the extension finds a
+  relay by itself only on 19988 and 19990–19997, and a pairing link
+  carries a port only from that list. An agent on the host keeps 19988;
+  a host relay that finds it taken moves to a free fallback port, and a
+  relay that cannot prove the browser's key is never obeyed.
+- **One browser profile per paired workspace** (D72). The extension
+  holds one relay at a time: pairing a profile with a second workspace
+  takes it from the first, whose agent loses its tabs. That is the
+  profile per workspace D65 already asks for sessions. A profile
+  that has not opened the workspace before stops on the certificate
+  warning, which browse cannot click through: the agent hands the tab
+  over, and the person proceeds once per profile.
+- **`pdv browser [--ws N]`** (item 4E.5, D72) does the profile and the
+  pairing: it runs the developer's Chrome with a user data folder of
+  pdv's own for the workspace (`browser/wsN` beside the workspaces folder, its
+  own window and cookies; the developer's profiles are not touched). The
+  first time, it opens the extension's Chrome Web Store page there, and
+  the developer clicks **Add to Chrome**: branded Chrome has ignored
+  `--load-extension` since version 137, and only a machine-wide policy,
+  which needs root, installs an extension without a click. Once the
+  extension is in the folder, pdv runs `browse pair` in the container
+  and opens `chrome-extension://<id>/welcome.html#code=…&port=…`, the
+  link `browse install` opens itself, so the pairing needs no typing.
+  Later runs only open the workspace's URI in that window. Chromium or
+  Chrome for Testing on the host could load browse's unpacked build
+  with `--load-extension`, with no click at all, but they are not the
+  developer's browser. To check with the item: whether
+  `--ignore-certificate-errors-spki-list` with the workspace
+  certificate's key, which Chrome honours only with a user data folder
+  of its own, removes the warning for that window alone.
 - The browser opens the workspace's public URI, as the developer does.
 - **In the image**, at a pinned version with its updates off
   (`OPENCODE_BROWSER_AUTO_UPDATE=off`), so every workspace runs the
   same release. Its MCP entry is added to the agent configuration the
   devenv already writes.
 - None of this needs `pdv svc`, so it can ship right after phase 2 (item
-  4E.1). Spike 0.33 checks that it drives Penpot: the canvas, the
-  self-signed certificate, a file opened and edited.
+  4E.1). Spike 0.33 showed that it drives Penpot: the canvas, the
+  self-signed certificate through a hand-off, a file opened and edited.
+  The skill for it says that a drag that draws a shape needs more
+  intermediate moves than browse's default (40 worked, 10 is a click).
 
 **`browser` service.** Optional, stopped by default, inside the
 container. For agents that run with nobody watching, and for live
@@ -3292,9 +3330,12 @@ and its code, and an agent runs it.
 5. Meanwhile you review the other pull request in ws0, in your own
    workspace or with `pdv serve` (journey 6.14).
 
-Both workspaces are `https://localhost` on different ports, so they
-share the session cookie until the session question of section 5.15 is
-decided. Until then, pair browse with a second browser profile.
+ws2's browse is paired with a browser profile of its own, not the one
+you review in: the extension holds one workspace's relay at a time, and
+both workspaces are `https://localhost` on different ports, so a shared
+profile would also share the session cookie (D65, D72). The first time
+that profile opens ws2, the agent hands you the certificate warning
+with the login.
 
 Cost: the second workspace, about 2 GiB; the browser is the one you
 already run. From: phase 4E.1 (browse, any time after phase 2), phase
@@ -3873,15 +3914,16 @@ Needs phase 3. Spike 0.22 first.
 
 #### 4E — Browser and agent tests
 
-First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33; the rest
+First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33, answered (D72); the rest
 needs phase 3 and spikes 0.24 to 0.26.
 
 | # | Change |
 |---|---|
-| 4E.1 | browse for an agent in the container: in the image at a pinned version with its updates off, its relay port published on loopback per workspace by a compose override file that only `pdv` adds, its MCP entry in the agent configuration the devenv writes, pairing documented; a skill for running a pull request's user-level test suite with it (section 5.13) |
+| 4E.1 | browse for an agent in the container: in the image at a pinned version with its updates off, its relay port published on loopback per workspace by a compose override file that only `pdv` adds, at the same number inside the container (`OPENCODE_BROWSER_PORT`) with the relay on every interface there (spike 0.33, D72), its MCP entry in the agent configuration the devenv writes, pairing documented, one browser profile per workspace; a skill for running a pull request's user-level test suite with it (section 5.13) |
 | 4E.2 | `browser` service: headless Chromium, one debugging port per workspace |
 | 4E.3 | `pdv svc browser screenshot` |
 | 4E.4 | `test e2e` with the HTML report served by nginx |
+| 4E.5 | `pdv browser [--ws N]`: a Chrome user data folder of pdv's own per workspace, the extension added there with one click in the Chrome Web Store, the pairing done by browse's own pairing link (section 5.13, D72) |
 
 4E.1's image part goes in the image release (D48).
 
@@ -3891,7 +3933,9 @@ needs phase 3 and spikes 0.24 to 0.26.
 |---|---|
 | An agent in the container drives your browser | opencode in ws1, browse paired with your browser: it opens ws1's Penpot in a background tab, logs in after you take over and hand the tab back, opens a file and edits a shape; the screenshot shows the shapes |
 | A suite runs end to end | given a short user-level test suite for a pull request, the agent runs every case and reports each as passed or failed, with a screenshot for each failure |
-| Two workspaces keep their tabs apart | agents in ws1 and ws2, each paired with the developer's browser through its own relay port, each drives only the tabs it opened |
+| Two workspaces keep their tabs apart | agents in ws1 and ws2, each paired through its own relay port with its own profile of the developer's browser, each drives only the tabs it opened; both work at the same moment |
+| The browser is one command | `pdv browser --ws 1` on a machine that never ran it: after one click on **Add to Chrome**, ws1's relay lists the browser as connected with nothing typed; a second run opens ws1's Penpot in the same window and asks for nothing; the developer's own Chrome profiles are unchanged |
+| A fresh profile gets past the certificate | in a profile that never opened the workspace, the agent's first tab stops on Chrome's warning, the agent hands it over, and after Proceed and a login it goes on |
 | The browser service renders Penpot | `pdv svc ensure browser`, open a file: the screenshot shows the shapes, so WebGL2 works without a GPU |
 | Each workspace has its own browser | two workspaces, two debugging ports, and an agent in each drives only its own |
 | A headless browser can be watched | `chrome://inspect` on the debugging port shows the page live and accepts a click |
@@ -4149,7 +4193,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shared infra | Started for a workspace with a local backend; stopped by the `pdv ws stop` that leaves no running workspace needing it. |
 | Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A); Penpot has done that. |
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
-| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). |
+| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). |
 | Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree keeps working. |
 | Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |
@@ -4518,6 +4562,32 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   worktrees show as `prunable` and `git worktree prune` would remove
   them; with `~/penpot` a symbolic link to `~/workdir/penpot`, none is.
   Absolute worktrees made in the container stay broken on the host.
+- **0.33: yes, with the relay's port the same on both sides and a
+  browser profile per workspace** (2026-12-21, D72;
+  `measurements/2026-12-21/browse-spike/`). browse 0.5.1 in ws5, its
+  relay on every interface of the container, published on loopback by
+  hand with `socat`, driven by browse's CLI, which calls the tools an
+  agent's `browse mcp` calls. It opened ws5's Penpot in the developer's
+  Chrome, made a draft, drew rectangles on the wasm renderer's WebGL
+  canvas and took screenshots that show them; after a logout it handed
+  the login tab over and went on once the person clicked Continue, and
+  the edits were saved. Three findings:
+  - The port is part of the pairing proof: a relay on 19988 published as
+    20005 is refused with "wrong pairing code". The relay is pinned with
+    `OPENCODE_BROWSER_PORT` to the host port it is published on.
+  - The extension holds one relay: pairing a profile with a second relay
+    disconnects the first, and its agent loses its tabs. Two relays
+    paired with two profiles of one Chrome worked at the same moment, in
+    one file.
+  - A profile that never opened the workspace does not trust its
+    certificate: `ERR_CERT_AUTHORITY_INVALID`, and browse cannot act on
+    Chrome's warning page. A tab opened first with `tabs new` stays on
+    it, and a hand-off lets the person proceed. A drag with browse's
+    default 10 steps reaches Penpot as a click; 40 steps draws the
+    shape.
+
+  No agent ran: the MCP entry in an agent's configuration and the
+  compose publish wait for item 4E.1.
 
 **Before phase 3**
 

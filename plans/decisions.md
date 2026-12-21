@@ -2061,3 +2061,62 @@ sections 5.7, 5.8, 5.17 and phase 4A; pdv's README.
   selection, restart check and idle exit in `test-repl` (item 4A.2):
   they are pull requests to Penpot, not changes to this repository, and
   stay open in 4A until someone takes them there.
+
+## D72. browse in the container: the relay's port the same on both sides, a browser profile per workspace
+
+Date: 2026-12-21. Where: `new-devenv.md`, sections 5.13, 6.13, 8, 9
+(spike 0.33) and phase 4E; `measurements/2026-12-21/browse-spike/`.
+
+Spike 0.33 answered yes: browse in a workspace's container drives
+Penpot in the developer's Chrome, canvas and hand-offs included. Item
+4E.1 stands as D25 planned it, with three settings it did not name:
+
+- **The relay's port is the same inside and outside.** The relay is
+  pinned with `OPENCODE_BROWSER_PORT` to the host port it is published
+  on, browse's fallback port `19990 + N`, and listens on every interface
+  of the container (`browse set hostname 0.0.0.0`).
+- **One browser profile per paired workspace.** The extension holds one
+  relay at a time. It is the profile D65 already asks for sessions.
+- **The certificate is a hand-off.** A profile that never opened the
+  workspace stops on Chrome's warning, which browse cannot act on; the
+  agent opens its tab first, then hands it over, and the person
+  proceeds once per profile.
+- **`pdv browser [--ws N]` sets the profile up** (item 4E.5): the
+  developer's Chrome with a user data folder of pdv's own per
+  workspace, the extension added with one click in the Chrome Web
+  Store, then the pairing by the link `browse install` itself opens
+  (`chrome-extension://<id>/welcome.html#code=…&port=…`).
+
+**Why.** The pairing handshake puts the port in its proofs: a relay on
+19988 published as 20005 refused the pairing ("wrong pairing code"),
+and the same relay pinned to 20005 paired at once. Pairing one profile
+with a second relay closed the first link ("Pairing changed") and
+detached the first agent's tab; two profiles with two relays worked at
+the same moment, in one file. The warning page could not be attached to,
+and the hand-off got past it. The extension finds a relay by itself,
+and takes a port from a pairing link, only on 19988 and 19990–19997,
+so a port in that list makes the pairing one link; ws0 to ws5 fit in
+it, and 19988 stays for an agent on the host. A user data folder of
+pdv's own keeps the developer's profiles untouched and gives the
+workspace its own cookies (D65).
+
+**Left out.**
+- A relay port from the `10000·N` scheme: the extension would neither
+  find it nor take it from a link, and every pairing would need the
+  address typed.
+- Installing the extension with no click: branded Chrome ignores
+  `--load-extension` since version 137, and a forced install is a
+  machine-wide policy that needs root. Chromium or Chrome for Testing
+  would take the flag, but they are not the developer's browser.
+- A profile in the developer's own Chrome folder
+  (`--profile-directory`): it appears among their profiles, and pdv
+  would be writing in their browser's data.
+- Port forwarding inside the container (a relay on 19988 behind a
+  forwarder on the published port): the proof would still carry 19988.
+- One relay on the host for every workspace: its HTTP API answers on the
+  host's loopback only, which the container cannot reach, and every
+  workspace's agent would share one browser's tabs.
+- Trusting the workspaces' certificate in the developer's browser or
+  system: it removes the warning for every profile, but changes the
+  developer's machine. It can be documented as an option; the hand-off
+  works without it.

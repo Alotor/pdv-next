@@ -1,0 +1,43 @@
+2026-12-21T19:21:17.513Z relay.ready url=http://127.0.0.1:19988 version=0.5.1 pid=3049
+2026-12-21T19:26:59.704Z extension.rejected reason="wrong pairing code" exhausted=false profile=browse
+2026-12-21T19:27:40.888Z relay.ready url=http://127.0.0.1:20005 version=0.5.1 pid=3420
+2026-12-21T19:27:49.398Z relay.shutdown.start tabs=0
+2026-12-21T19:27:49.505Z relay.shutdown.closed pid=3049
+2026-12-21T19:28:07.554Z extension.paired profile=browse
+2026-12-21T19:28:07.566Z extension.connected browser=chrome-dusk name="Chrome on dusk" version=0.5.1 build=2026-12-17T22:46:38.601Z protocol=3 generation=1
+2026-12-21T19:28:07.603Z extension.settings browser=chrome-dusk humanInput=on
+2026-12-21T19:28:07.604Z browsers connected=chrome-dusk
+2026-12-21T19:28:14.162Z target.attached tabId=678010363 owner=relay
+2026-12-21T19:28:14.162Z tab.created tabId=678010363 group=ws5-spike window=678010358 rule=last-focused
+2026-12-21T19:29:05.809Z tool.error tool=execute tabId=678010363 ms=607 error="tab: 678010363\n\nError: mouse.down() is not supported in browse's execute; use locator.dragTo(), page.dragAndDrop() or browse.drag({ from, to })\n    at <anonymous> (execute.js:5:7)"
+2026-12-21T19:29:30.840Z target.attached tabId=678010364 owner=relay
+2026-12-21T19:29:30.840Z tab.created tabId=678010364 group=ws5-spike window=678010358 rule=followed
+2026-12-21T19:29:30.970Z target.detached tabId=678010364 reason=tab-closed owner=relay
+2026-12-21T19:29:30.971Z tool.error tool=navigate ms=182 error="Navigation to https://127.0.0.1:53449/ failed: net::ERR_SSL_PROTOCOL_ERROR"
+2026-12-21T21:05:10.541Z handoff.started tabId=678010363
+2026-12-21T21:05:47.336Z handoff.completed tabId=678010363 from=page
+2026-12-21T21:05:47.337Z handoff.finished tabId=678010363 outcome=continued
+2026-12-21T21:05:47.337Z tool.slow tool=handoff tabId=678010363 ms=36796
+2026-12-21T21:07:35.691Z toolbar.attach_failed tabId=678010360 error="Could not attach to this tab: The extensions gallery cannot be scripted."
+2026-12-21T21:08:20.303Z target.detached tabId=678010363 reason=extension-disconnected owner=relay
+2026-12-21T21:08:20.303Z extension.close browser=chrome-dusk reason="1000 Pairing changed"
+2026-12-21T21:11:00.047Z extension.paired profile=browse
+2026-12-21T21:11:00.058Z extension.connected browser=chrome-dusk-2 name="Chrome on dusk" version=0.5.1 build=2026-12-17T22:46:38.601Z protocol=3 generation=2
+2026-12-21T21:11:00.097Z extension.settings browser=chrome-dusk-2 humanInput=on
+2026-12-21T21:11:00.097Z browsers connected=chrome-dusk-2
+2026-12-21T21:11:08.526Z target.attached tabId=519178756 owner=relay
+2026-12-21T21:11:08.526Z tab.created tabId=519178756 group=ws5-fresh window=519178749 rule=last-focused
+2026-12-21T21:11:08.757Z target.detached tabId=519178756 reason=tab-closed owner=relay
+2026-12-21T21:11:08.757Z tool.error tool=navigate ms=308 error="Navigation to https://localhost:53449/ failed: net::ERR_CERT_AUTHORITY_INVALID"
+2026-12-21T21:11:15.275Z target.attached tabId=519178758 owner=relay
+2026-12-21T21:11:15.276Z tab.created tabId=519178758 group=ws5-fresh window=519178749 rule=last-focused
+2026-12-21T21:11:15.436Z tool.error tool=navigate tabId=519178758 ms=98 error="Navigation to https://localhost:53449/ failed: net::ERR_CERT_AUTHORITY_INVALID"
+2026-12-21T21:11:15.446Z tab.unattachable tabId=519178758 method=Emulation.setFocusEmulationEnabled url=null/
+2026-12-21T21:11:18.032Z handoff.started tabId=519178758
+2026-12-21T21:11:49.129Z handoff.completed tabId=519178758 from=page
+2026-12-21T21:11:49.130Z handoff.finished tabId=519178758 outcome=continued
+2026-12-21T21:11:49.130Z tool.slow tool=handoff tabId=519178758 ms=31097
+2026-12-21T21:11:56.812Z handoff.started tabId=519178758
+2026-12-21T21:16:59.652Z handoff.completed tabId=519178758 from=page
+2026-12-21T21:16:59.652Z handoff.finished tabId=519178758 outcome=continued
+2026-12-21T21:16:59.653Z tool.slow tool=handoff tabId=519178758 ms=302840
