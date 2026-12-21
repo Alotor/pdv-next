@@ -14,6 +14,18 @@ printf '%s|%s|%s\\n' "$(basename "$0")" "$*" "${JAVA_OPTS:-}/${JDK_JAVA_OPTIONS:
 """
 
 
+def nrepl_stub(lines):
+    """An nrepl-eval that logs its call, prints `lines` and, with --follow, writes its result file
+    (status 0, then what it printed), as the real one does once the evaluation is done."""
+    text = "".join(f"{line}\\n" for line in lines)
+    return ("#!/usr/bin/env bash\n"
+            'result=""\n'
+            'if [ "$1" = --follow ]; then result=$2; shift 2; fi\n'
+            "printf '%s|%s|%s\\n' nrepl-eval \"$*\" / >> \"$CALLS\"\n"
+            f"printf '{text}'\n"
+            f'if [ -n "$result" ]; then printf \'0\\n{text}\' > "$result"; fi\n')
+
+
 @unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")
 class WatchScriptTest(unittest.TestCase):
     def setUp(self):
@@ -22,9 +34,11 @@ class WatchScriptTest(unittest.TestCase):
         recipes.install(self.root)
         stubs = self.root / "stubs"
         stubs.mkdir()
-        for name in ("pnpm", "clojure", "curl", "nodemon", "nrepl-eval"):
+        for name in ("pnpm", "clojure", "curl", "nodemon"):
             (stubs / name).write_text(STUB)
             (stubs / name).chmod(0o755)
+        (stubs / "nrepl-eval").write_text(nrepl_stub([":ok"]))
+        (stubs / "nrepl-eval").chmod(0o755)
         for module in ("frontend", "exporter", "backend", "common", "render-wasm"):
             (self.root / module).mkdir()
         (self.root / "backend" / "scripts").mkdir()
@@ -90,7 +104,7 @@ class WatchScriptTest(unittest.TestCase):
                       " File: /home/penpot/penpot/frontend/src/app/main/ui/ds/helpers.cljs:20:1"]
         else:
             lines += ["[:storybook] Build completed. (585 files, 5 compiled, 0 warnings, 12.26s)"]
-        path.write_text("#!/usr/bin/env bash\n" + "".join(f"echo '{l}'\n" for l in lines + [value]))
+        path.write_text(nrepl_stub(lines + [value]))
         path.chmod(0o755)
         return str(path)
 

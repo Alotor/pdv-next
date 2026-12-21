@@ -45,7 +45,7 @@ this repository, not in Penpot (D39).
 | `pdv/settings.py` | The settings pdv gives the watch scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D44, D47, D53). |
 | `pdv/serve.py` | `pdv serve`: the checkout nginx serves, found and selected with pdv's copy of Penpot's `select-worktree`, built first or watched (D54, D57). |
 | `pdv/recipes.py` | Whether the branch's watch recipe is develop's, which pdv's watch scripts copy, and their install in `.devenv/bin/` (D53). |
-| `pdv/scripts/` | pdv's scripts, installed in each checkout's `.devenv/bin/`: the watches `frontend-watch` (also storybook's and the tests' builds on its server), `exporter-watch`, `exporter-run` (`exporter:run`), `backend-start` and `watch-cache`; `frontend-build` and `select-worktree` for `pdv serve`; `run-tests` for `pdv test`; `nrepl-eval`, pdv's nREPL client; `status-window` and `service-menu` for tmux. |
+| `pdv/scripts/` | pdv's scripts, installed in each checkout's `.devenv/bin/`: the watches `frontend-watch` (also storybook's and the tests' builds on its server), `exporter-watch`, `exporter-run` (`exporter:run`), `backend-start` and `watch-cache`; `frontend-build` and `select-worktree` for `pdv serve`; `run-tests` for `pdv test`; `nrepl-eval`, pdv's nREPL client, which stays connected in the storybook and tests windows to print their builds' later compiles; `status-window` and `service-menu` for tmux. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 

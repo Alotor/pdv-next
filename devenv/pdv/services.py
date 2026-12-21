@@ -342,6 +342,14 @@ OTHER_FRONTEND = ("PENPOT_DEVENV_WATCH_INSTALL=false PENPOT_DEVENV_WASM_BUILD=fa
                   f"{recipes.CONTAINER_BIN}/frontend-watch app")
 
 
+def refuse_run_mode(tree: Path | None) -> None:
+    """Refuse exporter:run on a branch whose exporter start differs from the one it copies."""
+    found = recipes.run_differences(tree) if tree is not None else []
+    if found:
+        raise PdvError(f"exporter:run copies develop's exporter start, and this branch's differs "
+                       f"({', '.join(found)}); the plain exporter runs its own")
+
+
 def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None,
                 checkout: str | None = None, mode: str | None = None) -> list[str]:
     """The shell lines that start a service in its window, its setup first.
@@ -354,10 +362,7 @@ def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None,
     if name == "frontend" and mode == "static":
         return list(STATIC_FRONTEND)
     if name == "exporter" and mode == "run":
-        found = recipes.run_differences(tree) if tree is not None else []
-        if found:
-            raise PdvError(f"exporter:run copies develop's exporter start, and this branch's differs "
-                           f"({', '.join(found)}); the plain exporter runs its own")
+        refuse_run_mode(tree)
         lines = list(EXPORTER_RUN)
         lines[-1] = f"{SETUP['exporter']} && {lines[-1]}"
         return lines
@@ -634,6 +639,9 @@ def start(shell: Shell, names: list[str],
         on_server = [n for n in names if n in ON_FRONTEND_SERVER]
         if on_server:
             raise PdvError(f"{', '.join(on_server)} runs on the frontend's watch; frontend:static has none")
+    # Before anything stops or opens: a refused mode leaves the running service as it was.
+    if given.get("exporter") == "run" and "exporter" in names:
+        refuse_run_mode(source)
     # The session's own settings, as its start resolved them, before the caller's:
     # Serena's context, and the environment of a session that must be created again.
     saved = config_env.session_settings(shell)

@@ -2,12 +2,20 @@
 """Evaluate Clojure code on an nREPL server: pdv's client, standard library only.
 
     nrepl-eval PORT CODE
+    nrepl-eval --follow RESULT PORT CODE
 
 Prints what the evaluation prints and its value; exits 1 when it throws, and 2
-when the server cannot be reached or drops the connection. pdv uses it to start and stop builds in the
-frontend's running shadow-cljs server (port 3447), which needs no second JVM.
+when the server cannot be reached or drops the connection before the evaluation
+ends. pdv uses it to start and stop builds in the frontend's running shadow-cljs
+server (port 3447), which needs no second JVM.
+
+With --follow, it writes the evaluation's status (0 or 1) and then all it printed
+to the file RESULT once the evaluation is done, and stays connected, printing what
+the server sends later: shadow-cljs sends a build's later compiles to the
+connection that started its watch. It ends when the server closes the connection.
 """
 
+import os
 import socket
 import sys
 import uuid
@@ -76,8 +84,11 @@ def text(value) -> str:
 
 
 def main(argv) -> int:
+    result = None
+    if argv[:1] == ["--follow"] and len(argv) >= 2:
+        result, argv = argv[1], argv[2:]
     if len(argv) != 2 or not argv[0].isdigit():
-        print("usage: nrepl-eval PORT CODE", file=sys.stderr)
+        print("usage: nrepl-eval [--follow RESULT] PORT CODE", file=sys.stderr)
         return 2
     port, code = int(argv[0]), argv[1]
     try:
@@ -87,39 +98,65 @@ def main(argv) -> int:
         return 2
     # No timeout once connected: a cold compile sends nothing until it ends, which can take minutes.
     sock.settimeout(None)
-    try:
-        with sock:
-            return exchange(sock, code)
-    except (EOFError, OSError) as e:
-        print(f"nrepl-eval: the connection to 127.0.0.1:{port} ended before the evaluation did: {e}",
-              file=sys.stderr)
-        return 2
-
-
-def exchange(sock, code: str) -> int:
-    """Send one eval and print its replies until it is done; 1 when it threw."""
     reader = Reader(sock)
+    with sock:
+        try:
+            status, printed = exchange(sock, reader, code)
+        except (EOFError, OSError) as e:
+            print(f"nrepl-eval: the connection to 127.0.0.1:{port} ended before the evaluation did: {e}",
+                  file=sys.stderr)
+            return 2
+        if result is None:
+            return status
+        tmp = f"{result}.tmp"
+        with open(tmp, "w") as f:
+            f.write(f"{status}\n{printed}")
+        os.replace(tmp, result)
+        try:
+            follow(reader)
+        except (EOFError, OSError):
+            print("nrepl-eval: the shadow-cljs server closed the connection; its later compiles "
+                  "no longer show here", file=sys.stderr)
+        return status
+
+
+def emit(reply, printed: list[str]) -> None:
+    """Print a reply's output, and keep it in `printed`."""
+    for key, stream in (("out", sys.stdout), ("err", sys.stderr)):
+        if key in reply:
+            stream.write(text(reply[key]))
+            stream.flush()
+            printed.append(text(reply[key]))
+    if "value" in reply:
+        print(text(reply["value"]), flush=True)
+        printed.append(text(reply["value"]) + "\n")
+
+
+def exchange(sock, reader, code: str) -> tuple[int, str]:
+    """Send one eval and print its replies until it is done: 1 when it threw, and what it printed."""
     msg_id = str(uuid.uuid4())
     sock.sendall(encode({"op": "eval", "code": code, "id": msg_id}))
-    failed = False
+    failed, printed = False, []
     while True:
         reply = reader.read()
         if not isinstance(reply, dict) or text(reply.get("id", b"")) != msg_id:
             continue
-        if "out" in reply:
-            sys.stdout.write(text(reply["out"]))
-        if "err" in reply:
-            sys.stderr.write(text(reply["err"]))
-        if "value" in reply:
-            print(text(reply["value"]))
+        emit(reply, printed)
         if "ex" in reply:
             failed = True
         status = [text(s) for s in reply.get("status", [])]
         if "error" in status or "eval-error" in status:
             failed = True
         if "done" in status:
-            return 1 if failed else 0
+            return (1 if failed else 0), "".join(printed)
 
+
+def follow(reader) -> None:
+    """Print what the server sends from now on, until it closes the connection."""
+    while True:
+        reply = reader.read()
+        if isinstance(reply, dict):
+            emit(reply, [])
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

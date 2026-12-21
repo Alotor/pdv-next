@@ -1,6 +1,7 @@
 """Readiness probes for `pdv svc ensure` / `status`."""
 
 import re
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +34,12 @@ _PLUGINS_READY = re.compile(r"built in \d|watching for file changes")
 _BUILD_LINE = re.compile(r"^(?:\[\d+\] )?\[:(\w+)\] Build (completed|failure)[.:](.*)$")
 # Any line shadow-cljs prints about a build, which ends a failure's details.
 _SHADOW_LINE = re.compile(r"^(?:\[\d+\] )?\[:")
+_CONCURRENTLY = re.compile(r"^\[\d+\](?: |$)")
+# The frame of shadow-cljs's error block, which says nothing by itself: its rulers
+# ("------ ERROR ------", "----^----") and the source excerpt ("  12 | (code)").
+_ERROR_FRAME = re.compile(r"^(?:-+(?: [A-Z ]+ -+)?|[-^ ]*\^[-^ ]*|\d+ \|.*)$")
+# How far a failure's details are read, and how many of their lines are kept.
+_DETAIL_SCAN, _DETAIL_KEEP = 40, 4
 
 
 @dataclass(frozen=True)
@@ -86,12 +93,24 @@ def last_shadow_builds(text: str) -> dict[str, BuildInfo]:
             i += 1
             continue
         parts = [rest] if rest else []
+        # concurrently interleaves its processes' lines: the details are the failure's process's.
+        own = _CONCURRENTLY.match(lines[i])
+        own = own.group(0).strip() if own else None
         i += 1
-        while i < len(lines) and lines[i].strip() and not _SHADOW_LINE.match(lines[i]):
-            parts.append(lines[i].strip())
-            i += 1
-            if len(parts) >= 5:
+        scanned = 0
+        while i < len(lines) and scanned < _DETAIL_SCAN and not _SHADOW_LINE.match(lines[i]):
+            prefix = _CONCURRENTLY.match(lines[i])
+            if prefix and prefix.group(0).strip() != own:
+                i += 1
+                scanned += 1
+                continue
+            line = _CONCURRENTLY.sub("", lines[i]).strip()
+            if not line:
                 break
+            if not _ERROR_FRAME.match(line) and len(parts) < _DETAIL_KEEP:
+                parts.append(line)
+            i += 1
+            scanned += 1
         error = " ".join(p for p in parts if p) or None
         out[name] = BuildInfo("failed", error)
     return out
@@ -138,12 +157,44 @@ def frontend_probe(shell: Shell, window: str,
                          FRONTEND_BUILDS, SHADOW_HTTP)
 
 
+def _last_build_stamp(source: Path, service: str, name: str) -> datetime | None:
+    """When the last `[:name] Build …` line of a service's log was written; None when it has none."""
+    path = devenv_dir.log_file(source, service)
+    if not path.is_file():
+        return None
+    stamp = last = None
+    for raw in logs.strip_ansi(path.read_text(encoding="utf-8", errors="replace")).splitlines():
+        stamp = logs.parse_line_time(raw) or stamp
+        m = _BUILD_LINE.match(logs.strip_line_timestamp(raw))
+        if m and m.group(1) == name:
+            last = stamp
+    return last
+
+
+def _storybook_builds(shell: Shell, window: str, source: Path | None) -> dict[str, BuildInfo]:
+    """Storybook's build, from its window's log, or from the frontend's when that log has it later.
+
+    pdv's frontend-watch compiles :storybook once in the storybook window; after that the
+    frontend's shadow-cljs server compiles it on each change, and says so in its own log.
+    """
+    own = _shadow_log_builds(shell, window, source, "storybook")
+    if source is None:
+        return own
+    later = _last_build_stamp(source, "frontend", "storybook")
+    own_at = _last_build_stamp(source, "storybook", "storybook")
+    if later is not None and (own_at is None or later > own_at):
+        server = last_shadow_builds(_plain_service_log(source, "frontend"))
+        if "storybook" in server:
+            return {**own, "storybook": server["storybook"]}
+    return own
+
+
 def storybook_probe(shell: Shell, window: str, source: Path | None) -> Probe:
     # Storybook UI; cljs may still log [:storybook] Build….
     url = STORYBOOK_HTTP
     if not http_up(shell, url):
         return Probe("starting", waiting_for=url)
-    builds = _shadow_log_builds(shell, window, source, "storybook")
+    builds = _storybook_builds(shell, window, source)
     # UI up is enough when the cljs build lines are not in this log yet.
     if not any(name in builds for name in STORYBOOK_BUILDS):
         return Probe("ready", build={"status": "ok"})

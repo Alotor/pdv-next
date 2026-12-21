@@ -321,7 +321,7 @@ The services are:
 | `frontend:static` | `frontend static` | the frontend built once (renderer when missing, assets, `shadow-cljs compile main worker`, libraries), which nginx then serves; no frontend process is left, and the service is ready when the build is done. A plain `frontend` (`svc start`, `ensure`, or storybook's need) brings the watch back; `svc restart frontend` keeps the mode it runs in. Storybook and frontend-tests need the watch |
 | `storybook` | `frontend storybook` | the `:storybook` build, added to the frontend's running shadow-cljs server (no second JVM), and the storybook server; needs `frontend` |
 | `exporter` | `exporter` | the exporter's watch, and the exporter once compiled |
-| `exporter:run` | `exporter run` | the exporter compiled once, then node alone: no shadow-cljs JVM. A plain `exporter` brings the watch back |
+| `exporter:run` | `exporter run` | the exporter compiled once, then node alone: no shadow-cljs JVM. A plain `exporter` brings the watch back. A branch whose exporter start differs from develop's is refused before the running exporter stops |
 | `backend` | `backend` | the backend, through `backend/scripts/start-dev` |
 | `mcp` | `mcp` | Penpot's MCP server |
 | `serena` | `serena` | Serena, with `--serena-context` |

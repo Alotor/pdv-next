@@ -161,6 +161,24 @@ class ExporterRunTest(unittest.TestCase):
         self.assertEqual(service_windows(r), ["exporter run"])
 
 
+class RunModeRefusedFirstTest(unittest.TestCase):
+    """A branch whose exporter start differs is refused before the running exporter is touched."""
+
+    def setUp(self):
+        self.box = Sandbox()
+        develop_recipe(self.box.copy(1))
+        (self.box.workspaces / "ws1" / "exporter" / "scripts" / "wait-and-start.sh").write_text("other")
+
+    def test_the_watch_exporter_keeps_running(self):
+        for command in ("start", "ensure", "restart"):
+            r = live_runner("shell", "exporter")
+            status, out, err = self.box.run(r, "svc", command, "--ws", "1", "exporter:run")
+            self.assertEqual(status, 1, (command, err))
+            self.assertIn("exporter:run copies develop's exporter start", err)
+            self.assertFalse([a for a in r.argvs() if KILL(a)], command)
+            self.assertEqual(service_windows(r), [], command)
+
+
 class ServerBuildTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()

@@ -25,6 +25,9 @@ def run(ctx, args):
     # Outside the try below: the infra's errors name the workspace themselves, when they concern it.
     infra.ensure_for(ctx, inst, services.with_needs(wanted))
     try:
+        # Before the stop: a refused mode leaves the running service as it was.
+        if given.get("exporter") == "run" and "exporter" in wanted:
+            services.refuse_run_mode(inst.source_path)
         stopped = services.stop(shell, wanted)
         cleared: list[str] = []
         if args.clean:
