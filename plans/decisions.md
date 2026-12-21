@@ -2120,3 +2120,51 @@ workspace its own cookies (D65).
   system: it removes the warning for every profile, but changes the
   developer's machine. It can be documented as an option; the hand-off
   works without it.
+
+## D73. Phase 4E's execution plan: the relay published on every start, browse installed when first used
+
+Date: 2026-12-21. Where: `new-devenv-browser.md`; `new-devenv.md`,
+section 5.13 and phase 4E.
+
+**What.**
+- Every start pdv makes publishes the workspace's relay port,
+  `127.0.0.1:P:P` with `P = 19990 + N`, and sets `OPENCODE_BROWSER_PORT`
+  and `OPENCODE_BROWSER_AUTO_UPDATE=off` in the container, from a
+  compose file of pdv's own, as the nREPL overlay does for its port.
+  manage.sh's starts do not add it; the parity harness accepts it as
+  something pdv adds.
+- `pdv browser` installs browse in the home volume the first time a
+  workspace needs it, at the version pdv pins, with browse's install
+  script (`--version --no-setup --no-modify-path`, checked against npm's
+  SHA-512), until the image carries it (D48).
+- An agent in the container gets browse's MCP entry from `browse
+  install -a <clients>` run as `penpot`, in each client's user-level
+  configuration in the home volume. A client whose configuration is the
+  developer's folder mounted from the host is left out, with the entry
+  printed.
+- `pdv browser` tries Chrome's `--ignore-certificate-errors-spki-list`
+  with the key of the certificate the image serves; when Chrome ignores
+  it, the first visit stays a hand-off (D72).
+
+**Why.**
+- A port published only on request would need a `--recreate` the
+  first time a workspace wants it, and costs nothing when nobody uses it.
+- Installing at the first `pdv browser` keeps starts free of downloads
+  and charges only the workspaces that use browse.
+- The environment, not a configuration file, carries the port: every
+  process in the container inherits it, an agent's `browse mcp`
+  included, so nothing written can drift from the published port.
+- Penpot's `.devenv/shared` and `.devenv/templates` serve the host's
+  agents too, where the entry would start the host's browse on the
+  container's port; and they are Penpot's files (D53).
+- The certificate is Penpot's committed one, the same in every
+  workspace; the flag trusts its key in pdv's folder alone.
+
+**Left out.**
+- browse in the image now: the image changes ship together, in phase 5
+  (D48).
+- A browse entry in the MCP files `pdv agent` writes for host clients:
+  an agent on the host uses the host's browse, paired with the
+  developer's own profile.
+- Firefox, Windows and WSL, and a remote workspace: in the plan's
+  "Left for later".

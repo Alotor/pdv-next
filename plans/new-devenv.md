@@ -2141,8 +2141,14 @@ problem 23 without the MCP gateway.
 - The browser opens the workspace's public URI, as the developer does.
 - **In the image**, at a pinned version with its updates off
   (`OPENCODE_BROWSER_AUTO_UPDATE=off`), so every workspace runs the
-  same release. Its MCP entry is added to the agent configuration the
-  devenv already writes.
+  same release. Until the image release, `pdv browser` installs that
+  version in the home volume the first time a workspace needs it, and
+  every start publishes the relay's port, as it publishes the nREPL's
+  (D73). The port reaches the relay through the container's
+  environment. Its MCP entry goes into the user-level configuration of
+  each agent installed in the container, written by `browse install`
+  as `penpot`; not into Penpot's `.devenv/shared`, which the host's
+  agents read too (D53, D73).
 - None of this needs `pdv svc`, so it can ship right after phase 2 (item
   4E.1). Spike 0.33 showed that it drives Penpot: the canvas, the
   self-signed certificate through a hand-off, a file opened and edited.
@@ -3916,11 +3922,12 @@ Needs phase 3. Spike 0.22 first.
 #### 4E — Browser and agent tests
 
 First of phase 4 (D25). 4E.1 needs phase 2 and spike 0.33, answered (D72);
-4E.5 needs 4E.1; the rest needs phase 3 and spikes 0.24 to 0.26.
+4E.5 needs 4E.1; the rest needs phase 3 and spikes 0.24 to 0.26. The
+execution plan for 4E.1 and 4E.5 is `new-devenv-browser.md` (D73).
 
 | # | Change |
 |---|---|
-| 4E.1 | browse for an agent in the container: in the image at a pinned version with its updates off, its relay port published on loopback per workspace by a compose override file that only `pdv` adds, at the same number inside the container (`OPENCODE_BROWSER_PORT`) with the relay on every interface there (spike 0.33, D72), its MCP entry in the agent configuration the devenv writes, pairing documented, one browser profile per workspace; a skill for running a pull request's user-level test suite with it (section 5.13) |
+| 4E.1 | browse for an agent in the container: in the image at a pinned version with its updates off, its relay port published on loopback per workspace by a compose override file that only `pdv` adds, at the same number inside the container (`OPENCODE_BROWSER_PORT`) with the relay on every interface there (spike 0.33, D72), its MCP entry in the user-level configuration of each agent installed in the container (D73), pairing documented, one browser profile per workspace; a skill for running a pull request's user-level test suite with it (section 5.13) |
 | 4E.2 | `browser` service: headless Chromium, one debugging port per workspace |
 | 4E.3 | `pdv svc browser screenshot` |
 | 4E.4 | `test e2e` with the HTML report served by nginx |
@@ -4194,7 +4201,7 @@ devenv image, and stays on the reference and rootless machines.
 | Shared infra | Started for a workspace with a local backend; stopped by the `pdv ws stop` that leaves no running workspace needing it. |
 | Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A); Penpot has done that. |
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
-| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). |
+| Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). Every start publishes the relay's port; `pdv browser` installs browse in the home volume until the image has it, and sets up the profile and the pairing (D73). |
 | Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree keeps working. |
 | Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |
