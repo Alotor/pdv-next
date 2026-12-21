@@ -243,7 +243,8 @@ class InfraFollowsBackendsTest(unittest.TestCase):
     def test_a_test_database_that_cannot_be_made_stops_the_test_jvm(self):
         status, out, err = self.box.run(self.failing_create(), "svc", "start", "--ws", "1", "testjvm")
         self.assertNotEqual(status, 0)
-        self.assertIn("could not create the test database", err)
+        self.assertIn("pdv: [ws1] could not create the test database penpot_test_ws1: permission denied\n", err)
+        self.assertNotIn("[ws1] [ws1]", err)
 
 class InfraInContainerTest(unittest.TestCase):
     """Inside the container pdv cannot start the infra: it says how to from the host."""
@@ -272,6 +273,30 @@ class InfraInContainerTest(unittest.TestCase):
         status, out, err = self.box.run(self.runner(postgres=True), "svc", "start", "backend", env=self.env)
         self.assertEqual(status, 0, err)
         self.assertNotIn("shared infra", err)
+
+    def psql_says(self, r, stdout):
+        r.on(lambda a: a[:1] == ["psql"] and "datname = 'penpot_test_ws2'" in a[-1], stdout=stdout)
+        return r
+
+    TEST_DB = {"PENPOT_TEST_DATABASE_URI": "postgresql://postgres/penpot_test_ws2"}
+
+    def test_a_missing_test_database_is_named_for_the_test_jvm(self):
+        r = self.psql_says(self.runner(postgres=True), "")
+        status, out, err = self.box.run(r, "svc", "start", "testjvm", env={**self.env, **self.TEST_DB})
+        self.assertEqual(status, 0, err)
+        self.assertIn("the test database penpot_test_ws2 does not exist", err)
+        self.assertIn("run `pdv svc start testjvm --ws 2` there", err)
+
+    def test_an_existing_test_database_says_nothing(self):
+        r = self.psql_says(self.runner(postgres=True), "1\n")
+        status, out, err = self.box.run(r, "svc", "start", "testjvm", env={**self.env, **self.TEST_DB})
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("test database", err)
+
+    def test_the_backend_alone_does_not_check_the_test_database(self):
+        r = self.psql_says(self.runner(postgres=True), "")
+        self.box.run(r, "svc", "start", "backend", env={**self.env, **self.TEST_DB})
+        self.assertFalse([a for a in r.argvs() if a[:1] == ["psql"]])
 
     def test_a_frontend_does_not_probe(self):
         r = self.runner(postgres=False)

@@ -54,8 +54,13 @@ def run(ctx, args):
 
     wanted, given = services.split(args.names)
     wanted = services.require_known(wanted)
+    # Outside the try below: the infra's errors name the workspace themselves, when they concern it.
     try:
         infra.ensure_for(ctx, inst, services.with_needs(wanted))
+    except KeyboardInterrupt:
+        print(f"[{inst.name}] interrupted.", flush=True)
+        return 130
+    try:
         results = services.ensure(shell, wanted, ctx.environ,
                                   timeout=args.timeout, urls=ensure_urls(inst),
                                   source=inst.source_path, given=given)

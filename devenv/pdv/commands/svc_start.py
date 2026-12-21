@@ -15,8 +15,9 @@ def run(ctx, args):
     wanted, given = services.split(args.names)
     wanted = services.require_known(wanted)
     expanded = services.with_needs(wanted)
+    # Outside the try below: the infra's errors name the workspace themselves, when they concern it.
+    infra.ensure_for(ctx, inst, services.with_needs(wanted))
     try:
-        infra.ensure_for(ctx, inst, services.with_needs(wanted))
         started = services.start(shell, wanted, ctx.environ, source=inst.source_path, given=given)
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e

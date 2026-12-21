@@ -4,6 +4,7 @@ workspace's test database on it."""
 import contextlib
 import os
 import sys
+import urllib.parse
 
 from . import tmux
 from .command import PdvError
@@ -111,10 +112,15 @@ def ensure_for(ctx: Context, inst: Instance, names) -> None:
         return
     wanted = [n for n in names if n in LOCAL_BACKEND]
     if ctx.in_container:
-        if not postgres_answers(LocalShell(ctx.run, ctx.environ)):
-            ws = inst.name.removeprefix("ws")
+        shell = LocalShell(ctx.run, ctx.environ)
+        ws = inst.name.removeprefix("ws")
+        if not postgres_answers(shell):
             print(f"[{inst.name}] note: the shared infra does not answer, and pdv cannot start it from inside "
                   f"the container; run `pdv svc start {' '.join(wanted)} --ws {ws}` on the host",
+                  file=sys.stderr)
+        elif "testjvm" in wanted and test_database_missing(shell, ctx.environ):
+            print(f"[{inst.name}] note: the test database {test_database_name(ctx.environ)} does not exist, and "
+                  f"pdv makes it from the host; run `pdv svc start testjvm --ws {ws}` there",
                   file=sys.stderr)
         return
     docker = ctx.docker
@@ -136,6 +142,29 @@ def ensure_for(ctx: Context, inst: Instance, names) -> None:
 
 # Where the container reaches the infra's Postgres (PENPOT_DATABASE_URI in docker/devenv/defaults.env).
 POSTGRES_HOST, POSTGRES_PORT = "postgres", 5432
+
+
+def test_database_name(environ) -> str | None:
+    """Inside the container: the workspace's test database, from the URI its start gave the container.
+
+    Not `Instance.test_db`: inside, the instance is numbered as ws0 whichever workspace it is.
+    """
+    uri = environ.get("PENPOT_TEST_DATABASE_URI") or ""
+    name = urllib.parse.urlparse(uri).path.lstrip("/")
+    return name or None
+
+
+def test_database_missing(shell: Shell, environ) -> bool:
+    """Inside the container: True when Postgres says the test database is not there; False when unsure."""
+    name = test_database_name(environ)
+    if name is None:
+        return False
+    user = environ.get("PENPOT_DATABASE_USERNAME") or "penpot"
+    password = environ.get("PENPOT_DATABASE_PASSWORD") or "penpot"
+    r = shell.exec("psql", "-h", POSTGRES_HOST, "-U", user, "-d", "postgres", "-tA", "-c",
+                   f"SELECT 1 FROM pg_database WHERE datname = '{name}'",
+                   env=[("PGPASSWORD", password)], capture=True)
+    return r.ok and r.stdout.strip() != "1"
 
 
 def postgres_answers(shell: Shell) -> bool:
