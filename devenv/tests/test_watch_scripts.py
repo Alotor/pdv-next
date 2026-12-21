@@ -119,6 +119,21 @@ class WatchScriptTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         return r.stdout
 
+    def test_the_wait_for_a_long_compile_is_not_traced(self):
+        # A cold compile takes minutes; its wait must not fill the window with trace lines.
+        stub = self.stubs / "nrepl-eval-slow"
+        stub.write_text(nrepl_stub([":ok"]).replace('result=""\n', 'result=""\nsleep 3\n', 1))
+        stub.chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PENPOT_DEVENV_")}
+        env.update(PATH=f"{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls),
+                   PENPOT_DEVENV_WATCH_INSTALL="false", PDV_NREPL_EVAL=str(stub))
+        r = subprocess.run([str(self.root / ".devenv" / "bin" / "frontend-watch"), "storybook"],
+                           cwd=self.root / "frontend", env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("kill -0", r.stdout)
+        self.assertNotIn("+ sleep 1", r.stdout)
+
     def test_a_compile_that_returns_ok_is_completed(self):
         builds = readiness.last_shadow_builds(self.storybook_output(":ok"))
         self.assertEqual(builds["storybook"].status, "ok")

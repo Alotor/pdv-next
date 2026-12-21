@@ -64,7 +64,10 @@ server_build() {
         "${PDV_NREPL_EVAL:-$BIN/nrepl-eval}" --follow "$result" "${NREPL_PORT:-3447}" \
             "(do (shadow.cljs.devtools.api/watch :$1) (shadow.cljs.devtools.api/watch-compile! :$1))" &
         follower=$!
+        # Untraced: a cold compile would write three trace lines a second into the window.
+        { set +x; } 2>/dev/null
         while [ ! -e "$result" ] && kill -0 "$follower" 2>/dev/null; do sleep 1; done
+        set -x
         if [ -e "$result" ]; then
             status=$(head -n 1 "$result")
             out=$(tail -n +2 "$result")

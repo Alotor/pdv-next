@@ -368,6 +368,47 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class WsStartRunModeTest(unittest.TestCase):
+    """`ws start` refuses exporter:run before it touches the container, as the svc commands do."""
+
+    def setUp(self):
+        self.box = Sandbox()
+
+    def start(self, *args):
+        from .test_ws_start import fresh_runner
+        r = fresh_runner()
+        r.rules.insert(0, (lambda a: a[-2:] == ["cat", "/etc/nginx/nginx.conf"],
+                           Result(0, "location /api { proxy_pass http://127.0.0.1:6060/api; }\n")))
+        return r, self.box.run(r, "ws", "start", "--ws", "1", *args)
+
+    def instance_ups(self, r):
+        return [a for a in r.argvs() if compose_project(a) not in (None, "penpotdev-infra") and "up" in a]
+
+    def test_a_differing_slot_is_refused_before_the_container_starts(self):
+        develop_recipe(self.box.copy(1))
+        (self.box.workspaces / "ws1" / "exporter" / "scripts" / "wait-and-start.sh").write_text("other")
+        r, (status, out, err) = self.start("--services", "frontend,exporter:run")
+        self.assertEqual(status, 2, err)
+        self.assertIn("pdv: [ws1] exporter:run copies develop's exporter start", err)
+        self.assertFalse(self.instance_ups(r))
+        self.assertFalse(infra_ups(r))
+
+    def test_a_matching_slot_starts(self):
+        develop_recipe(self.box.copy(1))
+        r, (status, out, err) = self.start("--services", "frontend,exporter:run")
+        self.assertEqual(status, 0, err)
+        self.assertTrue(self.instance_ups(r))
+
+    def test_a_new_copy_is_judged_by_the_checkout_it_copies(self):
+        # No ws1 yet: the start would copy the main checkout, whose exporter start differs.
+        develop_recipe(self.box.checkout)
+        (self.box.checkout / ".git").mkdir(exist_ok=True)
+        (self.box.checkout / "exporter" / "scripts" / "wait-and-start.sh").write_text("other")
+        r, (status, out, err) = self.start("--services", "frontend,exporter:run")
+        self.assertEqual(status, 2, err)
+        self.assertFalse((self.box.workspaces / "ws1").exists())
+
+
 class WsStartInfraTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox()

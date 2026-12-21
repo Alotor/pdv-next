@@ -332,6 +332,13 @@ def run(ctx, args):
               "commits inside the devenv will fail until you pass --git-user-name and --git-user-email "
               "or set git config user.name and user.email on the host.")
 
+    # Before the container is touched: a refused mode leaves the workspace as it was. The tree is
+    # the one the workspace will run, the checkout this start copies when it copies one.
+    if given.get("exporter") == "run" and selected and "exporter" in selected:
+        try:
+            services.refuse_run_mode(ctx.checkout if copy_needed else inst.source_path)
+        except PdvError as e:
+            raise PdvError(f"[{inst.name}] {e}", 2) from e
     if args.gpu:
         check_gpu(docker)
     image_name = image.name(ctx.host.devenv_tag)
