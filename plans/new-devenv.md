@@ -2754,8 +2754,9 @@ the database choice and the heap kept in the worktree's git directory.
    - The daemon is the one the caller chose. A rootless daemon is often
      reached through `DOCKER_HOST`, which `manage.sh`'s `env -i` drops
      from its compose calls; pdv's compose calls carry it (D36).
-   - Test every phase on both rootful and rootless Docker, from phase 3;
-     phase 2 is checked on rootful only (D40).
+   - Test every phase on both rootful and rootless Docker; phases 2 and 3
+     are checked on rootful only, and their rootless rows run in phase 5
+     (D40, D67).
 4. **A second measurement.** 15.6 GiB with every watcher on and 4.7 GiB
    without the frontend watchers, on their machine. In line with section
    3.1: 11 GiB here before the language servers, about 13.5 GiB with
@@ -3419,8 +3420,8 @@ apply to all of them:
   touched.
 - **It works on rootful and on rootless Docker.** The harness runs on
   both: `ref/pdv`'s author has a rootless machine, and this plan was measured
-  on a rootful one. Phase 2 is the exception: rootful only, its rootless
-  checks done in phase 3 (D40).
+  on a rootful one. Phases 2 and 3 are the exception: rootful only, their
+  rootless checks done in phase 5, on the rootless machine (D40, D67).
 - **The release builds are untouched**: the bundle workflow in CI is
   green.
 - **The documents say what the code does**: the developer guide,
@@ -3553,14 +3554,14 @@ and A, each when its checks pass. No track edits `manage.sh`.
 
 | What | How to check |
 |---|---|
-| Default startup is unchanged | the harness passes offline and live against the recording, rootful, with `--cmd pdv` and with `--cmd manage`; rootless in phase 3 (D40) |
+| Default startup is unchanged | the harness passes offline and live against the recording, rootful, with `--cmd pdv` and with `--cmd manage`; rootless in phase 5 (D40, D67) |
 | `pdv` covers the devenv | every row of section 5.17's table "From `manage.sh` to `pdv`" but `serve` works, and each `pdv` command works on a workspace `manage.sh` started |
 | `pdv` runs from anywhere | from a directory outside any checkout, with `PENPOT_REPO` set, `pdv ws start` starts that checkout's ws0; from ws1's directory, it acts on ws1; on a checkout without `devenv/`, as every Penpot checkout is, it works; with Python older than 3.11, the launcher says how to install one and exits with an error |
 | The first release works | `pdv ws start --services frontend,backend`: the editor opens a file against the local backend; `pdv ws exec -- ps -eo args` shows no exporter process; the frontend log shows `:main` and `:worker` and no `:storybook` |
 | Leaving a service out saves its cost | the baseline of the lean start against the full one: the omitted services' memory is gone and the container's CPU is idle at rest |
 | Mixed versions are handled | old image with this branch: `--services` opens the windows from pdv (D49, D52); a plain start works. New image with an older branch: a plain start opens today's windows |
 | Installs happen once | a start runs `pnpm install` once per module; restarting the frontend window runs none |
-| No ACL on rootful | after `pdv ws start`, `getfacl --skip-base` shows no ACL in the workspace; the rootless rows are phase 3's (D40) |
+| No ACL on rootful | after `pdv ws start`, `getfacl --skip-base` shows no ACL in the workspace; the rootless rows are phase 5's (D40, D67) |
 | Every JVM has an explicit heap limit (track B) | `jcmd <pid> VM.flags` on both shadow-cljs JVMs and a test run shows the configured maximum; none shows a quarter of the host's memory. The backend had none by default (D41) until phase 3 gave it 2g (D67). This holds for starts by pdv; `manage.sh` keeps today's sizes (D42) |
 | A limit from outside wins (track B) | with `JAVA_OPTS="-Xmx2g"` set before the start, `jcmd <pid> VM.flags` shows `MaxHeapSize` of 2 GiB on the backend and on the shadow-cljs JVMs |
 | The limits pass the agreed thresholds (track B) | the thresholds of phase 1, measured on the reference machine: peak memory, cold start time to an editor with a file open, a real export, the frontend, backend and common tests, with no `OutOfMemoryError` in any log |
@@ -3577,7 +3578,7 @@ label (1.26a), `bashrc` adding to `JAVA_OPTS` (1.2a), and the half of
 1.26b and of the row "Mixed versions are handled" in which the branch's
 start script runs a selection on the new image. Until then pdv opens
 the windows itself (D52, D53), which needs no image change. The
-rootless rows were already phase 3's (D40).
+rootless rows were already phase 3's (D40), and moved to phase 5 (D67).
 
 ### Phase 3 — Services on demand
 
@@ -3620,8 +3621,12 @@ step included) and the parity harness pass. `frontend,backend:remote`
 rests at 2.7 GiB (target 6). `frontend:static,backend` rests at 3.3 GiB
 with the backend unlimited (D41), whose JVM takes a quarter of the host
 as its ceiling, at 1.3 GiB with a 1 GiB backend heap, and at 2.2 GiB
-with 2g, which became pdv's default (D67; `measurements/2026-12-18/`). In a real terminal attached to the session, prefix A
-opens the service menu, and it starts and stops a service. With
+with 2g, which became pdv's default (D67). Those three are uncapped on
+the 62 GiB host; held to 31 GiB, the 2g start rests at 1.9 GiB
+(`measurements/2026-12-18/`).
+
+In a real terminal attached to the session, prefix A opens the service
+menu, and it starts and stops a service. With
 `--profile hourly` (`backend:remote` on `https://hourly.penpot.dev`), a
 password login in a browser profile of its own (D65), a rectangle drawn
 in a new file and an image uploaded through the workspace all reached
@@ -3657,20 +3662,20 @@ Phase 3's rows are done; its rootless rows run in phase 5 (D67).
 | What shipped | Where | Still open for the full item |
 |---|---|---|
 | `--services LIST` on `pdv ws start`; pdv copies its own `start-workspace.sh` into the container when a list is given (item 1.8 host side) | pdv-next #8 | the branch's script runs when the image and branch support it (D49); the image label waits for the release (D48) |
-| `pdv svc status [--json]`: known services as `running` / `stopped` from tmux window presence | pdv-next #9 | readiness ports, builds, RSS for every service; remote URI beside backend |
-| `--backend-uri` + `backend:remote`: rewrite container nginx (6060/6061 → URI), skip infra and backend window; spike 0.15 mechanism + live against hourly | pdv-next #10 | image/template path; switch remote↔local without `--recreate`; session/cookie decision (5.15); infra stop when last local backend goes |
+| `pdv svc status [--json]`: known services as `running` / `stopped` from tmux window presence | pdv-next #9 | — (readiness, mode, memory per service and the deployed backend's address came with phase3-leftovers) |
+| `--backend-uri` + `backend:remote`: rewrite container nginx (6060/6061 → URI), skip infra and backend window; spike 0.15 mechanism + live against hourly | pdv-next #10 | image/template path, in phase 5 (D66); switch remote↔local without `--recreate`, kept for later. The session decision (D65) and the infra stop came with phase3-leftovers |
 | `pdv svc start` / `stop`: open or kill tmux windows; `~/penpot/…` paths; stop frontend also stops storybook | pdv-next #11 | — |
 | `pdv svc ensure backend` / `frontend`: `/readyz` and shadow `:main`/`:worker` (pane capture); idle shell or pane dead → `failed`; Ctrl-C on ensure stops the window; exit 0/2/3/4/5/130 | pdv-next #14 | — |
 | `pdv svc logs` + pipe-pane into `.devenv/logs/`; per-service `flock` on start/ensure; `.devenv/.gitignore` | pdv-next #15 | — |
 | `pdv svc ensure` for all known services; exit 4/5 include log tail; status probes for storybook/exporter/mcp/serena | pdv-next #16 | — |
-| `pdv ws list [--json]`: every container; running → svc status; exited 0/143 stopped, other exit → failed + docker log tail | pdv-next #17 | status window and tmux menu (3.5); per-service RSS |
-| `pdv svc fix-permissions`: chown/chmod build+cache paths penpot cannot write (writability test, not ownership) | pdv-next #18 | wire cache-clear failure message to name this command |
-| Registry: `media-processor`, `wasm`, `plugins`, `frontend-tests` (start/stop/status/ensure + start-workspace.sh) | pdv-next #19 | frontend-tests `:test` build inside shadow |
+| `pdv ws list [--json]`: every container; running → svc status; exited 0/143 stopped, other exit → failed + docker log tail | pdv-next #17 | — (status window, service menu and memory per service came with phase3-leftovers; stopped slots listed since) |
+| `pdv svc fix-permissions`: chown/chmod build+cache paths penpot cannot write (writability test, not ownership) | pdv-next #18 | — (the cache clear's message names it since phase3-leftovers) |
+| Registry: `media-processor`, `wasm`, `plugins`, `frontend-tests` (start/stop/status/ensure + start-workspace.sh) | pdv-next #19 | — (the `:test` build joins the frontend's server since phase3-leftovers) |
 | Ensure needs (storybook / frontend-tests → frontend); exporter both panes piped + failed if either idle | pdv-next #20 | — |
 | Log line timestamps + `--since` filter; plugins ready_log (`built in` / `watching for file changes`) | pdv-next #21 | — |
 | `pdv svc restart [--clean]`; `/opt/cargo` in fix-permissions; `ws list` branch + cgroup `memory_mb` | pdv-next #22 | warm frontend restart needs Penpot C1 (watch:app still clears) |
-| `pdv svc` from inside the container (local exec via `/.dockerenv`; refuse `ws` / `image`) | pdv-next #23 | Penpot bashrc PATH (1.36) so `pdv` is on PATH in the image |
-| `frontend:static` (item 3.4): the frontend built once and served, no frontend process; `name:mode` in `--services`, `pdv svc`, profiles and `config.toml`; the `backend` profile uses it (D60) | main | exporter `run`; the storybook build inside the shadow-cljs server |
+| `pdv svc` from inside the container (local exec via `/.dockerenv`; refuse `ws` / `image`) | pdv-next #23 | — (`/usr/local/bin/pdv`, linked at `ws start`, D64) |
+| `frontend:static` (item 3.4): the frontend built once and served, no frontend process; `name:mode` in `--services`, `pdv svc`, profiles and `config.toml`; the `backend` profile uses it (D60) | main | — (both came with phase3-leftovers, D66) |
 | `backend_uri` in `config.toml` (`[defaults]`, `[profile.NAME]`, `[ws.N]`): the address `backend:remote` uses without `--backend-uri`; config and profile lists may name `backend:remote` (D61) | main | |
 | pdv inside the container: its code copied into the checkout's `.devenv/pdv/` at each install, `/usr/local/bin/pdv` linked to it at `ws start` (D64) | phase3-leftovers | — |
 | `exporter:run` (item 3.4): compiled once, node alone, one pane, no shadow-cljs JVM; a branch whose start differs is refused (D66) | phase3-leftovers | — |
@@ -3711,7 +3716,8 @@ rootless machine (D67).
 memory rows were measured on a 62 GiB machine with the container held to
 the reference machine's 31 GiB; the reference machine reconfirms them at
 its next baseline run, and a miss there reopens the backend's default,
-not the phase.
+not the phase. Spike 0.16 was not run (section 9); a "no" there adds
+the frontend's library rebuild to the `plugins` service.
 
 ### Phase 4 — Chosen by need
 
@@ -3987,7 +3993,7 @@ released image.
 | Mixed versions are handled | the new image with this branch: a selection runs the branch's start script; the new image with an older branch: a plain start opens today's windows (phase 2's row, its second half) |
 | The release builds still work | one release build after the image change, with its own home volume and no `penpotdev_cache` |
 | `manage.sh` points to pdv | each devenv command of `manage.sh` prints its `pdv` command for one release, and is gone in the next; the release builds are unchanged |
-| Rootless works (from phase 3, D67) | on a rootless setup, the harness passes with `--cmd pdv` and `--cmd manage`; `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
+| Rootless works (phases 2 and 3's rows, D40, D67) | on a rootless setup, the harness passes with `--cmd pdv` and `--cmd manage`; `pdv ws start --services frontend,backend` needs no manual step and the watchers start without `EACCES`, in ws0, in a copied wsN and in a worktree |
 
 ### Why this order
 
@@ -4048,7 +4054,7 @@ needs it waits or asks its owner.
 | Role | What it does | Rule |
 |---|---|---|
 | Reference | the baseline before and after each change; spikes 0.1 to 0.3 and 0.5; the harness's recorded reference | Runs no agents. The same machine for every phase. If it is not the machine of section 3, spike 0.1 runs there first and the targets are reset from its numbers. |
-| Rootless | the harness on rootless Docker for every pull request that touches start-up, mounts or files shared between host and container; spike 0.12 | From phase 3; phase 2's rootless checks run there too (D40). |
+| Rootless | the harness on rootless Docker for every pull request that touches start-up, mounts or files shared between host and container; spike 0.12 | From phase 5, against the released image; phases 2 and 3's rootless checks run there (D40, D67). |
 | Agent machines | one stream each | About two agents with a running workspace per 31 GiB until the heap limits land. |
 | macOS, if available | spike 0.11; later, the devenv on macOS | — |
 
@@ -4089,7 +4095,7 @@ devenv image, and stays on the reference and rootless machines.
 | The CLI | A new command, `pdv`, in Python 3.11 with the standard library only, not a drop-in replacement for `manage.sh`: a shorter command set of its own, code in a repository of its own, with the devenv's script changes too (D53), a launcher on the `PATH` that finds the checkout from any directory (sections 5.2 and 5.17; D19, D20, D23, D39). Workspace commands under `pdv ws`, service commands under `pdv svc`, no top-level shortcuts; `pdv` alone prints the help; a mistyped name gets the closest match and nothing runs (D28). |
 | `manage.sh` | Frozen. Its release builds stay; its devenv commands point to `pdv` for one release once `pdv` covers them, then go (item 3.9, D22). |
 | Shape of the document | This document is the research and the design. Each phase gets its own execution plan when it is picked up; phase 2's is `new-devenv-release-1.md`. The MCP gateway, and remote control, the widget, scratch checkouts and the extras, are in documents of their own. |
-| The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 3, D40). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
+| The first release | `pdv`, covering every devenv command of `manage.sh`, with selective startup: `--services`, the storybook build following the list, installs out of the watchers, rootless (checked in phase 5, D40, D67). Heap limits and warm caches ship beside it, each when its checks pass (D21). |
 | Cache clears on start | Penpot's scripts keep clearing; pdv's watch scripts read `PENPOT_DEVENV_CLEAN_CACHE` (`always`, `auto`, `never`), and pdv sets `auto` (D47, D53). `ref/pdv`'s author proposes keeping the caches by default; spike 0.5 found the kept cache safe and a warm restart twice as fast (D46), so pdv sets `auto`; Penpot's scripts and `manage.sh` keep clearing (D47). The `auto` stamp is the dependencies only; the branch is not in it. `--clean` and `--no-clean` apply to the windows of the start they are given to; later starts in the session go back to its mode (D58). |
 | Changes to Penpot's scripts | None: pdv carries them, in watch scripts it installs in `.devenv/bin/` and runs while the branch's watch recipe is develop's; a branch whose recipe differs runs its own. They read `PENPOT_DEVENV_*` variables whose default is develop's behaviour; pdv sets them. `ref/penpot` follows develop (D53, superseding D43). |
 | Image release | One image with every phase's image changes, built and released at the end of the plan (D48), in phase 5, the cleanup, with item 3.9; phase 2 closed without it (D62). |
@@ -4332,10 +4338,43 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   `nginx -t`, install, `nginx -s reload` (same discipline as
   `select-worktree`). No backend tmux window; shared infra is not
   started. Live against `hourly.penpot.dev` (2026-12-15): frontend
-  against the remote backend works. Cookie scope across workspaces and
-  an included-snippet form of the rewrite (vs whole-file) remain open
-  in section 8; switching remote↔local without `--recreate` is later
+  against the remote backend works. Cookie scope across workspaces was
+  settled by a browser profile per workspace (D65); the included-file
+  form of the rewrite is an image change and moved to phase 5 (D66);
+  switching remote↔local without `--recreate` is later
   (`new-devenv-later.md`).
+- **0.4: yes** (2026-12-18, D66). The `:storybook` build starts and
+  stops inside the frontend's running shadow-cljs server: storybook's
+  window adds it through the server's nREPL port (3447) with pdv's
+  `nrepl-eval` and `shadow.cljs.devtools.api/watch`, and `pdv svc stop
+  storybook` takes it out with `stop-worker`. The system suite's
+  `phase3` step checks it on every run: after `pdv svc ensure
+  storybook`, `active-builds` lists `:storybook`; after `svc stop` it
+  does not; ensured again it is back, and the number of Java processes
+  is the same throughout. The frontend's tests' `:test` build joins the
+  same way.
+- **0.14: yes** (2026-12-18, D60). A frontend compiled once works with
+  no watcher: pdv's `frontend-build` builds the renderer when its output
+  is missing, the assets, `shadow-cljs compile main worker` and the
+  libraries, then leaves no frontend process, and nginx serves the
+  build. Measured on ws5 with the backend: the container at 4.1 GiB,
+  against 6.5 GiB with the watch; the build 41 s with a warm cache. The
+  system suite's `static` step checks that no shadow-cljs JVM runs and
+  that nginx answers 200 for the build's `main.js`; the application
+  loading in the browser was checked live the same day (phase 3, "The
+  modes do what they say"). Opening a file in the static mode was not
+  recorded on its own.
+- **0.16: not run.** Read in the code (`ref/penpot` on `develop`):
+  the frontend's `package.json` links `@penpot/plugins-runtime` to
+  `plugins/libs/plugins-runtime`, whose `module` is `dist/index.js`, and
+  its `postinstall` builds that once. The `plugins` service runs the
+  runtime's `vite build --watch`, which rewrites `dist/`. Whether the
+  frontend's shadow-cljs watch recompiles when a linked package's
+  `dist/` changes, and so whether the change reaches the application
+  without a frontend restart, needs the live check this table describes.
+  Phase 3 closed without it (D69): the `plugins` service ships as
+  section 5.3 describes, and a "no" adds the frontend's rebuild of the
+  library to the service.
 - **0.2, the thresholds: agreed** (2026-12-14, D37). Taken from the
   baseline of 0.1, whose spread is 5% in time and 1–2% in memory, so each
   threshold is outside the noise. Every number is the mean of three cold

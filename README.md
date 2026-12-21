@@ -28,7 +28,7 @@ command. pdv also sizes the JVMs, installs the frontend's dependencies
 once per start and keeps the compile caches, so a restart with nothing
 changed opens the editor in 74 s instead of about 165 s.
 
-Phase 3 brings services on demand, and its first commands are here:
+Phase 3, services on demand, is closed (D69):
 
 ```
 pdv svc ensure storybook     # starts the frontend and storybook, waits until both answer

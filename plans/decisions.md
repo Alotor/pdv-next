@@ -1947,10 +1947,12 @@ stay in `pdv <command> --help`.
 Date: 2026-12-21. Where: `new-devenv.md`, section 7 (the roadmap and
 phase 3).
 
-Phase 3's code is on the branch `phase3-leftovers`, and every row of
-its "Done when" was checked live on 2026-12-18 (`new-devenv.md`, phase
-3's "Where it stands"; `measurements/2026-12-18/`). Two checks are
-left, both on machines that were not at hand:
+Phase 3's code is in pdv, its last part from the branch
+`phase3-leftovers`, and every row of its "Done when" was checked live
+on 2026-12-18 (`new-devenv.md`, phase 3's "Where it stands";
+`measurements/2026-12-18/`). Its spikes have written answers in section
+9 but 0.16, which was not run (below). Two checks are left, both on
+machines that were not at hand:
 - the rootless rows, which run in phase 5 (D67);
 - the memory rows on the reference machine. They were met on a 62 GiB
   machine with the container held to the reference's 31 GiB: 1.9 GiB
@@ -1958,7 +1960,14 @@ left, both on machines that were not at hand:
   `frontend,backend:remote` (target 6). The reference machine
   reconfirms them at its next baseline run.
 
-**Why.** The developer closed it as it stands: neither check can run on
-the machine the work was done on, and neither blocks phase 4.
+Spike 0.16 (does a runtime rebuilt by the `plugins` watcher reach the
+running application?) was not run. The `plugins` service ships as
+section 5.3 describes; a "no" adds the frontend's rebuild of the
+library to the service, and does not reopen the phase.
 
-**Left out.** Keeping phase 3 open until both machines report.
+**Why.** The developer closed it as it stands: neither check can run on
+the machine the work was done on, 0.16 changes one service at most, and
+none of the three blocks phase 4.
+
+**Left out.** Keeping phase 3 open until both machines report and 0.16
+is run.

@@ -14,7 +14,11 @@ were ready:
 |---|---|---|---|
 | `--services frontend:static,backend`, backend unlimited (D41; MaxHeapSize 16 GiB here) | 3.3 GiB | backend 3.2 GiB | at most 2.5 GiB: missed here |
 | the same, `-e PENPOT_DEVENV_BACKEND_HEAP=1g` | 1.3 GiB | backend 1.2 GiB | met |
+| the same, `-e PENPOT_DEVENV_BACKEND_HEAP=2g` | 2.2 GiB | — | met |
 | `--services frontend,backend:remote --backend-uri https://hourly.penpot.dev` | 2.7 GiB | frontend 2.5 GiB | at most 6 GiB: met |
+
+The 2g row's container figure is the one D67 quotes; its per-service
+figure was not kept.
 
 With the backend's 2g default (D67) and `[container] memory = "31g"`,
 the reference machine's RAM, so that the JVMs' ergonomics see what they
