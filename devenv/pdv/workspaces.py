@@ -1,15 +1,19 @@
-"""Gather rows for `pdv ws list`: the containers, and the slots without one."""
+"""Gather rows for `pdv ws list` and `pdv status`: the containers, and the slots without one."""
 
 import re
 import subprocess
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 from . import services
 from .services import StatusRow
-from .context import Context
+from .context import Context, workspaces_dir
+from .defaults import load_defaults
+from .devenv_dir import CONTAINER_PENPOT
 from .docker import Docker
-from .instance import Instance, max_index
+from .instance import Instance, Ports, bases_from_defaults, max_index
 
 # docker stop / daemon restart / host shutdown (section 5.5).
 BENIGN_EXITS = frozenset({0, 143})
@@ -32,6 +36,9 @@ class WorkspaceRow:
     branch: str | None = None
     memory_mb: int | None = None
     memory_limit_mb: int | None = None
+    # `pdv status` alone: the checkout the workspace runs, and its address when it runs.
+    checkout: str | None = None
+    uri: str | None = None
 
     def as_dict(self) -> dict:
         row: dict = {
@@ -56,6 +63,10 @@ class WorkspaceRow:
             row["hint"] = self.hint
         if self.link is not None:
             row["link"] = self.link
+        if self.checkout is not None:
+            row["checkout"] = self.checkout
+        if self.uri is not None:
+            row["uri"] = self.uri
         return row
 
 
@@ -173,11 +184,9 @@ def slots(workspaces_dir: Path) -> list[int]:
     return sorted(int(m.group(1)) for m in found if m and (workspaces_dir / m.group(0)).is_dir())
 
 
-def _stopped_row(ctx: Context, n: int) -> WorkspaceRow:
+def _stopped_row(n: int, slot: Path) -> WorkspaceRow:
     """A slot with no container: `pdv ws stop` removes it, so this is a stopped workspace."""
-    inst = ctx.instance(n)
-    slot = inst.source_path
-    return WorkspaceRow(name=inst.name, n=n, state="stopped", branch=git_branch(slot),
+    return WorkspaceRow(name=f"ws{n}", n=n, state="stopped", branch=git_branch(slot),
                         hint=f"pdv ws start --ws {n}",
                         link=str(slot.resolve()) if slot.is_symlink() else None)
 
@@ -188,5 +197,55 @@ def list_rows(ctx: Context) -> list[WorkspaceRow]:
     rows = [row(ctx, n) for n in containers]
     # A folder above the highest workspace the ports allow is no workspace pdv can start: left out.
     top = max_index(ctx.bases)
-    rows += [_stopped_row(ctx, n) for n in slots(ctx.workspaces_dir) if n not in containers and n <= top]
+    rows += [_stopped_row(n, ctx.instance(n).source_path)
+             for n in slots(ctx.workspaces_dir) if n not in containers and n <= top]
     return sorted((r for r in rows if r is not None), key=lambda r: r.n)
+
+
+# Stands in for the ports of a workspace whose checkout has no defaults.env pdv can read (a
+# removed one): its names need no ports, and its address is left out.
+_NO_PORTS = Ports(**{f.name: 0 for f in fields(Ports)})
+
+
+def _bases_of(checkout: Path | None, environ: Mapping[str, str]) -> Ports | None:
+    if checkout is None:
+        return None
+    try:
+        return bases_from_defaults(load_defaults(checkout, environ))
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def machine_rows(docker: Docker, environ: Mapping[str, str]) -> list[WorkspaceRow]:
+    """Every workspace of the machine, as `pdv ws list` finds them, but with no checkout to start from.
+
+    Each workspace's ports, and so its address, come from its own checkout: the
+    one its container mounts, or its slot. ws0 shows only when it has a container.
+    """
+    wdir = workspaces_dir(environ)
+    containers = docker.workspaces(running_only=False)
+
+    def container_row(n: int) -> WorkspaceRow | None:
+        mounted = docker.mount_source(Instance(n, _NO_PORTS, Path(), wdir).container, CONTAINER_PENPOT)
+        source = Path(mounted) if mounted else (wdir / f"ws{n}" if n else None)
+        bases = _bases_of(source, environ)
+        inst = Instance(n, bases or _NO_PORTS, source or Path(), wdir)
+        state = docker.state(inst.container)
+        if state is None:  # removed since the listing
+            return None
+        branch = git_branch(source) if source else None
+        out = (_running_row(inst, docker, branch) if state == "running"
+               else _down_row(inst, docker, state, branch))
+        return replace(out, checkout=str(source.resolve()) if source else None,
+                       uri=inst.public_uri if bases and state == "running" else None)
+
+    # Each running workspace takes a second or two of docker exec calls: they are asked at once.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        rows = [r for r in pool.map(container_row, sorted(containers)) if r is not None]
+    for n in slots(wdir):
+        slot = wdir / f"ws{n}"
+        bases = _bases_of(slot, environ)
+        if n in containers or (bases and n > max_index(bases)):
+            continue
+        rows.append(replace(_stopped_row(n, slot), checkout=str(slot.resolve())))
+    return sorted(rows, key=lambda r: r.n)

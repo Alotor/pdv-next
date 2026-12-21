@@ -140,6 +140,17 @@ class MainTest(unittest.TestCase):
         self.assertEqual(command[1:], [str(self.code / "main.py"), "ws", "start"])
         self.assertEqual((env["PDV_CHECKOUT"], env["PDV_FOUND_BY"]), (str(self.ws1), "cwd"))
 
+    def test_no_checkout_is_handed_on_for_the_command_to_judge(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        command, env = launcher.main(["status"], {"HOME": str(self.tmp), "PDV_CHECKOUT": "/stale"},
+                                     str(elsewhere), (3, 11, 0), str(self.code / "launcher"))
+        self.assertEqual(command[1:], [str(self.code / "main.py"), "status"])
+        self.assertNotIn("PDV_CHECKOUT", env)
+        self.assertIn("no Penpot checkout found", env["PDV_NO_CHECKOUT"])
+        _, env = self.main(env={"PDV_NO_CHECKOUT": "old"})
+        self.assertNotIn("PDV_NO_CHECKOUT", env)
+
     def test_a_link_to_the_launcher_runs_the_code_it_points_to(self):
         link = self.tmp / "bin" / "pdv"
         link.parent.mkdir()

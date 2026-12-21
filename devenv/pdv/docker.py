@@ -121,6 +121,27 @@ class Docker:
                 found.add(int(m.group(1)))
         return found
 
+    def project_containers(self, project: str) -> list[tuple[str, str]] | None:
+        """Each container of a compose project as (service, state), by service; None when Docker
+        cannot be asked. A running container whose health check fails or has not passed yet is
+        `unhealthy` or `starting`."""
+        r = self._capture("ps", "-a", "--filter", f"label={PROJECT_LABEL}={project}", "--format",
+                          '{{.Label "com.docker.compose.service"}}\t{{.State}}\t{{.Status}}')
+        if not r.ok:
+            return None
+        found = []
+        for line in r.stdout.splitlines():
+            service, _, rest = line.partition("\t")
+            state, _, status = rest.partition("\t")
+            if not service:
+                continue
+            if state == "running" and "(unhealthy)" in status:
+                state = "unhealthy"
+            elif state == "running" and "(health: starting)" in status:
+                state = "starting"
+            found.append((service, state))
+        return sorted(found)
+
     def cp(self, source: str | Path, destination: str) -> Result:
         """`docker cp` from a host path into a container path (`name:path`)."""
         return self.run(["docker", "cp", str(source), destination])

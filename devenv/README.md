@@ -39,7 +39,7 @@ this repository, not in Penpot (D39).
 | `pdv/devenv_dir.py` | The paths under the checkout's `.devenv/`, from the host and from the container. |
 | `pdv/permissions.py` | The build and cache paths `penpot` must be able to write, and their repair. |
 | `pdv/remote_backend.py` | `--backend-uri`: the container's nginx rewritten to send the API to a deployed backend. |
-| `pdv/workspaces.py` | The rows of `pdv ws list`, one per workspace container. |
+| `pdv/workspaces.py` | The rows of `pdv ws list` and `pdv status`, one per workspace container or slot; `status`'s with no checkout, each workspace's ports from its own. |
 | `pdv/worktrees.py` | A checkout's worktrees, in its `.worktrees/` (D55, D57): the layout, the git version checks on both sides, the ignore rule, what a new worktree links and copies from the checkout, the rows of `pdv wt list`. |
 | `pdv/last_start.py` | The options a workspace's container was started with, which a start that finds the container still there reuses. |
 | `pdv/settings.py` | The settings pdv gives the watch scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D44, D47, D53). |
@@ -54,6 +54,7 @@ this repository, not in Penpot (D39).
 | Module | Command |
 |---|---|
 | `pdv/commands/ws_start.py` | `pdv ws start`: image, network, copy, infra, test database, container, remote backend, tmux session, URLs |
+| `pdv/commands/status.py` | `pdv status` |
 | `pdv/commands/ws_list.py` | `pdv ws list` |
 | `pdv/commands/ws_status.py` | `pdv ws status` |
 | `pdv/commands/ws_link.py`, `ws_unlink.py` | `pdv ws link`, `pdv ws unlink` |

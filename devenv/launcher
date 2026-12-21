@@ -6,7 +6,9 @@ installed ~/.local/bin/pdv is a link to this file (devenv/install), and
 so is ./pdv at the repository's root. The checkout is the first of:
 --repo PATH, PENPOT_REPO, the Penpot checkout of the current directory,
 the `repo` key of ~/.config/pdv/config.toml. main.py runs with
-PDV_CHECKOUT and PDV_FOUND_BY set.
+PDV_CHECKOUT and PDV_FOUND_BY set; when none is found, with
+PDV_NO_CHECKOUT holding the error, which main.py prints unless the
+command needs no checkout.
 
 PDV_DEVENV_DIR, for development only, runs the pdv code of that directory
 instead.
@@ -28,6 +30,11 @@ class LauncherError(Exception):
     def __init__(self, message, status=1):
         super().__init__(message)
         self.status = status
+
+
+class NoCheckout(LauncherError):
+    """No checkout was named and none was found: pdv runs on, and only a
+    command that needs no checkout (`pdv status`, the help) goes ahead."""
 
 
 def check_version(version):
@@ -129,7 +136,7 @@ def find_checkout(repo, environ, cwd):
         if found is None:
             raise LauncherError("pdv: {}: repo = {} is not a Penpot checkout".format(path, repo))
         return found, "config"
-    raise LauncherError(
+    raise NoCheckout(
         "pdv: no Penpot checkout found. Run pdv from inside one, or name it with "
         "--repo PATH, PENPOT_REPO, or `repo` under [pdv] in {}.".format(path))
 
@@ -151,8 +158,14 @@ def main(argv, environ, cwd, version, launcher_path):
     check_version(version)
     repo, args = split_repo(argv)
     entry = code_dir(environ, launcher_path) / "main.py"
-    checkout, found_by = find_checkout(repo, environ, cwd)
+    try:
+        checkout, found_by = find_checkout(repo, environ, cwd)
+    except NoCheckout as e:
+        env = {k: v for k, v in environ.items() if k not in ("PDV_CHECKOUT", "PDV_FOUND_BY")}
+        env["PDV_NO_CHECKOUT"] = str(e)
+        return [sys.executable, str(entry)] + args, env
     env = dict(environ, PDV_CHECKOUT=str(checkout), PDV_FOUND_BY=found_by)
+    env.pop("PDV_NO_CHECKOUT", None)
     return [sys.executable, str(entry)] + args, env
 
 

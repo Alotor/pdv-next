@@ -1971,3 +1971,30 @@ it.
 the machine the work was done on, and neither blocks phase 4.
 
 **Left out.** Keeping phase 3 open until both machines report.
+
+## D70. `pdv status`: the machine at a glance, from any directory
+
+Date: 2026-12-21. Where: section 8 ("Status"); pdv's README.
+
+**What.** A top-level command, `pdv status`, that shows the shared
+infra and every workspace on the machine, one block each. Each block
+gives the workspace's state, branch and checkout. A running one also
+gives its address, its container's memory, and its services grouped
+by state, with a mode named when it is not the default
+(`backend:remote`). It needs no checkout: when the launcher finds
+none, it hands that error to the command instead of ending, and only
+a command that needs no checkout goes on (`status`, and the help). It
+takes each workspace's ports from the checkout its container mounts,
+or from its slot. It runs on the host only, like `pdv ws`, and exits
+1 when a workspace or a service has failed. `--json` gives the same
+data.
+
+**Why.** The developer wants to know which pdvs are started, whatever
+directory they are in. `pdv ws list` shows the same workspaces, but
+from a checkout only, with every service row, and without the infra.
+
+**Left out.**
+- Changing `pdv ws list`: it stays the long form, and `pdv ws status
+  --ws N` the one-workspace form `status` points to.
+- A ws0 row without a container: ws0 has no slot, so without its
+  container nothing says which checkout it is.

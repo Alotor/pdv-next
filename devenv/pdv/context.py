@@ -47,7 +47,8 @@ def copy_number(checkout: Path, workspaces: Path) -> int | None:
 
 @dataclass
 class Context:
-    checkout: Path
+    # None only for a command that needs no checkout, run where the launcher found none.
+    checkout: Path | None
     found_by: str
     environ: Mapping[str, str]
     code_dir: Path
@@ -172,7 +173,9 @@ class Context:
 
 
 def from_environ(environ: Mapping[str, str], code_dir: Path) -> Context:
-    """The context the launcher set up, with the checkout in PDV_CHECKOUT."""
+    """The context the launcher set up, with the checkout in PDV_CHECKOUT (none when it is unset)."""
+    if not environ.get("PDV_CHECKOUT"):
+        return Context(checkout=None, found_by="none", environ=environ, code_dir=code_dir)
     checkout, found_by = Path(environ["PDV_CHECKOUT"]), environ.get("PDV_FOUND_BY", "env")
     checkout, worktree = owning_checkout(checkout, workspaces_dir(environ))
     return Context(checkout=checkout, found_by=found_by, environ=environ, code_dir=code_dir, worktree=worktree)

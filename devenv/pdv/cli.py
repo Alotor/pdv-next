@@ -32,7 +32,7 @@ GROUPS = {
 }
 
 # Top-level words in the order the help lists them.
-TOP_ORDER = ["ws", "svc", "wt", "test", "agent", "serve", "image", "config", "profiles"]
+TOP_ORDER = ["status", "ws", "svc", "wt", "test", "agent", "serve", "image", "config", "profiles"]
 
 
 class Parser(argparse.ArgumentParser):
@@ -163,13 +163,18 @@ def main(argv: list[str], environ: Mapping[str, str], code_dir: Path | None = No
         return 0
 
     if not environ.get("PDV_CHECKOUT"):
-        top.error("no checkout: run pdv through its launcher (devenv/launcher)")
+        # The launcher found no checkout and said why; a command that needs none runs anyway.
+        if not environ.get("PDV_NO_CHECKOUT"):
+            top.error("no checkout: run pdv through its launcher (devenv/launcher)")
+        if cmd.needs_checkout:
+            print(environ["PDV_NO_CHECKOUT"], file=sys.stderr)
+            return 1
 
     ctx = from_environ(environ, code_dir)
     if runner is not None:
         ctx.run = runner
     try:
-        if ctx.in_container and cmd.path[0] in ("ws", "image", "agent"):
+        if ctx.in_container and cmd.path[0] in ("status", "ws", "image", "agent"):
             raise PdvError(
                 f"`pdv {' '.join(cmd.path)}` only runs on the host "
                 "(no Docker CLI inside the container)",

@@ -14,7 +14,8 @@ class Command:
     `run` returns the exit status. `arguments` adds the command's flags to
     its parser. A hidden command works but is left out of the help and of
     the suggestions for a mistyped name. `order` sorts it among its siblings
-    in the help.
+    in the help. A command that does not need a checkout runs where the
+    launcher finds none, with the context's checkout None.
     """
 
     path: tuple[str, ...]
@@ -24,6 +25,7 @@ class Command:
     description: str | None = None
     hidden: bool = False
     order: int = 50
+    needs_checkout: bool = True
 
 
 class PdvError(Exception):
