@@ -2429,3 +2429,21 @@ From spike 0.23 (D77), phase 4C gets its execution plan:
   the backend's whole boot.
 - A copy of `scripts/psql` in pdv: Penpot's already reads the
   variable.
+
+**Found while building it** (2026-12-22):
+
+- **The seed needs a retry.** The backend's `/readyz` answers a moment
+  before its nREPL server opens, so `db-seed` retries a refused
+  connection for up to three minutes.
+- **Each workspace's token is named after its tenant**
+  (`devenv-wsN`), so two workspaces on one named database keep their
+  own.
+- **`agent.json`'s host address** is the container's
+  `PENPOT_PUBLIC_URI`, which every start already sets; no variable of
+  pdv's is needed.
+- **`pdv ws exec` passes the database's variables too**, from
+  `config.env`: a `docker exec` shell does not inherit the tmux
+  session's environment.
+- **`db drop` refuses a database pdv did not make.** A start may use
+  a hand-made database with `--db NAME`, as it is, but pdv never marks
+  it as its own.

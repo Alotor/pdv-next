@@ -47,6 +47,24 @@ pdv ws start --profile agent --with serena --without mcp
 pdv ws start --mount ~/notes  # also mounts ~/notes at ~/mnt/notes in the container
 ```
 
+Phase 4C gives a workspace a database of its own:
+
+```
+pdv ws start --ws 2 --db own        # penpot_ws2 and bucket penpot-ws2, made empty and seeded
+pdv ws start --ws 2 --db ws2_scratch   # a clean one beside it; --db own goes back
+pdv db status                       # every database, its size, and who records it
+pdv db verify --ws 2                # every file opened read-only with the branch's code; exit 3 on a failure
+pdv db reset --ws 2                 # empty it and seed it again (asks first)
+pdv db drop ws2_scratch             # remove one no workspace records, with its bucket (asks first)
+pdv db psql --ws 2 -- -c 'select 1' # Penpot's scripts/psql on the workspace's database
+```
+
+The seed makes `owner@ws2.devenv` with a team and an agent user,
+`agent@ws2.devenv` (password `123123`), whose access token is in the
+checkout's `.devenv/agent.json` once the backend answers. A workspace on
+its own database has users of its own: open it with `pdv browser --ws 2`,
+since one browser profile shares its login with every workspace (D65).
+
 In `~/.config/pdv/config.toml`:
 
 ```toml
@@ -72,6 +90,8 @@ mounts = ["~/notes", "~/data:/data:ro"]   # HOST[:CONTAINER][:ro], like --mount;
 
 [agents]
 default_profile = "backend"   # the profile `pdv agent --ws new` starts with (default: agent)
+
+# database = "own" in [defaults], a profile or [ws.N], like --db (default: shared)
 
 [ws.1]
 profile = "agent"             # overrides [defaults] for that workspace
@@ -291,7 +311,8 @@ workspace: a worktree runs its workspace's backend.
 | `pdv serve [--ws N] [NAME] [--watcher]` | Makes nginx serve another checkout's frontend against the running backend: `penpot` (the workspace's), a worktree in its `.worktrees/`, or NAME under `~/workdir` or `~/workdir/worktrees`. It prepares and builds the checkout once first, with the renderer output, `config.js` and the compile cache copied from the workspace's checkout when they match; a checkout that does not build is not served. `--watcher` moves the frontend watch to it instead, until another checkout is served. With no NAME, what is served. Needs an image whose nginx can switch checkouts (`/etc/nginx/penpot-checkout.conf`). |
 | `pdv agent CLIENT [--ws N \| --ws new] [--profile NAME] [--yes] [--bin EXE] [ARGS]` | Runs `claude`, `opencode`, `vscode` or `codex` on the host, in the workspace's checkout, wired to its MCP servers; the rest goes to the client. It writes the clients' MCP files from the workspace's ports, and starts the mcp and serena services when they are not ready. A workspace that is down is started first, with the `agent` profile and serena (`--profile` names another), and `--ws new` takes a new slot; both say what the start costs and ask, as `ws start --ws new` does. Each client gets pdv's skill (`pdv help agents`, D68, D71): Claude through `--plugin-dir`, opencode among the `instructions` of the configuration pdv hands it (`.devenv/run/opencode.json`), Codex as `-c developer_instructions`; VS Code gets a note. |
 | `pdv test [--ws N] MODULE [--focus ID]... [--isolated \| --warm] [--wait] [--json]`, `pdv test e2e [--ws N] [--project P] [--grep G] [--json] [-- ARGS]` | Runs the tests of `backend`, `frontend`, `common` or `exporter` in the container, reusing what runs there. A focused backend run goes to a warm test JVM (Penpot's `backend/scripts/test-repl`), which first reloads what changed, so runs after the first take seconds; the whole backend suite runs under `scripts/run-isolated`, with a private PostgreSQL and Valkey (`--warm` and `--isolated` swap them). The frontend and the exporter compile their `:test` build on their running watcher's shadow-cljs server, or in a JVM of their own when it is down; `common` always uses its own. From a worktree it tests the worktree. One run at a time per checkout, at most `[tests] max_parallel` test JVMs per container; a busy run exits 3 unless `--wait`. Exits 0 passed, 1 failed, 2 the build or reload failed, 3 busy. `--json` adds counts and the compiler used. `e2e` runs the frontend's Playwright suite (`--project default` unless named) against the compiled frontend, ensuring the frontend in the mode it runs in, static when down; it prints each failed test with the host paths of its expected, actual and diff images, video and trace, and the HTML report's address, `http://localhost:<public HTTP port>/playwright-report/` (13450 for ws1), plain HTTP so the trace viewer works in any browser (D74, D75). |
-| `pdv jobs [--ws N] [COUNT] [--json]` | The newest rows of the job table for the workspace's tenant (15 by default): when each was created, its name, status, retries and error. Through the container's `psql`, so it runs from the host and inside the container alike; a workspace on a deployed backend is refused, its jobs being there. |
+| `pdv jobs [--ws N] [COUNT] [--json]` | The newest rows of the job table for the workspace's tenant (15 by default): when each was created, its name, status, retries and error. Through the container's `psql`, so it runs from the host and inside the container alike, on the workspace's own database when it has one; a workspace on a deployed backend is refused, its jobs being there. |
+| `pdv db status [--json]`, `pdv db reset [--ws N] [--yes]`, `pdv db drop NAME [--yes]`, `pdv db verify [--ws N] [--json]`, `pdv db psql [--ws N] [-- ARGS]` | The databases of the workspaces (D78). `status` lists the shared Postgres's databases, the test ones left out, with their size, the workspaces that record each (running or not) and whether pdv made it; the unused ones pdv made are named last. `reset` drops the workspace's own database and empties its bucket, then the backend makes it again and the seed runs; it refuses the shared database. `drop` removes a database and its bucket, and refuses `penpot`, one a workspace records, one with open connections and one pdv did not make. Both ask, unless `--yes`. `verify` opens every file of the workspace's database read-only, over the backend's nREPL, and checks it against the file schema: one line per file, exit 3 when one fails. `psql` runs Penpot's `scripts/psql` on it. |
 | `pdv report [--ws N]` | The checklist for a devenv bug report, with the workspace's container, tenant, database, branch and commit filled in; with the workspace down, placeholders. Always exits 0. |
 | `pdv browser [--ws N] [--chrome EXE]` | Opens Chrome with a folder of pdv's own for the workspace (`browser/wsN` beside the workspaces), for an agent in the container to drive through [browse](https://github.com/anomalyco/browse) (D72, D73). The first time it installs browse at a pinned version in the container, adds it to the agents installed there (`browse install -a`; an opencode folder mounted from the host is left alone), opens the extension's Chrome Web Store page for one click on **Add to Chrome**, and pairs the extension by link. Later runs open the workspace's Penpot in that window. The window trusts the certificate the workspace serves, and only that one. The relay's port, `19990 + N`, is published on loopback by every start; a container from before needs `pdv ws start --recreate`. |
 | `pdv help agents` | pdv's guidance for coding agents, as Markdown: the skills `pdv agent` hands to each client (pdv's commands, and `pr-tests`, a pull request's user tests in the browser), for an agent started another way. |
@@ -338,11 +359,12 @@ builds stay in `manage.sh`:
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
 | `--workdir DIR` | ws0 only: mounts DIR at `~/workdir`; DIR/penpot must be the checkout pdv acts on |
 | `--mount HOST[:CONTAINER][:ro]` | also mounts a host directory, at `~/mnt/<name>` unless CONTAINER says where (relative to `/home/penpot`); repeatable, joined after `mounts` in `config.toml`; not on or under `~/penpot`, `~/workdir` or `~/.config/opencode`. Applied when the container is created: a running one whose mounts differ is told to use `--recreate` (D63) |
+| `--db shared\|own\|NAME` | the backend's database and bucket: `shared` (`penpot`, the default), `own` (`penpot_wsN`), or a name (3 to 40 of `a-z`, `0-9`, `_`), made empty on the first start by pdv's backend start, then seeded into `.devenv/agent.json`. `database` in `config.toml` does the same. On a running workspace it moves the backend there and restarts it (D78) |
 | `--gpu` | gives the container the host's NVIDIA GPU |
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
 | `--fresh` | takes only this start's options, none of those the container was started with |
-| `--recreate` | removes the container first, running or not; volumes are kept, and so are the options it was started with (`--services`, `--no-services`, `--profile`, `--with`, `--without`, `--agentic`, `--backend-uri`, `--workdir`, `--opencode-config`, `--gpu`, `--mount`, `--serena-context`, `-e`) unless given again |
+| `--recreate` | removes the container first, running or not; volumes are kept, and so are the options it was started with (`--services`, `--no-services`, `--profile`, `--with`, `--without`, `--agentic`, `--backend-uri`, `--workdir`, `--opencode-config`, `--gpu`, `--mount`, `--db`, `--serena-context`, `-e`) unless given again |
 | `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, for the windows this start opens; a later `svc start`, `restart` or `ensure` goes back to the session's mode. Without either, pdv keeps them unless a dependency file changed |
 
 The services are:

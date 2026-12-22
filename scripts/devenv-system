@@ -661,6 +661,95 @@ def step_config(s):
     return "flags, heap and mount from config.toml; the heap changed with svc restart"
 
 
+def api(base, token, method, params=None, timeout=30):
+    """A call to the backend's RPC API with an access token, as JSON."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    req = urllib.request.Request(f"{base}/api/main/methods/{method}", data=json.dumps(params or {}).encode(),
+                                 headers={"Authorization": f"Token {token}", "Content-Type": "application/json",
+                                          "Accept": "application/json", "User-Agent": "devenv-system"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        raise Fail(f"{method}: {e.code} {e.read().decode('utf-8', 'replace')[:300]}")
+    except OSError as e:
+        raise Fail(f"{method}: {e}")
+
+
+def step_db(s):
+    """A database of the workspace's own: made, seeded, verified, switched, reset and dropped (4C, D78)."""
+    own, scratch = f"penpot_ws{s.n}", "pdv_suite_scratch"
+    base = f"https://localhost:{s.host_port(3449)}"
+
+    def agent(database, timeout=600):
+        end = time.time() + timeout
+        while time.time() < end:
+            r = s.sh("cat ~/penpot/.devenv/agent.json", check=False)
+            try:
+                found = json.loads(r.stdout)
+            except ValueError:
+                found = {}
+            if found.get("database") == database and found.get("token"):
+                return found
+            time.sleep(5)
+        log = s.sh("tail -5 ~/penpot/.devenv/run/db-seed.log", check=False).stdout
+        raise Fail(f"no agent.json for {database} within {timeout} s; db-seed.log:\n{log}")
+
+    def files_named(name):
+        r = s.pdv("db", "psql", "--ws", str(s.n), "--", "-XAt", "-c",
+                  f"select count(*) from file where name = '{name}'")
+        return int(r.stdout.strip().splitlines()[-1])
+
+    s.ws("ws", "start", "--recreate", "--fresh", "--db", "own", "--services", "backend", timeout=900)
+    s.ws("svc", "ensure", "backend", "--timeout", "900", timeout=1000)
+    creds = agent(own)
+    profile = api(base, creds["token"], "get-profile")
+    expect(profile.get("email") == f"agent@ws{s.n}.devenv", f"get-profile: {profile}")
+    inside = s.sh(f"curl -sk -H 'Authorization: Token {creds['token']}' -H 'Accept: application/json' "
+                  "-H 'Content-Type: application/json' -d '{}' https://localhost:3449/api/main/methods/get-profile")
+    expect(f"agent@ws{s.n}.devenv" in inside.stdout, f"from the container: {inside.stdout[:200]}")
+
+    # A run that failed earlier may have left its file: count from what is there.
+    before = files_named("pdv-suite")
+    api(base, creds["token"], "create-file", {"name": "pdv-suite", "projectId": profile["defaultProjectId"]})
+    verify = s.ws("db", "verify", check=False)
+    expect(verify.returncode == 0 and "pdv-suite" in verify.stdout, f"db verify:\n{tail(verify.stdout)}")
+
+    moved = s.ws("ws", "start", "--db", scratch, timeout=900)
+    expect(f"database: {own} -> {scratch}" in moved.stdout, f"the move said:\n{tail(moved.stdout)}")
+    s.ws("svc", "ensure", "backend", "--timeout", "900", timeout=1000)
+    agent(scratch)
+    expect(files_named("pdv-suite") == 0, "the scratch database has the file made in own")
+    s.ws("ws", "start", "--db", "own", timeout=900)
+    s.ws("svc", "ensure", "backend", "--timeout", "900", timeout=1000)
+    agent(own)
+    expect(files_named("pdv-suite") == before + 1, "the file made in own is gone after the move back")
+
+    rows = {r["name"]: r for r in json.loads(s.pdv("db", "status", "--json").stdout)["databases"]}
+    expect(rows.get(own, {}).get("used_by") == [f"ws{s.n}"], f"db status for {own}: {rows.get(own)}")
+    expect(rows.get(scratch, {}).get("used_by") == [], f"db status for {scratch}: {rows.get(scratch)}")
+    s.pdv("db", "drop", scratch, "--yes")
+    rows = json.loads(s.pdv("db", "status", "--json").stdout)["databases"]
+    expect(scratch not in {r["name"] for r in rows}, f"{scratch} is still listed after db drop")
+
+    s.ws("db", "reset", "--yes", timeout=600)
+    s.ws("svc", "ensure", "backend", "--timeout", "900", timeout=1000)
+    fresh = agent(own)
+    expect(fresh["token"] != creds["token"], "db reset kept the old token")
+    expect(api(base, fresh["token"], "get-profile").get("email") == f"agent@ws{s.n}.devenv", "the new token")
+    expect(files_named("pdv-suite") == 0, "db reset kept the file")
+
+    current = s.pdv("ws", "exec", "--ws", str(s.n), "--", "scripts/psql", "-XAt", "-c",
+                    "select current_database()").stdout
+    expect(current.strip().splitlines()[-1] == own, f"scripts/psql through ws exec: {current!r}")
+
+    s.ws("ws", "start", "--db", "shared", timeout=900)
+    s.pdv("db", "drop", own, "--yes")
+    return f"{own}: seeded, verified, switched to {scratch} and back, reset; both dropped"
+
+
 def step_parity(s):
     """The parity harness passes, plain and agentic (it removes the container)."""
     if (os.environ.get("DEVENV_TAG") or "latest") != "latest":
@@ -718,6 +807,7 @@ STEPS = [
     ("browser", step_browser, ["ready"]),
     ("e2e", step_e2e, ["ready"]),
     ("config", step_config, ["start"]),
+    ("db", step_db, ["start"]),
     ("parity", step_parity, []),
     ("stop", step_stop, []),
     ("drop", step_drop, ["stop"]),

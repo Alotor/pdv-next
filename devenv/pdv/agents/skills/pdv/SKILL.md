@@ -107,6 +107,19 @@ from inside the worktree to test its code. A task that changes the
 backend, the database schema or the API needs a workspace of its own:
 ask the developer for one (`pdv ws start --ws new`, on the host).
 
+## The database
+
+A workspace uses the shared `penpot` database unless it has its own.
+For a task that changes data (seeding, bulk edits, deletes, a branch
+with a migration), ask for a workspace on its own database:
+`pdv ws start --ws N --db own`, or `pdv agent CLIENT --ws new --db own`.
+Its seed makes an agent user whose login and access token are in
+`.devenv/agent.json`: use that token (`Authorization: Token …`) for the
+API, `container_uri` from inside the container. `pdv db verify` opens
+every file with this branch's code and names the ones that fail;
+`pdv db psql -- -c '…'` queries the workspace's database. Never run
+`pdv db reset` or `pdv db drop` without the developer's go-ahead.
+
 ## Background jobs
 
 ```sh

@@ -3933,6 +3933,24 @@ Needs phase 3. Spike 0.23 first; answered (D77). The execution plan is
 `db clone` comes after `own`, with the checks spike 0.23 tried by hand
 (section 5.14, D77).
 
+**Where it stands** (D78). Every item of 4C is in pdv, after the plan
+`new-devenv-db.md`:
+- `--db own` or a name, and the `database` key, set the database in the
+  workspace's session.
+- pdv's backend start makes a missing database, and a seed in the
+  background writes `.devenv/agent.json`.
+- `--db` on a running workspace moves its backend.
+- `pdv db status`, `reset`, `drop`, `verify` and `psql`.
+- `jobs`, `report`, `ws exec` and `svc status` follow the workspace's
+  database.
+
+Live on ws5 (2026-12-22): the token answered from the host and the
+container; a backend restart kept `agent.json`; a file made on `own`
+was back after a move to a scratch database; `db verify` failed a file
+broken on purpose, twice; `db reset` reseeded; the system suite's `db`
+step passes. Open: the check by hand of two workspaces logged in at
+once through `pdv browser`.
+
 #### 4D — Disk and git
 
 Needs phase 3. Spike 0.22 first.
