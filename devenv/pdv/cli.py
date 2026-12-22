@@ -27,6 +27,7 @@ guidance pdv gives coding agents, as Markdown."""
 GROUPS = {
     ("ws",): "act on a workspace's container",
     ("svc",): "act on the services inside a workspace",
+    ("svc", "browser"): "the browser service: a headless Chrome in the container",
     ("wt",): "worktrees of a workspace's checkout, for light tasks",
     ("image",): "the devenv image",
     ("profiles",): "shipped service profiles for ws start",

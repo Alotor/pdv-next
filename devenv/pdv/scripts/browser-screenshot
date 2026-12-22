@@ -8,8 +8,7 @@
 //
 //   PDV_BROWSER_INNER_PORT   Chrome's debugging port in the container (9222)
 //   PDV_BROWSER_SETTLE_MS    the wait after the load (2000)
-"use strict";
-const fs = require("fs");
+// No require: under the checkout's package.json the file may load as an ES module.
 
 const BASE = `http://127.0.0.1:${process.env.PDV_BROWSER_INNER_PORT || 9222}`;
 const SETTLE = Number(process.env.PDV_BROWSER_SETTLE_MS || 2000);
@@ -88,7 +87,8 @@ async function main() {
     target = await json("/json/new?about:blank", "PUT");
   } else {
     const pages = (await json("/json/list")).filter((t) => t.type === "page");
-    target = pages.find((t) => !/^(chrome|devtools|chrome-untrusted):/.test(t.url)) || pages[0];
+    // The first page with something in it: not Chrome's own, not the blank tab it starts with.
+    target = pages.find((t) => !/^(chrome|devtools|chrome-untrusted|about):/.test(t.url)) || pages[0];
     if (!target) fail("the browser has no page open; give a URL");
   }
   const s = session(target.webSocketDebuggerUrl);
@@ -109,7 +109,8 @@ async function main() {
     params.clip = { x: 0, y: 0, width: size.width, height: size.height, scale: 1 };
   }
   const shot = await s.call("Page.captureScreenshot", params);
-  fs.writeFileSync(out, Buffer.from(shot.data, "base64"));
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(out, Buffer.from(shot.data, "base64"));
   const where = await s.call("Runtime.evaluate", { expression: "[location.href, document.title]", returnByValue: true });
   const [href, title] = where.result.value || [target.url, target.title];
   console.log(JSON.stringify({ path: out, url: href, title }));

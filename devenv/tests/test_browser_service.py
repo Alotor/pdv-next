@@ -155,3 +155,48 @@ class BrowserForwardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScreenshotCommandTest(unittest.TestCase):
+    def setUp(self):
+        from .fake import Sandbox
+        self.box = Sandbox()
+        self.ws1 = self.box.copy(1)
+
+    def runner(self, windows):
+        from .test_svc_start_stop import base_runner, windows_text
+        r = base_runner(windows=windows_text(*windows))
+        return r.on(lambda a: any("browser-screenshot" in part for part in a),
+                    stdout='{"path": "x", "url": "https://localhost:13449/", "title": "Penpot"}\n')
+
+    def shots(self, r):
+        return [a for a in r.argvs() if any("browser-screenshot" in part for part in a)]
+
+    def test_with_the_service_down_it_names_the_command_that_starts_it(self):
+        r = self.runner([(0, "backend", 1)])
+        status, _, err = self.box.run(r, "svc", "browser", "screenshot", "--ws", "1")
+        self.assertEqual(status, 1)
+        self.assertIn("the browser service is stopped; `pdv svc ensure browser --ws 1` starts it", err)
+        self.assertEqual(self.shots(r), [])
+
+    def test_a_path_opens_on_the_public_uri_and_the_png_lands_in_the_checkout(self):
+        r = self.runner([(0, "browser", 1)])
+        status, out, err = self.box.run(r, "svc", "browser", "screenshot", "--ws", "1", "/#/dashboard", "--full-page")
+        self.assertEqual(status, 0, err)
+        [shot] = self.shots(r)
+        script = shot.index("/home/penpot/penpot/.devenv/bin/browser-screenshot")
+        inside, url, full = shot[script + 1:]
+        self.assertRegex(inside, r"^/home/penpot/penpot/\.devenv/screenshots/\d{8}-\d{6}\.png$")
+        self.assertEqual(url, "https://localhost:13449/#/dashboard")
+        self.assertEqual(full, "--full-page")
+        self.assertIn("-u", shot)
+        first = out.splitlines()[0]
+        self.assertEqual(first, str(self.ws1 / ".devenv/screenshots" / Path(inside).name))
+        self.assertIn("(Penpot)", out)
+
+    def test_without_a_url_it_takes_the_first_tab(self):
+        r = self.runner([(0, "browser", 1)])
+        status, _, err = self.box.run(r, "svc", "browser", "screenshot", "--ws", "1", "--json")
+        self.assertEqual(status, 0, err)
+        [shot] = self.shots(r)
+        self.assertTrue(shot[-1].endswith(".png"))
