@@ -283,6 +283,35 @@ def print_info(inst, backend_uri: str | None = None, nrepl: bool = False) -> Non
     print(f"  {'Coding agent:':<21}pdv agent claude{flag}  (or: opencode, vscode, codex)")
 
 
+def switch_database(ctx, inst, shell, value: str, database: str | None) -> None:
+    """`--db` on a running workspace: record it, update the session, and restart the backend (D78)."""
+    from .. import config as cfg, refresh
+
+    try:
+        text = config_env.path_for(inst.source_path).read_text(encoding="utf-8")
+    except OSError:
+        text = None
+    current = dict(config_env.parse(text or "")).get(cfg.DATABASE_KEY)
+    if current == database:
+        return
+    flag = "" if inst.n == 0 else f" --ws {inst.n}"
+    if text is None or not last_start.update(ctx.environ, inst.container, ctx.docker.container_id(inst.container),
+                                             db=value):
+        print(f"[{inst.name}] note: its start kept no record pdv can change; `pdv ws stop{flag}`, then "
+              f"`pdv ws start{flag} --db {value}`.")
+        return
+    windows = services.windows_by_service(shell) or {}
+    running = "backend" in windows
+    print(f"[{inst.name}] database: {current or 'shared'} -> {database or 'shared'}"
+          + ("; restarting the backend" if running else "; the backend uses it when it starts"))
+    refresh.before_start(ctx, inst, shell, ["backend"])
+    if running:
+        infra.ensure_for(ctx, inst, ["backend"])
+        services.stop(shell, ["backend"])
+        services.start(shell, ["backend"], ctx.environ, source=inst.source_path,
+                       given={"backend": m} if (m := services.mode_of(windows.get("backend"))) else {})
+
+
 def recreate_reason(args, docker, container: str, state: str | None, network_before: str | None) -> str | None:
     """Why the existing container must be replaced before the start, if it must."""
     if state is None:
@@ -410,6 +439,8 @@ def run(ctx, args):
                        "under its running services")
     if state == "running" and not args.recreate:
         print(f"[{inst.name}] already running.")
+        if args.db is not None:
+            switch_database(ctx, inst, shell, args.db, plan.database)
         if selected is not None:
             print(f"[{inst.name}] note: the service selection applies when the session starts; "
                   f"`pdv ws stop{flag}` first, or pass --recreate.")

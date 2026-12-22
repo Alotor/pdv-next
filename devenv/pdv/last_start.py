@@ -119,3 +119,17 @@ def save(environ: Mapping[str, str], container: str, args, container_id: str | N
     target = path(environ, container)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(record, indent=2) + "\n")
+
+
+def update(environ: Mapping[str, str], container: str, container_id: str | None = None, **options) -> bool:
+    """Change kept options of the running container's record; False when there is no record of it."""
+    target = path(environ, container)
+    try:
+        found = json.loads(target.read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(found, dict) or (container_id and found.get("container_id") not in (None, container_id)):
+        return False
+    found.update({k: v for k, v in options.items() if k in KEPT})
+    target.write_text(json.dumps(found, indent=2) + "\n")
+    return True

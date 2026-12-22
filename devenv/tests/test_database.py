@@ -176,3 +176,36 @@ class RefreshTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SwitchTest(Base):
+    """`ws start --db` on a running workspace (D4)."""
+
+    def test_db_on_a_running_workspace_moves_it_and_restarts_the_backend(self):
+        self.started(pairs=[("PENPOT_DEVENV_SERVICES", "backend"), *settings.DEFAULTS.items(),
+                            ("PDV_WORKSPACE", "ws1")])
+        r = runner()
+        status, out, err = self.box.run(r, "ws", "start", "--ws", "1", "--db", "own", env=self.env)
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws1] database: shared -> penpot_ws1; restarting the backend", out)
+        self.assertEqual(self.config_env()["PENPOT_DATABASE_URI"], "postgresql://postgres/penpot_ws1")
+        self.assertIn(["set-environment", "-g", "PENPOT_DEVENV_DATABASE", "penpot_ws1"], self.setenvs(r))
+        record = json.loads(last_start.path({**self.box.env, **self.env}, "penpot-devenv-ws1-main").read_text())
+        self.assertEqual(record["db"], "own")
+        argvs = r.argvs()
+        last_set = max(i for i, a in enumerate(argvs) if "set-environment" in a)
+        new_backend = [i for i, a in enumerate(argvs) if "new-window" in a and "backend" in a]
+        self.assertTrue(new_backend, "the backend was not started again")
+        self.assertLess(last_set, new_backend[-1])
+
+    def test_the_same_database_changes_nothing(self):
+        self.started(pairs=RefreshTest.OWN)
+        record = last_start.path({**self.box.env, **self.env}, "penpot-devenv-ws1-main")
+        data = json.loads(record.read_text())
+        data["db"] = "own"
+        record.write_text(json.dumps(data))
+        r = runner()
+        status, out, err = self.box.run(r, "ws", "start", "--ws", "1", "--db", "own", env=self.env)
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("database:", out)
+        self.assertEqual(self.setenvs(r), [])
