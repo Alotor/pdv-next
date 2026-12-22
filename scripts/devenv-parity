@@ -45,6 +45,13 @@ BROWSE_ADDS = {
     "ports": ["  {browse}/tcp -> 127.0.0.1:{browse}"],
     "environment": ["  OPENCODE_BROWSER_AUTO_UPDATE", "  OPENCODE_BROWSER_PORT"],
 }
+# The browser service's debugging port (D75): pdv's own overlay too, 9223 + 10000·N on both sides;
+# the container side is not offset back, so the capture writes it as {browser}.
+BROWSER_BASE = 9223
+BROWSER_ADDS = {
+    "ports": ["  {browser}/tcp -> 127.0.0.1:{browser}"],
+    "environment": ["  PDV_BROWSER_PORT"],
+}
 # Seconds a window count must hold still: when recording, and when it differs from the recording.
 STABLE_FOR = 10
 MISMATCH_HOLD = 30
@@ -129,10 +136,13 @@ def capture(n):
     lines.append("ports")
     ports = []
     browse = BROWSE_BASE + n
+    browser = BROWSER_BASE + offset
     for cport, binds in sorted((info["NetworkSettings"].get("Ports") or {}).items()):
         for b in binds or []:
             if cport == f"{browse}/tcp" and int(b["HostPort"]) == browse:
                 ports.append(f"  {{browse}}/tcp -> {b['HostIp']}:{{browse}}")
+            elif cport == f"{browser}/tcp" and int(b["HostPort"]) == browser:
+                ports.append(f"  {{browser}}/tcp -> {b['HostIp']}:{{browser}}")
             else:
                 ports.append(f"  {cport} -> {b['HostIp']}:{int(b['HostPort']) - offset}")
     lines += sorted(set(ports))
@@ -249,6 +259,8 @@ def expected(recording, cmd, repo):
     if cmd != "pdv":
         return recording
     adds = {k: list(v) for k, v in BROWSE_ADDS.items()}
+    for k, v in BROWSER_ADDS.items():
+        adds[k].extend(v)
     if (repo / NREPL_FILE).is_file():
         for k, v in PDV_ADDS.items():
             adds.setdefault(k, []).extend(v)

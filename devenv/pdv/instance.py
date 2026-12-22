@@ -16,6 +16,11 @@ NREPL_BASE = 6064
 # loopback (D72): browse's fallback ports 19990-19997, which its extension finds by
 # itself and a pairing link can carry. Not offset by PORT_STRIDE: those ports are browse's.
 BROWSE_BASE = 19990
+# ws0's host port for the `browser` service's debugging port, the same inside (D75);
+# offset by PORT_STRIDE. Not 9222: on the host that is the developer's own Chrome.
+BROWSER_BASE = 9223
+# Where Chrome itself listens in the container, on loopback: Penpot's Playwright entry.
+BROWSER_INNER_PORT = 9222
 
 
 @dataclass(frozen=True)
@@ -121,6 +126,10 @@ class Instance:
     @property
     def browse_port(self) -> int:
         return BROWSE_BASE + self.n
+
+    @property
+    def browser_port(self) -> int:
+        return BROWSER_BASE + self.n * PORT_STRIDE
 
     @property
     def source_path(self) -> Path:

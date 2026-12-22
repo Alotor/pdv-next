@@ -64,13 +64,23 @@ class ComposeTest(unittest.TestCase):
             with self.subTest(ws=n):
                 inst = Instance(n, BASES, Path(CHECKOUT), Path("/w"))
                 call = compose.instance(inst, HOST, "up", browse=True)
-                self.assertEqual(call.argv[-3:], ("-f", str(compose.BROWSE_FILE), "up"))
+                self.assertEqual(call.argv[-5:], ("-f", str(compose.BROWSE_FILE),
+                                                  "-f", str(compose.BROWSER_FILE), "up"))
                 self.assertEqual(call.env["PDV_BROWSE_PORT"], port)
         self.assertTrue(compose.BROWSE_FILE.is_file())
         text = compose.BROWSE_FILE.read_text()
         self.assertIn('"127.0.0.1:${PDV_BROWSE_PORT}:${PDV_BROWSE_PORT}"', text)
         self.assertIn("OPENCODE_BROWSER_PORT=${PDV_BROWSE_PORT}", text)
         self.assertIn("OPENCODE_BROWSER_AUTO_UPDATE=off", text)
+
+    def test_the_browser_services_port_is_9223_plus_the_stride_on_both_sides(self):
+        for n, port in ((0, "9223"), (5, "59223")):
+            with self.subTest(ws=n):
+                inst = Instance(n, BASES, Path(CHECKOUT), Path("/w"))
+                self.assertEqual(compose.instance(inst, HOST, "up", browse=True).env["PDV_BROWSER_PORT"], port)
+        text = compose.BROWSER_FILE.read_text()
+        self.assertIn('"127.0.0.1:${PDV_BROWSER_PORT}:${PDV_BROWSER_PORT}"', text)
+        self.assertIn("PDV_BROWSER_PORT=${PDV_BROWSER_PORT}", text)
 
 
 if __name__ == "__main__":

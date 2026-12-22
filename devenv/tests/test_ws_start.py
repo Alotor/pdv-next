@@ -161,15 +161,24 @@ class WsStartTest(unittest.TestCase):
         r = fresh_runner(state="running")
         status, out, _ = self.box.run(r, "ws", "start", "--ws", "1")
         self.assertEqual(status, 0)
-        self.assertIn("does not publish browse's relay port", out)
+        self.assertIn("does not publish browse's relay port or the browser service's debugging port", out)
         self.assertIn("pdv ws start --ws 1 --recreate", out)
         self.assertIn("127.0.0.1:19991", out)
+        self.assertIn("127.0.0.1:19223", out)
+
+    def test_a_running_workspace_without_only_the_browsers_port_names_that_one(self):
+        r = fresh_runner(state="running").on(
+            lambda a: a == ["docker", "port", "penpot-devenv-ws1-main", "19991/tcp"], stdout="127.0.0.1:19991\n")
+        _, out, _ = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertIn("does not publish the browser service's debugging port yet", out)
+        self.assertNotIn("relay port yet", out)
 
     def test_a_running_workspace_with_the_relay_port_says_nothing_of_it(self):
         r = fresh_runner(state="running").on(starts("docker", "port"), stdout="127.0.0.1:19991\n")
         _, out, _ = self.box.run(r, "ws", "start", "--ws", "1")
         self.assertNotIn("does not publish", out)
         self.assertTrue(r.find(lambda a: a == ["docker", "port", "penpot-devenv-ws1-main", "19991/tcp"]))
+        self.assertTrue(r.find(lambda a: a == ["docker", "port", "penpot-devenv-ws1-main", "19223/tcp"]))
 
     def test_from_a_copy_the_default_is_that_copy(self):
         copy = self.box.workspaces / "ws1"

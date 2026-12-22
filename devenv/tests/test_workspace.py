@@ -220,6 +220,8 @@ class GpuAndNreplTest(unittest.TestCase):
         self.assertIn(str(compose.BROWSE_FILE), up)
         call = r.find(lambda a: a is up)[0]
         self.assertEqual(call.env["PDV_BROWSE_PORT"], "19991")
+        self.assertIn(str(compose.BROWSER_FILE), up)
+        self.assertEqual(call.env["PDV_BROWSER_PORT"], "19223")
 
     def test_no_nrepl_overlay_without_the_file(self):
         r = fresh_runner()

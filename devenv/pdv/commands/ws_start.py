@@ -209,6 +209,7 @@ def print_info(inst, backend_uri: str | None = None, nrepl: bool = False) -> Non
     if nrepl:
         print(f"  {'Backend nREPL:':<21}127.0.0.1:{inst.nrepl_port}")
     print(f"  {'Browser relay:':<21}127.0.0.1:{inst.browse_port}  (pdv browser{flag})")
+    print(f"  {'Headless browser:':<21}127.0.0.1:{inst.browser_port}  (pdv svc ensure browser{flag})")
     print(f"  {'Attach:':<21}pdv ws attach{flag}")
     print(f"  {'Coding agent:':<21}pdv agent claude{flag}  (or: opencode, vscode, codex)")
 
@@ -361,9 +362,13 @@ def run(ctx, args):
             print(f"[{inst.name}] note: --agentic applies when the session starts; "
                   f"`pdv agent{flag} CLIENT` starts mcp and serena in this one.")
         image_notices(ctx, inst, state)
-        if not docker.publishes(inst.container, inst.browse_port):
-            print(f"[{inst.name}] note: its container does not publish browse's relay port yet; "
-                  f"`pdv ws start{flag} --recreate` adds it (`pdv browser` needs it).")
+        missing = [what for what, port in (("browse's relay port", inst.browse_port),
+                                           ("the browser service's debugging port", inst.browser_port))
+                   if not docker.publishes(inst.container, port)]
+        if missing:
+            print(f"[{inst.name}] note: its container does not publish {' or '.join(missing)} yet; "
+                  f"`pdv ws start{flag} --recreate` adds {'it' if len(missing) == 1 else 'them'} "
+                  "(`pdv browser` and the browser service need them).")
         print_info(inst, backend_uri, ctx.has_nrepl_file)
         return tmux.attach(shell, parse_env_args(args.env)) if args.attach else 0
 

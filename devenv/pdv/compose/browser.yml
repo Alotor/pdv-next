@@ -1,0 +1,14 @@
+# pdv's own compose overlay (D75): the debugging port of the `browser`
+# service, the headless Chrome in the container, published on loopback.
+# Chrome listens on 127.0.0.1:9222 inside, where agents in the container
+# find it; pdv's forwarder, run by the service, listens on this port on the
+# container's interfaces. The number is the same inside and outside, so the
+# WebSocket links Chrome builds from the Host header are right on the host:
+# 9223 + 10000·N (9222 on the host stays the developer's own Chrome).
+# manage.sh never adds this file.
+services:
+  main:
+    ports:
+      - "127.0.0.1:${PDV_BROWSER_PORT}:${PDV_BROWSER_PORT}"
+    environment:
+      - PDV_BROWSER_PORT=${PDV_BROWSER_PORT}

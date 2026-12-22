@@ -24,6 +24,8 @@ GPU_FILE = "docker/devenv/docker-compose.gpu.yml"
 NREPL_FILE = "docker/devenv/docker-compose.nrepl.yml"
 # pdv's own overlay for browse's relay (D73), shipped with pdv, not with Penpot.
 BROWSE_FILE = Path(__file__).resolve().parent / "compose" / "browse.yml"
+# And for the `browser` service's debugging port (D75).
+BROWSER_FILE = Path(__file__).resolve().parent / "compose" / "browser.yml"
 
 # The caller's variables that choose the daemon and how to reach it.
 DAEMON_VARS = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
@@ -69,7 +71,8 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
 
     `nrepl` publishes the backend's nREPL on loopback, with a file manage.sh
     never adds, so its calls stay as they are. `browse` publishes browse's
-    relay port with pdv's own file (D73), which manage.sh never adds either.
+    relay port and the `browser` service's debugging port with pdv's own
+    files (D73, D75), which manage.sh never adds either.
     `bind` publishes the other public ports on that address (section 5.12).
     """
     files = ["-f", MAIN_FILE]
@@ -88,6 +91,8 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
     if browse:
         files += ["-f", str(BROWSE_FILE)]
         extra["PDV_BROWSE_PORT"] = str(inst.browse_port)
+        files += ["-f", str(BROWSER_FILE)]
+        extra["PDV_BROWSER_PORT"] = str(inst.browser_port)
     env = {
         "HOME": host.home,
         "PATH": host.path,
