@@ -40,6 +40,7 @@ def format_text(n: int, resolved: config.Resolved, path: str | None) -> str:
         ("workdir", resolved.workdir),
         ("opencode_config", resolved.opencode_config),
         ("backend_uri", resolved.backend_uri),
+        ("agents.default_profile", resolved.agent_profile),
     )
     width = max(len(name) for name, _ in rows)
     for name, setting in rows:

@@ -27,6 +27,10 @@ _WS_NESTED = {
     "exporter": _EXPORTER_KEYS,
     "tests": _TESTS_KEYS,
 }
+_AGENTS_KEYS = frozenset({"default_profile"})
+# The tables of the file; [pdv] is the launcher's (its `repo`), read there.
+_TABLES = frozenset({"pdv", "defaults", "profile", "ws", "container", "frontend", "backend",
+                     "exporter", "tests", "agents"})
 _HEAP_RE = re.compile(r"^\d+[kKmMgGtT]?$")
 _CLEAN_VALUES = frozenset({"always", "auto", "never"})
 _BIND_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
@@ -112,6 +116,7 @@ class DeveloperConfig:
     bind: str | None = None
     workspaces: dict[int, WorkspaceOverride] = field(default_factory=dict)
     backend_uri: str | None = None  # [defaults] backend_uri
+    agent_profile: str | None = None  # [agents] default_profile
 
     @property
     def profile_services(self) -> dict[str, tuple[str, ...]]:
@@ -146,6 +151,7 @@ class Resolved:
     workdir: Setting
     opencode_config: Setting
     backend_uri: Setting = Setting(None, "none")
+    agent_profile: Setting = Setting("agent", "default")
 
     def as_dict(self) -> dict:
         def row(s: Setting) -> dict:
@@ -166,6 +172,7 @@ class Resolved:
             "workdir": row(self.workdir),
             "opencode_config": row(self.opencode_config),
             "backend_uri": row(self.backend_uri),
+            "agents.default_profile": row(self.agent_profile),
         }
 
 
@@ -296,6 +303,13 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
 
     from .profiles import SHIPPED
 
+    unknown = sorted(set(data) - _TABLES)
+    if unknown:
+        _error(
+            f"{path}: unknown table{'s' if len(unknown) > 1 else ''} or key"
+            f"{'s' if len(unknown) > 1 else ''} at the top: {', '.join(unknown)} "
+            f"(known: {', '.join(f'[{t}]' for t in sorted(_TABLES))})")
+
     default_profile = None
     default_services: tuple[str, ...] | None = None
     default_flags: tuple[str, ...] = ()
@@ -391,6 +405,31 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
         if "bind" in container:
             bind = _require_bind(path, "[container] bind", container["bind"])
 
+    launcher = data.get("pdv")
+    if launcher is not None:
+        if not isinstance(launcher, dict):
+            _error(f"{path}: [pdv] must be a table")
+        unknown = sorted(set(launcher) - {"repo"})
+        if unknown:
+            _error(f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [pdv]: "
+                   f"{', '.join(unknown)} (known: repo)")
+
+    agent_profile = None
+    agents = data.get("agents")
+    if agents is not None:
+        if not isinstance(agents, dict):
+            _error(f"{path}: [agents] must be a table")
+        unknown = sorted(set(agents) - _AGENTS_KEYS)
+        if unknown:
+            _error(
+                f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [agents]: "
+                f"{', '.join(unknown)} (known: {', '.join(sorted(_AGENTS_KEYS))})")
+        if "default_profile" in agents:
+            agent_profile = _require_string(
+                path, "[agents] default_profile", agents["default_profile"])
+            if agent_profile not in SHIPPED and agent_profile not in profile_overrides:
+                _error(f"{path}: [agents] default_profile: no profile named '{agent_profile}'")
+
     workspaces: dict[int, WorkspaceOverride] = {}
     raw_ws = data.get("ws")
     if raw_ws is not None:
@@ -448,6 +487,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
         bind=bind,
         workspaces=workspaces,
         backend_uri=default_uri,
+        agent_profile=agent_profile,
     )
 
 
@@ -747,4 +787,6 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         clean_cache=res["frontend.clean_cache"],
         memory=memory, bind=bind,
         workdir=workdir, opencode_config=opencode,
-        backend_uri=resolve_backend_uri(dev, n, profile_name=prof_name))
+        backend_uri=resolve_backend_uri(dev, n, profile_name=prof_name),
+        agent_profile=(Setting(dev.agent_profile, "config [agents]") if dev.agent_profile
+                       else Setting("agent", "default")))

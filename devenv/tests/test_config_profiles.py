@@ -85,6 +85,45 @@ services = ["frontend", "backend"]
             config.load(self.box.env)
         self.assertIn("[defaults] services", str(cm.exception))
 
+    def test_unknown_table_is_an_error(self):
+        self.write('[frontned]\nshadow_heap = "2g"\n')
+        with self.assertRaises(PdvError) as cm:
+            config.load(self.box.env)
+        self.assertIn("frontned", str(cm.exception))
+        self.assertIn(str(self.cfg / "config.toml"), str(cm.exception))
+
+    def test_unknown_top_level_key_is_an_error(self):
+        self.write('profile = "frontend"\n')
+        with self.assertRaises(PdvError) as cm:
+            config.load(self.box.env)
+        self.assertIn("profile", str(cm.exception))
+
+    def test_unknown_key_in_pdv(self):
+        self.write('[pdv]\nrepos = "~/penpot"\n')
+        with self.assertRaises(PdvError) as cm:
+            config.load(self.box.env)
+        self.assertIn("repos", str(cm.exception))
+
+    def test_agents_default_profile(self):
+        self.write('[agents]\ndefault_profile = "backend"\n')
+        self.assertEqual(config.load(self.box.env).agent_profile, "backend")
+
+    def test_agents_default_profile_may_be_a_custom_one(self):
+        self.write('[agents]\ndefault_profile = "lean"\n\n[profile.lean]\nservices = ["backend"]\n')
+        self.assertEqual(config.load(self.box.env).agent_profile, "lean")
+
+    def test_agents_unknown_profile(self):
+        self.write('[agents]\ndefault_profile = "nope"\n')
+        with self.assertRaises(PdvError) as cm:
+            config.load(self.box.env)
+        self.assertIn("nope", str(cm.exception))
+
+    def test_agents_unknown_key(self):
+        self.write('[agents]\nprofile = "agent"\n')
+        with self.assertRaises(PdvError) as cm:
+            config.load(self.box.env)
+        self.assertIn("[agents]", str(cm.exception))
+
     def test_ignores_pdv_section(self):
         self.write(f'[pdv]\nrepo = "{self.box.checkout}"\n\n[defaults]\nprofile = "frontend"\n')
         c = config.load(self.box.env)

@@ -312,6 +312,21 @@ class AgentTest(unittest.TestCase):
         self.assertEqual((args.ws, args.profile, args.agentic), ("1", "agent", True))
         self.assertEqual(len(r.execs), 1)
 
+    def test_agents_default_profile_from_config(self):
+        xdg = self.box.root / "xdg"
+        (xdg / "pdv").mkdir(parents=True)
+        (xdg / "pdv" / "config.toml").write_text('[agents]\ndefault_profile = "backend"\n')
+        env = {**self.env, "XDG_CONFIG_HOME": str(xdg)}
+        with mock.patch("pdv.commands.ws_start.run", return_value=0) as start:
+            r = agent_ready(running(state=None, mount=str(self.ws1)))
+            status, _, err = self.box.run(r, "agent", "claude", "--ws", "1", "--yes", env=env)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(start.call_args.args[1].profile, "backend")
+        with mock.patch("pdv.commands.ws_start.run", return_value=0) as start:
+            r = agent_ready(running(state=None, mount=str(self.ws1)))
+            self.box.run(r, "agent", "claude", "--ws", "1", "--profile", "full", "--yes", env=env)
+        self.assertEqual(start.call_args.args[1].profile, "full")
+
     def test_a_profile_after_the_client_is_pdvs(self):
         with mock.patch("pdv.commands.ws_start.run", return_value=0) as start:
             r = agent_ready(running(state=None, mount=str(self.ws1)))
