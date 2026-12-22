@@ -56,6 +56,15 @@ class JobsTest(unittest.TestCase):
         self.assertIn("deployed backend https://hourly.penpot.dev", err)
         self.assertFalse(r.find(PSQL))
 
+    def test_a_database_of_its_own_is_the_one_read(self):
+        (self.ws1 / ".devenv").mkdir()
+        (self.ws1 / ".devenv/config.env").write_text("PENPOT_DEVENV_DATABASE=penpot_ws1\n")
+        r = running().on(PSQL, stdout=json.dumps({**ROWS, "database": "penpot_ws1"}))
+        status, out, err = self.box.run(r, "jobs", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(r.find(PSQL)[0].argv[-1], "penpot_ws1")
+        self.assertIn("in penpot_ws1", out)
+
     def test_a_branch_without_the_job_table(self):
         r = running().on(PSQL, Result(1, "", 'ERROR:  relation "job" does not exist'))
         status, _, err = self.box.run(r, "jobs", "--ws", "1")
@@ -89,6 +98,14 @@ class ReportTest(unittest.TestCase):
         self.assertIn("[ws3] is not running", out)
         self.assertIn("branch <branch> at <commit>", out)
         self.assertIn("8. SCOPE", out)
+
+    def test_a_database_of_its_own_is_named(self):
+        ws2 = self.box.copy(2)
+        (ws2 / ".devenv").mkdir()
+        (ws2 / ".devenv/config.env").write_text("PENPOT_DEVENV_DATABASE=penpot_ws2\n")
+        status, out, _ = self.box.run(running(state=None), "report", "--ws", "2")
+        self.assertEqual(status, 0)
+        self.assertIn("-d penpot_ws2 ", out)
 
     def test_ws0_takes_no_flag(self):
         status, out, _ = self.box.run(running(state=None), "report")

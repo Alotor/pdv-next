@@ -51,9 +51,17 @@ def run(ctx, args):
 
 
 def config_pairs(ctx, n: int) -> list[tuple[str, str]]:
-    """The PENPOT_DEVENV_* settings config.toml gives workspace n (heaps, clean_cache)."""
-    from .. import config as cfg
-    return cfg.devenv_pairs(ctx.config, n, environ=ctx.environ)
+    """The PENPOT_DEVENV_* settings config.toml gives workspace n (heaps, clean_cache), and the
+    database of its own its start recorded (D78), so scripts/psql and the backend's tools follow it."""
+    from .. import config as cfg, config_env
+    pairs = cfg.devenv_pairs(ctx.config, n, environ=ctx.environ)
+    try:
+        recorded = dict(config_env.parse(config_env.path_for(ctx.instance(n).source_path).read_text()))
+    except OSError:
+        recorded = {}
+    if recorded.get(cfg.DATABASE_KEY):
+        pairs += [(k, recorded[k]) for k in (cfg.DATABASE_KEY, *cfg.DATABASE_VARIABLES) if k in recorded]
+    return pairs
 
 
 def is_ci(command: list[str]) -> bool:
@@ -68,7 +76,7 @@ def exec_env(environ, command: list[str] = (), from_config: list[tuple[str, str]
     the run has it, and an -Xmx a task sets on its command line wins (D53).
     """
     env = [(k, v) for k, v in environ.items() if k.startswith("PENPOT_DEVENV_") and k != services.VARIABLE]
-    env += [(k, v) for k, v in from_config if k not in environ]
+    env += [(k, v) for k, v in from_config if k not in environ and k not in dict(env)]
     env += settings.defaults(environ, {k for k, _ in env})
     heap = dict(env).get(TEST_HEAP)
     if heap and is_ci(list(command)):

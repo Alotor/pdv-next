@@ -65,7 +65,10 @@ def run(ctx, args):
         shell = ctx.shell_for(inst.container)
     number = inst.name.removeprefix("ws")
     flag = "" if number == "0" else f" --ws {number}"
-    database = urllib.parse.urlparse(ctx.defaults.get("PENPOT_DATABASE_URI", "")).path.lstrip("/") or "penpot"
+    from .. import databases
+    database = (databases.recorded(inst.source_path) if databases.recorded(inst.source_path) != databases.SHARED
+                else urllib.parse.urlparse(ctx.defaults.get("PENPOT_DATABASE_URI", "")).path.lstrip("/")
+                or "penpot")
     branch = commit = None
     if running:
         branch = git_line(shell, "rev-parse", "--abbrev-ref", "HEAD")

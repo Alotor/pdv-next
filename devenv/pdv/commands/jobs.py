@@ -3,7 +3,7 @@
 import json
 from datetime import datetime
 
-from .. import config_env
+from .. import config, config_env
 from ..command import Command, PdvError, add_ws
 
 DEFAULT_COUNT = 15
@@ -11,7 +11,7 @@ DEFAULT_COUNT = 15
 # query there, from the container's own PENPOT_TENANT.
 _PSQL = ('sql="${1//__TENANT__/$PENPOT_TENANT}"; '
          'PGPASSWORD="$PENPOT_DATABASE_PASSWORD" exec psql -h postgres -U "$PENPOT_DATABASE_USERNAME" '
-         '-d "${PENPOT_DATABASE_URI##*/}" -XAtq -v ON_ERROR_STOP=1 -c "$sql"')
+         '-d "${2:-${PENPOT_DATABASE_URI##*/}}" -XAtq -v ON_ERROR_STOP=1 -c "$sql"')
 
 
 def query(count: int) -> str:
@@ -64,7 +64,9 @@ def run(ctx, args):
     if remote:
         raise PdvError(f"[{inst.name}] runs against the deployed backend {remote}; its jobs are in that "
                        "backend's database, which pdv does not reach")
-    r = shell.exec("bash", "-c", _PSQL, "pdv-jobs", query(args.count), capture=True)
+    # A database of the workspace's own is in config.env, not in the container's environment (D78).
+    own = settings.get(config.DATABASE_KEY)
+    r = shell.exec("bash", "-c", _PSQL, "pdv-jobs", query(args.count), *([own] if own else []), capture=True)
     if not r.ok:
         detail = (r.stderr or r.stdout).strip()
         if 'relation "job" does not exist' in detail:

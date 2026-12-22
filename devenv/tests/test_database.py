@@ -209,3 +209,36 @@ class SwitchTest(Base):
         self.assertEqual(status, 0, err)
         self.assertNotIn("database:", out)
         self.assertEqual(self.setenvs(r), [])
+
+
+class FollowTest(unittest.TestCase):
+    """The tools that follow the workspace's database (D6)."""
+
+    def test_svc_status_notes(self):
+        from pdv import services, stamps
+        from pdv.commands import svc_status
+        row = services.StatusRow(name="backend", state="ready", window="backend", panes=1,
+                                 stale=(stamps.MIGRATIONS_KEY,))
+        shared = " ".join(svc_status.notes(row))
+        self.assertIn("every workspace shares", shared)
+        self.assertIn("--db own", shared)
+        own = " ".join(svc_status.notes(row, "penpot_ws2"))
+        self.assertIn("they apply to penpot_ws2", own)
+        text = svc_status.format_text("ws2", [row], database="penpot_ws2")
+        self.assertIn("database penpot_ws2: users of its own: open it with `pdv browser --ws 2`", text)
+        self.assertNotIn("database", svc_status.format_text("ws2", [services.StatusRow(
+            name="backend", state="ready", window="backend", panes=1)]))
+
+    def test_ws_exec_carries_the_recorded_database(self):
+        from types import SimpleNamespace
+        from pdv import config_env
+        from pdv.commands import ws_exec
+        source = Path(tempfile.mkdtemp())
+        config_env.write(source, config.database_pairs("penpot_ws2"))
+        ctx = SimpleNamespace(config=config.DeveloperConfig(), environ={},
+                              instance=lambda n: SimpleNamespace(source_path=source))
+        pairs = dict(ws_exec.config_pairs(ctx, 2))
+        self.assertEqual(pairs["PENPOT_DB_NAME"], "penpot_ws2")
+        self.assertEqual(pairs["PENPOT_DATABASE_URI"], "postgresql://postgres/penpot_ws2")
+        env = dict(ws_exec.exec_env({}, ["scripts/psql"], list(pairs.items())))
+        self.assertEqual(env["PENPOT_DB_NAME"], "penpot_ws2")

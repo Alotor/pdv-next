@@ -304,6 +304,9 @@ def switch_database(ctx, inst, shell, value: str, database: str | None) -> None:
     running = "backend" in windows
     print(f"[{inst.name}] database: {current or 'shared'} -> {database or 'shared'}"
           + ("; restarting the backend" if running else "; the backend uses it when it starts"))
+    if database:
+        from .svc_status import session_note
+        print(session_note(inst.name, database))
     refresh.before_start(ctx, inst, shell, ["backend"])
     if running:
         infra.ensure_for(ctx, inst, ["backend"])
@@ -574,6 +577,10 @@ def run(ctx, args):
                            first_in_shell=selected is None, once=once, given=given,
                            status_window=bool(selected))
     print_info(inst, backend_uri, ctx.has_nrepl_file)
+    if plan.database:
+        from .svc_status import session_note
+        print(f"\n{session_note(inst.name, plan.database)}; the seed's logins and the agent's token "
+              "go to .devenv/agent.json once the backend answers.")
 
     if args.attach:
         print(f"[{inst.name}] waiting for the tmux session...")

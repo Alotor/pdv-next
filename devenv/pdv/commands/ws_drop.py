@@ -6,9 +6,21 @@ from . import ws_stop
 
 
 def run(ctx, args):
+    from .. import databases
+    numbers = (sorted(ctx.docker.workspaces(running_only=False)) if args.all else [ctx.ws(args.ws)])
+    kept = {}
+    for n in numbers:
+        own = databases.recorded(ctx.instance(n).source_path)
+        if own != databases.SHARED:
+            kept[f"ws{n}"] = own
     status = ws_stop.run(ctx, args)
     if status:
         return status
+    for name, own in kept.items():
+        flag = "" if name == "ws0" else f" --ws {name[2:]}"
+        print(f"[{name}] its database {own} stays, with its bucket, and the checkout still records it; "
+              f"after a start with another (`pdv ws start{flag} --db shared`), `pdv db drop {own}` "
+              "removes them.")
     if args.all or ctx.ws(args.ws) == 0:
         # The image starts use, which a pull brings back; other tags, a local build
         # among them, may not come back, and stay.
