@@ -4,7 +4,7 @@ import argparse
 import shutil
 from pathlib import Path
 
-from .. import agents, config_js, confirm, services, skill, slots
+from .. import agents, config_js, confirm, refresh, services, skill, slots
 from ..agents import MERGE_SCRIPT
 from ..cli import hint
 from ..command import Command, PdvError
@@ -89,6 +89,7 @@ def ensure_servers(ctx, inst, workspace: Path) -> None:
     if not missing:
         return
     print(f"[{inst.name}] starting {', '.join(missing)} for the agent's MCP servers...", flush=True)
+    refresh.before_start(ctx, inst, shell, missing)
     for result in services.ensure(shell, missing, ctx.environ, source=workspace):
         if result.state != "ready":
             raise PdvError(f"[{inst.name}] {result.name} is {result.state}; see `pdv svc logs"

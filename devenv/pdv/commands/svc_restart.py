@@ -1,6 +1,6 @@
 """`pdv svc restart`: stop then start; optional cache clear."""
 
-from .. import infra, clean, services
+from .. import infra, clean, refresh, services
 from ..command import Command, PdvError, add_ws
 
 
@@ -24,6 +24,7 @@ def run(ctx, args):
     services.refuse_local_backend(shell, services.with_needs(wanted), inst.name)
     # Outside the try below: the infra's errors name the workspace themselves, when they concern it.
     infra.ensure_for(ctx, inst, services.with_needs(wanted))
+    refresh.before_start(ctx, inst, shell, services.with_needs(wanted))
     try:
         # Before the stop: a refused mode leaves the running service as it was.
         if given.get("exporter") == "run" and "exporter" in wanted:

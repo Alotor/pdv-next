@@ -3,7 +3,7 @@
 import json
 import sys
 
-from .. import infra, services
+from .. import infra, refresh, services
 from ..command import Command, PdvError, add_ws
 
 
@@ -64,6 +64,8 @@ def run(ctx, args):
     except KeyboardInterrupt:
         print(f"[{inst.name}] interrupted.", file=sys.stderr, flush=True)
         return 130
+    refresh.before_start(ctx, inst, shell, services.with_needs(wanted),
+                         stream=sys.stderr if args.json else None)
     try:
         results = services.ensure(shell, wanted, ctx.environ,
                                   timeout=args.timeout, urls=ensure_urls(inst),

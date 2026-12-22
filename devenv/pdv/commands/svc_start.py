@@ -1,6 +1,6 @@
 """`pdv svc start`: open tmux windows and send each service's start command."""
 
-from .. import infra, services
+from .. import infra, refresh, services
 from ..command import Command, PdvError, add_ws
 
 
@@ -18,6 +18,7 @@ def run(ctx, args):
     services.refuse_local_backend(shell, services.with_needs(wanted), inst.name)
     # Outside the try below: the infra's errors name the workspace themselves, when they concern it.
     infra.ensure_for(ctx, inst, services.with_needs(wanted))
+    refresh.before_start(ctx, inst, shell, services.with_needs(wanted))
     try:
         started = services.start(shell, wanted, ctx.environ, source=inst.source_path, given=given)
     except PdvError as e:

@@ -2,6 +2,7 @@
 
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from .. import (agents, config_env, config_js, confirm, devenv_dir, image, infra, last_start, profiles,
@@ -130,6 +131,50 @@ def resolve_start(args, environ, dev_config=None,
     return names, uri, profile_name, given
 
 
+@dataclass
+class SessionPlan:
+    """What a start resolves from its options, the developer's file and the environment."""
+
+    selected: list[str] | None
+    backend_uri: str | None
+    profile_name: str | None
+    given: dict[str, str]
+    penpot_flags: str | None  # None when nothing contributes
+    flags_configured: bool  # a flags key of config.toml contributes, so config.js may be taken over
+    session: list[tuple[str, str]]
+
+
+def plan_session(dev, args, n: int, environ, extra_services: list[str] = ()) -> SessionPlan:
+    """The session a start makes; `extra_services` also bring their flags (a later `svc start`)."""
+    from .. import config as cfg
+    selected, backend_uri, profile_name, given = resolve_start(args, environ, dev, n)
+    flag_names = list(selected or []) + [s for s in extra_services if s not in (selected or [])]
+    flag_setting, flags_configured = cfg.resolve_flags(
+        dev, n,
+        profile_name=profile_name,
+        service_names=flag_names,
+        agentic=args.agentic,
+        environ=environ,
+    )
+    penpot_flags = flag_setting.value
+    # The flag brings the mcp service, from the shell or config.toml alike, to a start
+    # that has services; an empty selection (--no-services) stays empty.
+    if selected and "enable-mcp" in (penpot_flags or "").split() and "mcp" not in selected:
+        selected = selected + ["mcp"]
+    # --clean / --no-clean stay in session_env; only file/env layers here.
+    from_config = cfg.devenv_pairs(dev, n, profile_name=profile_name, environ=environ)
+    session = session_env(
+        args, environ, selected,
+        penpot_flags=penpot_flags, from_config=from_config, given=given)
+    return SessionPlan(selected, backend_uri, profile_name, given, penpot_flags, flags_configured, session)
+
+
+def config_env_pairs(plan: SessionPlan, workspace: str) -> list[tuple[str, str]]:
+    """What config.env holds for the session `plan` makes."""
+    return (config_env.pairs_from_session(plan.session) + [(config_env.WORKSPACE_KEY, workspace)]
+            + ([(config_env.BACKEND_URI_KEY, plan.backend_uri)] if plan.backend_uri else []))
+
+
 def session_env(args, environ, selected: list[str] | None = None,
                 *, penpot_flags: str | None = None,
                 from_config: list[tuple[str, str]] | None = None,
@@ -168,6 +213,12 @@ def session_env(args, environ, selected: list[str] | None = None,
     env += settings.defaults(environ, set_here)
     env += given
     return env
+
+
+def start_environ(environ) -> dict[str, str]:
+    """The variables of the caller's environment a start reads: kept for a later refresh."""
+    return {k: v for k, v in environ.items()
+            if k.startswith(FORWARDED_PREFIXES) or k in ("PENPOT_FLAGS", services.VARIABLE)}
 
 
 def parse_env_args(values) -> list[tuple[str, str]]:
@@ -296,25 +347,9 @@ def run(ctx, args):
             print(f"[{inst.name}] keeping the options it was started with: {' '.join(reused)} "
                   "(--fresh leaves them)")
     from .. import config as cfg
-    selected, backend_uri, profile_name, given = resolve_start(args, ctx.environ, ctx.config, n)
-    flag_setting, flags_configured = cfg.resolve_flags(
-        ctx.config, n,
-        profile_name=profile_name,
-        service_names=selected,
-        agentic=args.agentic,
-        environ=ctx.environ,
-    )
-    penpot_flags = flag_setting.value  # None when nothing contributes
-    # The flag brings the mcp service, from the shell or config.toml alike, to a start
-    # that has services; an empty selection (--no-services) stays empty.
-    if selected and "enable-mcp" in (penpot_flags or "").split() and "mcp" not in selected:
-        selected = selected + ["mcp"]
-    # --clean / --no-clean stay in session_env; only file/env layers here.
-    from_config = cfg.devenv_pairs(
-        ctx.config, n, profile_name=profile_name, environ=ctx.environ)
-    session = session_env(
-        args, ctx.environ, selected,
-        penpot_flags=penpot_flags, from_config=from_config, given=given)
+    plan = plan_session(ctx.config, args, n, ctx.environ)
+    selected, backend_uri, profile_name, given = plan.selected, plan.backend_uri, plan.profile_name, plan.given
+    penpot_flags, flags_configured, session = plan.penpot_flags, plan.flags_configured, plan.session
     # The shared infra follows the local backends (section 5.4): a start with a deployed backend,
     # or with no backend at all, starts none; `pdv svc start backend` brings it up later.
     needs_infra = infra.needed_by(selected)
@@ -421,9 +456,7 @@ def run(ctx, args):
         # A hand-written config.js keeps its words and gains the one the mcp service needs.
         if config_js.add_words(inst.source_path, ["enable-mcp"]):
             print(f"[{inst.name}] added enable-mcp to {config_js.PATH}'s flags, for the mcp service.")
-    config_env.write(inst.source_path,
-                     config_env.pairs_from_session(session) + [(config_env.WORKSPACE_KEY, inst.name)]
-                     + ([(config_env.BACKEND_URI_KEY, backend_uri)] if backend_uri else []))
+    config_env.write(inst.source_path, config_env_pairs(plan, inst.name))
     if needs_infra:
         infra.ensure_up(ctx, docker)
     if want_mcp:
@@ -454,7 +487,8 @@ def run(ctx, args):
         if not docker.update_memory(inst.container, memory_limit).ok:
             print(f"[{inst.name}] warning: could not set memory limit {memory_limit}; "
                   "rootless Docker may lack cgroup delegation")
-    last_start.save(ctx.environ, inst.container, args, docker.container_id(inst.container))
+    last_start.save(ctx.environ, inst.container, args, docker.container_id(inst.container),
+                    start_environ=start_environ(ctx.environ))
     if not wait_until_ready(docker, inst.container):
         raise PdvError(f"[{inst.name}] the container's setup did not finish within 120 s; "
                        f"see docker logs {inst.container}")

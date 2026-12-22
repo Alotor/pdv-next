@@ -21,6 +21,10 @@ SELECTION = ("services", "profile", "with_services", "without_services", "backen
 FLAGS = {"with_services": "--with", "without_services": "--without", "backend_uri": "--backend-uri"}
 
 
+# The start's own environment (PENPOT_DEVENV_*, PENPOT_FLAGS), kept beside its options.
+ENVIRON = "environ"
+
+
 def path(environ: Mapping[str, str], container: str) -> Path:
     home = Path(environ.get("HOME", "~")).expanduser()
     state = Path(environ["XDG_STATE_HOME"]) if environ.get("XDG_STATE_HOME") else home / ".local" / "state"
@@ -52,6 +56,20 @@ def load(environ: Mapping[str, str], container: str, container_id: str | None = 
         # Another container of that name, such as manage.sh's for the same slot.
         return {}
     return {k: v for k, v in found.items() if k in KEPT}
+
+
+def load_environ(environ: Mapping[str, str], container: str,
+                 container_id: str | None = None) -> dict[str, str] | None:
+    """The environment the container's start read; None for a start that recorded none."""
+    try:
+        found = json.loads(path(environ, container).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(found, dict) or not isinstance(found.get(ENVIRON), dict):
+        return None
+    if container_id and found.get("container_id") not in (None, container_id):
+        return None
+    return {str(k): str(v) for k, v in found[ENVIRON].items()}
 
 
 def forget(environ: Mapping[str, str], container: str) -> None:
@@ -87,9 +105,13 @@ def fill(args, environ: Mapping[str, str], kept: dict) -> list[str]:
     return reused
 
 
-def save(environ: Mapping[str, str], container: str, args, container_id: str | None = None) -> None:
+def save(environ: Mapping[str, str], container: str, args, container_id: str | None = None,
+         start_environ: Mapping[str, str] | None = None) -> None:
     record = {key: getattr(args, key) for key in KEPT if key != "services"}
     record["services"] = given_services(args, environ)
+    if start_environ is not None:
+        # Not an option: what a later service start resolves the developer's file again with.
+        record[ENVIRON] = dict(start_environ)
     if container_id:
         record["container_id"] = container_id
     target = path(environ, container)

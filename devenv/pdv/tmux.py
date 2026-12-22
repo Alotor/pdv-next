@@ -71,6 +71,15 @@ def _tmux(shell: Shell, *args: str, capture: bool = True):
     return shell.exec("sudo", "-EH", "-u", "penpot", "tmux", *args, capture=capture)
 
 
+def set_environment(shell: Shell, key: str, value: str) -> bool:
+    """`key` in the server's environment, which the windows opened after it inherit."""
+    return _tmux(shell, "set-environment", "-g", key, value).ok
+
+
+def unset_environment(shell: Shell, key: str) -> bool:
+    return _tmux(shell, "set-environment", "-gu", key).ok
+
+
 def target(window: str) -> str:
     """`session:window` for tmux -t (window names may contain spaces)."""
     return f"{SESSION}:{window}"
