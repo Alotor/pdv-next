@@ -2380,3 +2380,52 @@ On ws5, by hand:
   of its own with no change.
 - Turning the lockout into a reason of its own: Penpot's code does not
   refuse the file.
+
+## D78. Phase 4C's execution plan: the database in the session, made and seeded by the backend's start
+
+Date: 2026-12-22. Where: `new-devenv-db.md`, `new-devenv.md`, sections
+7 (phase 4C) and 8.
+
+From spike 0.23 (D77), phase 4C gets its execution plan:
+
+- **The database is a session variable, not a container one.**
+  - pdv records one name, `PENPOT_DEVENV_DATABASE`.
+  - It sets `PENPOT_DATABASE_URI`, `PENPOT_OBJECTS_STORAGE_S3_BUCKET`
+    and `PENPOT_DB_NAME` in the workspace's tmux session and in
+    `config.env`. For `shared` it sets none of them.
+  - `_env` sets neither of the backend's two variables. So the values
+    reach develop's `start-dev`, a branch's own, and `_env.local` after
+    them, with no recreate.
+  - `PENPOT_DB_NAME` makes Penpot's `scripts/psql` follow the workspace
+    without a change to it (D53).
+- **Where the choice is made.** `--db` on `ws start` and `agent`, and a
+  `database` key in `[defaults]`, a profile and `[ws.N]`, in section
+  5.3's order. `last_start` keeps the flag.
+- **`backend-start` creates and seeds.** The creation runs before the
+  JVM, on every start from either side. The seed runs in the background
+  until `/readyz` answers, and only when the database is unseeded or
+  `agent.json` does not match it. No step on the host waits for the
+  backend.
+- **Switching a running workspace** records the new database and
+  restarts its backend, printing the change.
+- **`db drop` refuses** four kinds of database:
+  - one any workspace records;
+  - one with open connections;
+  - `penpot`;
+  - one without `devenv_meta`, since a database made by hand is not
+    pdv's to remove.
+- **`db reset` and `db drop` ask** unless `--yes`.
+- **Sessions stay D65's.** `pdv browser --ws N` already gives a
+  workspace its own Chrome folder. A start on a database of its own says
+  to use it.
+
+**Left out.**
+
+- The variables in the compose file: a change would need `--recreate`,
+  and the parity harness's container would change.
+- Creating the database from the host, through the infra's Postgres
+  container: it would miss a start from inside the container.
+- A seed step that `ws start` waits for: it would hold the start for
+  the backend's whole boot.
+- A copy of `scripts/psql` in pdv: Penpot's already reads the
+  variable.

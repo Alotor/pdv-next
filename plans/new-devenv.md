@@ -3907,7 +3907,8 @@ Left for later: the `[serena]` keys, `[backend] db_pool`.
 
 #### 4C — Databases of their own
 
-Needs phase 3. Spike 0.23 first; answered (D77).
+Needs phase 3. Spike 0.23 first; answered (D77). The execution plan is
+`new-devenv-db.md` (D78).
 
 | # | Change |
 |---|---|
@@ -4235,7 +4236,7 @@ devenv image, and stays on the reference and rootless machines.
 | Changes to Penpot's scripts | None: pdv carries them, in watch scripts it installs in `.devenv/bin/` and runs while the branch's watch recipe is develop's; a branch whose recipe differs runs its own. They read `PENPOT_DEVENV_*` variables whose default is develop's behaviour; pdv sets them. `ref/penpot` follows develop (D53, superseding D43). |
 | Image release | One image with every phase's image changes, built and released at the end of the plan (D48), in phase 5, the cleanup, with item 3.9; phase 2 closed without it (D62). |
 | `pdv` inside the container | A copy of pdv's code in the checkout's `.devenv/pdv/`, written at every install of pdv's scripts, and `/usr/local/bin/pdv` linked to it at `ws start`; no mount, no image change (D64). |
-| Sessions | A browser profile per workspace that needs a session of its own, a deployed backend above all; `pdv svc status` says so. `wsN.localhost` is revisited with phase 4C, in the image release (D65). |
+| Sessions | A browser profile per workspace that needs a session of its own, a deployed backend above all; `pdv svc status` says so. `wsN.localhost` is revisited with phase 4C, in the image release (D65). Phase 4C keeps the profiles: `pdv browser --ws N` gives each workspace its own, and a start on a database of its own says to use it (D78). |
 | Backend mode and nginx | pdv rewrites the running container's `nginx.conf` for `backend:remote`; the choice between a branch template and an included file goes with the image release, in phase 5 (D66). |
 | Extra mounts | Host directories beyond the checkout, the workdir and the opencode configuration: `--mount` and `[container] mounts`, applied when the container is created (item 4B.7, D63). |
 | Selective start | pdv opens every start's windows from the host, with the code of `pdv svc start`; a plain start opens the image's four, the first in the session's first window (D52, D53). |
@@ -4265,7 +4266,7 @@ devenv image, and stays on the reference and rootless machines.
 | Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |
 | Workspace copies | `.git` and the working files with uncommitted and untracked ones, never git-ignored files: a copy starts cold. `pdv ws start` returns once the session exists, `--wait` for readiness; it warns, and starts, when memory looks short (D30). |
-| Databases | Shared by default, as today. `own` (empty, `penpot_wsN`) or a database named by the developer, each with its own bucket, as opt-in. The database and bucket are chosen by `PENPOT_DATABASE_URI` and `PENPOT_OBJECTS_STORAGE_S3_BUCKET` alone; the seed runs over the backend's nREPL (spike 0.23, D77). A copy of the current data (`db clone`) comes after `own`: dump, then bucket copy, then a check that every live storage row's object is in the copy (spike 0.23). Nothing is dropped without `db reset` or `db drop`; unused databases are listed. |
+| Databases | Shared by default, as today. `own` (empty, `penpot_wsN`) or a database named by the developer, each with its own bucket, as opt-in. The database and bucket are chosen by `PENPOT_DATABASE_URI` and `PENPOT_OBJECTS_STORAGE_S3_BUCKET` alone (spike 0.23, D77). pdv sets them in the workspace's session from `--db` or the `database` key, and sets nothing for `shared`. pdv's backend start creates a missing database, and a seed in the background over the nREPL writes `.devenv/agent.json` (D78). A copy of the current data (`db clone`) comes after `own`: dump, then bucket copy, then a check that every live storage row's object is in the copy (spike 0.23). Nothing is dropped without `db reset` or `db drop`; unused databases are listed. |
 | Seeding | The default seed, an owner and an agent with a token, over the backend's nREPL, from `ref/pdv`'s `seed.clj`; the credentials in `.devenv/agent.json`. `db verify` opens every file with the branch's code. Seed sets from a repository of `.penpot` files are deferred: a changed set warns, and `force_db_reset` in the set asks for the rebuild. |
 | Admin console | Off in the devenv backend by default, as in the frontend; `enable-admin-console` turns it on (item 1.27, landed in Penpot). |
 | Warm test JVM | Penpot's `backend/scripts/test-repl` (pull request #12808) is the base of the `testjvm` service. `ref/pdv`'s kaocha selection, exit statuses, restart check and idle exit go into it (item 4A.2, D14). |
