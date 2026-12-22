@@ -5,13 +5,13 @@ import re
 import sys
 import time
 
-from .. import devenv_dir, recipes, services
+from .. import devenv_dir, recipes, report, services
 from ..command import Command, PdvError, add_ws
 from ..devenv_dir import CONTAINER_PENPOT
 from . import serve as serve_command
 from . import ws_exec
 
-MODULES = ("backend", "frontend", "common", "exporter")
+MODULES = ("backend", "frontend", "common", "exporter", "e2e")
 SCRIPT = f"{recipes.CONTAINER_BIN}/run-tests"
 # run-tests' exit statuses (plans/new-devenv-test.md).
 STATUS = {0: "passed", 1: "failed", 2: "build-failed", 3: "busy", 64: "usage", 130: "interrupted"}
@@ -36,6 +36,10 @@ def arguments(parser):
                              "instead of exiting 3")
     parser.add_argument("--json", action="store_true",
                         help="print the runner's output on stderr and one JSON object on stdout")
+    parser.add_argument("--project", metavar="P", help="e2e: the Playwright project (default)")
+    parser.add_argument("--grep", metavar="G", help="e2e: only the tests whose title matches")
+    parser.add_argument("extra", nargs="*", metavar="-- ARGS",
+                        help="e2e: more arguments for `playwright test`, after --")
 
 
 def container_checkout(ctx) -> str:
@@ -114,8 +118,77 @@ def compiler(module: str, args, server: bool) -> str:
     return "server" if server else "jvm"
 
 
+def ensure_frontend(ctx, inst, shell, env) -> None:
+    """The compiled frontend the e2e server serves: the frontend in the mode it runs in, or static."""
+    windows = services.windows_by_service(shell) or {}
+    mode = services.mode_of(windows["frontend"]) if "frontend" in windows else "static"
+    if "frontend" not in windows:
+        print(f"[{inst.name}] the e2e suite needs a compiled frontend: starting frontend:static",
+              file=sys.stderr, flush=True)
+    [result] = [r for r in services.ensure(shell, ["frontend"], dict(env), timeout=ENSURE_TIMEOUT,
+                                           source=inst.source_path, given={"frontend": mode})
+                if r.name == "frontend"]
+    if result.state != "ready":
+        flag = "" if inst.n == 0 or ctx.in_container else f" --ws {inst.n}"
+        raise PdvError(f"[{inst.name}] the frontend is {result.state}; see `pdv svc logs{flag} frontend`", 2)
+
+
+def run_e2e(ctx, args, inst, shell, checkout, env) -> int:
+    if checkout == CONTAINER_PENPOT:
+        ensure_frontend(ctx, inst, shell, env)
+    report.serve(shell)
+    env += [("PDV_TEST_REPORT_DIR", f"{CONTAINER_PENPOT}/{report.REPORT_DIR}"),
+            ("PDV_TEST_JSON", f"{CONTAINER_PENPOT}/{report.JSON_FILE}")]
+    argv = [SCRIPT, checkout, "e2e"]
+    if args.project:
+        argv += ["--project", args.project]
+    if args.grep:
+        argv += ["--grep", args.grep]
+    if args.extra:
+        argv += ["--", *args.extra]
+    command = ("sudo", "-EH", "-u", "penpot", "bash", "-c", _WITH_BASHRC, "pdv", *argv)
+    started = time.monotonic()
+    if args.json:
+        r = shell.exec(*command, env=env, capture=True)
+        sys.stderr.write(r.stdout)
+        sys.stderr.write(r.stderr)
+        status = r.returncode
+    else:
+        status = shell.exec(*command, env=env, tty=sys.stdin.isatty() and sys.stdout.isatty()).returncode
+    host = str(inst.source_path)
+    to_host = (lambda p: p) if ctx.in_container else (
+        lambda p: host + p[len(CONTAINER_PENPOT):] if p.startswith(CONTAINER_PENPOT + "/") else p)
+    data = report.read(inst.source_path / report.JSON_FILE) or {}
+    failed = report.failures(data, to_host)
+    stats = data.get("stats", {})
+    address = report.url(inst.ports.public_http)
+    if args.json:
+        print(json.dumps({
+            "workspace": inst.name, "module": "e2e", "checkout": checkout,
+            "project": args.project or "default", "grep": args.grep,
+            "status": STATUS.get(status, "error"), "exit": status,
+            "seconds": round(time.monotonic() - started, 1),
+            "passed": stats.get("expected"), "failed": stats.get("unexpected"),
+            "flaky": stats.get("flaky"), "skipped": stats.get("skipped"),
+            "report": address, "failures": failed,
+        }, indent=2))
+        return status
+    for f in failed:
+        print(f"\nFAILED {f['test']}\n  {f['error']}")
+        for kind, path in f.get("files", {}).items():
+            print(f"  {kind + ':':<10}{path}")
+    if data:
+        print(f"\nReport: {address}")
+    return status
+
+
 def run(ctx, args):
     inst, shell = ctx.require_svc(args.ws)
+    e2e_only = [o for o, v in (("--project", args.project), ("--grep", args.grep), ("ARGS", args.extra)) if v]
+    if args.module != "e2e" and e2e_only:
+        raise PdvError(f"{', '.join(e2e_only)} are for the e2e tests", 64)
+    if args.module == "e2e" and args.focus:
+        raise PdvError("--focus is for the unit tests; the e2e tests take --grep", 64)
     if args.module != "backend" and (args.isolated or args.warm or args.postgres_version):
         raise PdvError("--isolated, --warm and --postgres-version are for the backend's tests", 64)
     if args.postgres_version and args.warm:
@@ -131,6 +204,8 @@ def run(ctx, args):
             ("PDV_TEST_WAIT", "1" if args.wait else "0")]
     if args.postgres_version:
         env.append(("PDV_TEST_PG_VERSION", args.postgres_version))
+    if args.module == "e2e":
+        return run_e2e(ctx, args, inst, shell, checkout, env)
     argv = [SCRIPT, checkout, args.module]
     for f in args.focus:
         argv += ["--focus", f]
@@ -163,21 +238,27 @@ def run(ctx, args):
 COMMAND = Command(
     path=("test",),
     summary="run a module's tests in the workspace",
-    description="Run the tests of backend, frontend, common or exporter in the workspace's container,\n"
+    description="Run the tests of backend, frontend, common or exporter, or the e2e suite, in the\n"
+                "workspace's container,\n"
                 "reusing what runs there:\n\n"
                 "  backend   --focus runs in a warm test JVM (backend/scripts/test-repl), after it\n"
                 "            reloads what changed; the whole suite runs under scripts/run-isolated,\n"
                 "            with a private PostgreSQL and Valkey\n"
                 "  frontend  the :test build on the running watcher's shadow-cljs server, or in a\n"
                 "  exporter  JVM of its own when the watcher is down; then node runs the tests\n"
-                "  common    kaocha, then the ClojureScript tests, in a JVM of its own\n\n"
+                "  common    kaocha, then the ClojureScript tests, in a JVM of its own\n"
+                "  e2e       the frontend's Playwright suite (--project default), against the compiled\n"
+                "            frontend, started static when it is down; prints each failed test with its\n"
+                "            expected, actual and diff images, and the HTML report's address, which the\n"
+                "            workspace's nginx serves at /playwright-report/\n\n"
                 "Run from a worktree, it tests the worktree. One run at a time per checkout, and\n"
                 "at most [tests] max_parallel test JVMs in the container (2); a JVM it starts gets\n"
                 "[tests] heap.\n\n"
                 "Exit status: 0 passed, 1 a test failed or none matched, 2 the build, the reload\n"
                 "or a JVM's start failed, 3 busy (see --wait), 64 bad usage, 130 interrupted.\n\n"
                 "  pdv test backend --focus backend-tests.rpc-team-test\n"
-                "  pdv test frontend --focus frontend-tests.logic.groups-test --json",
+                "  pdv test frontend --focus frontend-tests.logic.groups-test --json\n"
+                "  pdv test e2e --grep \"text editor\"",
     run=run,
     arguments=arguments,
     order=5,

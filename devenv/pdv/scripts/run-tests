@@ -4,9 +4,10 @@
 # .devenv/bin/.
 #
 #   run-tests CHECKOUT MODULE [--focus ID]...
+#   run-tests CHECKOUT e2e [--project P] [--grep G] [-- PLAYWRIGHT ARGS]
 #
-# MODULE is backend, frontend, common or exporter; CHECKOUT the checkout
-# to test, the workspace's own or a worktree of it.
+# MODULE is backend, frontend, common, exporter or e2e; CHECKOUT the
+# checkout to test, the workspace's own or a worktree of it.
 #
 #   backend   focused: the warm test JVM of backend/scripts/test-repl,
 #             after a reload of the namespaces that changed; whole suite:
@@ -15,6 +16,9 @@
 #   exporter  PDV_TEST_SERVER is set, in a JVM of its own otherwise; then
 #             node target/tests/test.js
 #   common    kaocha, then the :test build and node, as scripts/ci does
+#   e2e       the frontend's Playwright suite (item 4E.4, D75), against its
+#             mock server and the compiled frontend: Penpot's setup and
+#             e2e-lock, the list, html and json reporters
 #
 #   PDV_TEST_MODE        default, warm (backend: every run in the warm JVM)
 #                        or isolated (backend: every run under run-isolated)
@@ -23,6 +27,8 @@
 #   PDV_TEST_PG_VERSION  run-isolated's PostgreSQL major (default 18)
 #   PENPOT_DEVENV_TEST_HEAP          the -Xmx of every JVM the run starts
 #   PENPOT_DEVENV_TEST_MAX_PARALLEL  test JVMs at once in the container (2)
+#   PDV_TEST_REPORT_DIR  e2e: the HTML report's folder
+#   PDV_TEST_JSON        e2e: the JSON report's file
 #   PENPOT_DEVENV_WASM_BUILD         auto (unset) builds the renderer only
 #                                    when its output is missing; true
 #                                    always; false never
@@ -33,17 +39,34 @@
 set -uo pipefail
 trap 'exit 130' INT TERM
 
-usage() { echo "usage: run-tests CHECKOUT backend|frontend|common|exporter [--focus ID]..." >&2; exit 64; }
+usage() {
+    echo "usage: run-tests CHECKOUT backend|frontend|common|exporter [--focus ID]..." >&2
+    echo "       run-tests CHECKOUT e2e [--project P] [--grep G] [-- PLAYWRIGHT ARGS]" >&2
+    exit 64
+}
 
 [ $# -ge 2 ] || usage
 CHECKOUT=$1 MODULE=$2
 shift 2
-case "$MODULE" in backend|frontend|common|exporter) ;; *) usage ;; esac
-[ -d "$CHECKOUT/$MODULE" ] || { echo "[test] no $MODULE in $CHECKOUT" >&2; exit 64; }
+case "$MODULE" in backend|frontend|common|exporter|e2e) ;; *) usage ;; esac
+DIR=$MODULE
+[ "$MODULE" = e2e ] && DIR=frontend
+[ -d "$CHECKOUT/$DIR" ] || { echo "[test] no $DIR in $CHECKOUT" >&2; exit 64; }
 
-focus=()
+focus=() project=default grep_for="" passed=()
 while [ $# -gt 0 ]; do
     case "$1" in
+        --project|--grep)
+            [ "$MODULE" = e2e ] && [ $# -ge 2 ] || usage
+            if [ "$1" = --project ]; then project=$2; else grep_for=$2; fi
+            shift 2
+            ;;
+        --)
+            [ "$MODULE" = e2e ] || usage
+            shift
+            passed=("$@")
+            break
+            ;;
         --focus)
             [ $# -ge 2 ] || usage
             if [[ ! "$2" =~ ^[A-Za-z0-9.*+!?_/-]+$ ]]; then
@@ -209,7 +232,7 @@ kaocha_focus() { local f; for f in ${focus[@]+"${focus[@]}"}; do printf -- '--fo
 
 asserts() { case " ${PENPOT_FLAGS:-} " in *" enable-backend-asserts "*) ;; *) export PENPOT_FLAGS="${PENPOT_FLAGS:+$PENPOT_FLAGS }enable-backend-asserts" ;; esac; }
 
-cd "$CHECKOUT/$MODULE" || exit 64
+cd "$CHECKOUT/$DIR" || exit 64
 case "$MODULE" in
     backend)
         asserts
@@ -246,6 +269,24 @@ case "$MODULE" in
         compile_test
         if [ "$MODULE" = exporter ]; then export PENPOT_SECRET_KEY=${PENPOT_SECRET_KEY:-test-secret-key}; fi
         run_node || exit 1
+        ;;
+    e2e)
+        # The e2e server serves resources/public, which the frontend's watch and static mode write.
+        if [ ! -f resources/public/js/main.js ]; then
+            say "no compiled frontend in $CHECKOUT/frontend/resources/public; start the frontend first"
+            exit 2
+        fi
+        flock /tmp/pdv-setup-frontend ./scripts/setup 8>&- 7>&- || exit 2
+        report=${PDV_TEST_REPORT_DIR:-$CHECKOUT/.devenv/run/playwright-report}
+        export PLAYWRIGHT_HTML_OUTPUT_DIR=$report PLAYWRIGHT_HTML_OPEN=never
+        export PLAYWRIGHT_JSON_OUTPUT_FILE=${PDV_TEST_JSON:-$CHECKOUT/.devenv/run/playwright.json}
+        mkdir -p "$(dirname "$report")" "$(dirname "$PLAYWRIGHT_JSON_OUTPUT_FILE")"
+        rm -f "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+        args=(--project="$project" --reporter=list,html,json)
+        [ -n "$grep_for" ] && args+=(--grep "$grep_for")
+        say "running the Playwright suite, project $project${grep_for:+, tests matching \"$grep_for\"}"
+        ./scripts/e2e-lock pnpm exec playwright test "${args[@]}" ${passed[@]+"${passed[@]}"} 8>&- 7>&-
+        case $? in 0) exit 0 ;; 130) exit 130 ;; *) exit 1 ;; esac
         ;;
     common)
         [ -d node_modules ] || pnpm install --frozen-lockfile 8>&- 7>&- || exit 2

@@ -156,6 +156,33 @@ class RunTestsScriptTest(unittest.TestCase):
         # A second slot lets it through.
         self.run_tests("frontend", PENPOT_DEVENV_TEST_MAX_PARALLEL="2")
 
+    def e2e_ready(self):
+        """A compiled frontend, and Penpot's setup and e2e-lock as stand-ins."""
+        front = self.root / "frontend"
+        (front / "resources/public/js/main.js").touch()
+        self.stub(front / "scripts" / "setup")
+        self.stub(front / "scripts" / "e2e-lock")
+
+    def test_e2e_runs_playwright_under_penpots_lock_with_three_reporters(self):
+        self.e2e_ready()
+        calls = self.run_tests("e2e", "--grep", "text editor", "--", "--headed",
+                               PDV_TEST_REPORT_DIR="/r/report", PDV_TEST_JSON=str(self.home / "r.json"))
+        self.assertEqual([c[0] for c in calls], ["setup", "e2e-lock"])
+        self.assertEqual(calls[1][1], "pnpm exec playwright test --project=default --reporter=list,html,json "
+                                      "--grep text editor --headed")
+        self.assertEqual(calls[1][4], str(self.root / "frontend"))
+
+    def test_e2e_without_a_compiled_frontend_exits_2(self):
+        self.run_tests("e2e", status=2)
+        self.assertIn("no compiled frontend", self.stderr)
+
+    def test_an_e2e_failure_exits_1(self):
+        self.e2e_ready()
+        self.run_tests("e2e", "--project", "ds", status=1, FAIL_ON="e2e-lock", FAIL_CODE="7")
+
+    def test_e2e_options_on_another_module_are_refused(self):
+        self.run_tests("frontend", "--grep", "x", status=64)
+
     def test_a_focus_that_is_not_an_id_is_refused(self):
         self.assertEqual(self.run_tests("frontend", "--focus", "x; rm -rf /", status=64), [])
 
@@ -316,6 +343,151 @@ class CommandTest(unittest.TestCase):
         self.assertEqual({k: report[k] for k in ("module", "status", "exit", "tests", "fail", "compiler")},
                          {"module": "common", "status": "failed", "exit": 1, "tests": 4, "fail": 1,
                           "compiler": "jvm"})
+
+
+class E2ECommandTest(unittest.TestCase):
+    """What `pdv test e2e` sends into the container, and what it prints after."""
+
+    def setUp(self):
+        self.source = Path(tempfile.mkdtemp(prefix="pdv-e2e-"))
+        self.addCleanup(shutil.rmtree, self.source)
+
+    def run_e2e(self, *words, windows=None, worktree=None, result=Result(1), status=1, data=None,
+                frontend=services.EnsureResult("frontend", "ready", 0)):
+        inst = types.SimpleNamespace(name="ws5", n=5, source_path=self.source,
+                                     ports=types.SimpleNamespace(public_http=53450))
+        if data is not None:
+            (self.source / ".devenv/run").mkdir(parents=True)
+            (self.source / ".devenv/run/playwright.json").write_text(json.dumps(data))
+        shell = mock.Mock()
+        shell.exec.return_value = result
+        checkout = Path("/home/u/penpot-ws5")
+        ctx = types.SimpleNamespace(environ={}, checkout=checkout, in_container=False,
+                                    worktree=checkout / ".worktrees" / worktree if worktree else None,
+                                    require_svc=lambda ws: (inst, shell))
+        import argparse
+        parser = argparse.ArgumentParser()
+        test_cmd.arguments(parser)
+        args = parser.parse_args(["e2e", *words])
+        patches = [
+            mock.patch.object(services, "windows_by_service", return_value=windows or {}),
+            mock.patch("pdv.devenv_dir.ensure_layout"),
+            mock.patch("pdv.recipes.install"),
+            mock.patch("pdv.commands.ws_exec.config_pairs", return_value=[]),
+            mock.patch.object(services, "ensure", return_value=[frontend]),
+            mock.patch("pdv.report.serve", return_value=True),
+        ]
+        started = [p.start() for p in patches]
+        out, err = StringIO(), StringIO()
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                self.assertEqual(test_cmd.run(ctx, args), status)
+        finally:
+            for p in patches:
+                p.stop()
+        self.out, self.err = out.getvalue(), err.getvalue()
+        self.ensured = started[4].call_args_list
+        self.served = started[5].called
+        argv = list(shell.exec.call_args.args)
+        return argv[argv.index(test_cmd.SCRIPT):], dict(shell.exec.call_args.kwargs["env"])
+
+    def test_it_keeps_the_frontends_mode_and_serves_the_report(self):
+        argv, env = self.run_e2e("--grep", "text editor", "--project", "ds", "--", "--headed",
+                                 windows={"frontend": STATIC}, status=1)
+        self.assertEqual(argv, [test_cmd.SCRIPT, "/home/penpot/penpot", "e2e", "--project", "ds",
+                                "--grep", "text editor", "--", "--headed"])
+        self.assertEqual(self.ensured[0].kwargs["given"], {"frontend": "static"})
+        self.assertTrue(self.served)
+        self.assertEqual(env["PDV_TEST_REPORT_DIR"], "/home/penpot/penpot/.devenv/run/playwright-report")
+
+    def test_a_frontend_that_is_down_starts_static(self):
+        self.run_e2e(result=Result(0), status=0)
+        self.assertEqual(self.ensured[0].kwargs["given"], {"frontend": "static"})
+        self.assertIn("starting frontend:static", self.err)
+
+    def test_a_watching_frontend_stays_in_watch(self):
+        self.run_e2e(windows={"frontend": WATCH}, result=Result(0), status=0)
+        self.assertEqual(self.ensured[0].kwargs["given"], {"frontend": "watch"})
+
+    def test_a_worktree_needs_no_frontend_service(self):
+        argv, _ = self.run_e2e(worktree="fix-x", result=Result(0), status=0)
+        self.assertEqual(argv[1], "/home/penpot/penpot/.worktrees/fix-x")
+        self.assertEqual(self.ensured, [])
+
+    def test_a_frontend_that_fails_exits_2(self):
+        with self.assertRaises(PdvError) as e:
+            self.run_e2e(frontend=services.EnsureResult("frontend", "failed", 4))
+        self.assertEqual(e.exception.status, 2)
+
+    def test_each_failure_is_printed_with_its_images_on_the_host(self):
+        self.run_e2e(data=PLAYWRIGHT_JSON)
+        self.assertIn("FAILED ui/specs/a.spec.js:3 › draws", self.out)
+        self.assertIn("Error: expect(locator).toHaveScreenshot(expected) failed", self.out)
+        self.assertIn(f"diff:     {self.source}/frontend/test-results/a/x-1-diff.png", self.out)
+        self.assertIn("Report: http://localhost:53450/playwright-report/", self.out)
+
+    def test_json_carries_the_counts_failures_and_report(self):
+        self.run_e2e("--json", data=PLAYWRIGHT_JSON)
+        got = json.loads(self.out)
+        self.assertEqual((got["status"], got["passed"], got["failed"]), ("failed", 4, 1))
+        self.assertEqual(got["failures"][0]["files"]["actual"], f"{self.source}/frontend/test-results/a/x-1-actual.png")
+        self.assertEqual(got["report"], "http://localhost:53450/playwright-report/")
+
+    def test_unit_test_options_are_refused(self):
+        with self.assertRaises(PdvError) as e:
+            self.run_e2e("--focus", "x")
+        self.assertEqual(e.exception.status, 64)
+
+
+RESULTS = "/home/penpot/penpot/frontend/test-results/a"
+PLAYWRIGHT_JSON = {
+    "stats": {"expected": 4, "unexpected": 1, "flaky": 0, "skipped": 2},
+    "suites": [{"title": "a.spec.js", "specs": [], "suites": [{"specs": [
+        {"title": "passes", "file": "ui/specs/a.spec.js", "line": 1,
+         "tests": [{"status": "expected", "projectName": "default", "results": [{"status": "passed"}]}]},
+        {"title": "draws", "file": "ui/specs/a.spec.js", "line": 3,
+         "tests": [{"status": "unexpected", "projectName": "default", "results": [{
+             "status": "failed",
+             "errors": [{"message": "\x1b[31mError: expect(locator).toHaveScreenshot(expected) failed\x1b[39m\n\n  2 pixels"}],
+             "attachments": [
+                 {"name": "x-1-expected.png", "path": f"{RESULTS}/x-1-expected.png"},
+                 {"name": "x-1-actual.png", "path": f"{RESULTS}/x-1-actual.png"},
+                 {"name": "x-1-diff.png", "path": f"{RESULTS}/x-1-diff.png"},
+                 {"name": "trace", "path": f"{RESULTS}/trace.zip"},
+                 {"name": "error-context", "path": f"{RESULTS}/error-context.md"},
+                 {"name": "stdout", "body": "x"}]}]}]}]}]}],
+}
+
+
+class ReportTest(unittest.TestCase):
+    CONF = ("    server {\n        listen 4449 default_server;\n"
+            "        include /etc/nginx/penpot-checkout.conf;\n"
+            "        root $penpot_checkout/frontend/resources/public;\n\n        location @x {}\n    }\n")
+
+    def test_the_location_goes_after_the_root_line_once(self):
+        from pdv import report
+        once = report.with_location(self.CONF)
+        self.assertIn("resources/public;\n        location /playwright-report/ { alias "
+                      "/home/penpot/penpot/.devenv/run/playwright-report/; }\n", once)
+        self.assertEqual(report.with_location(once), once)
+
+    def test_an_unknown_nginx_conf_is_refused(self):
+        from pdv import report
+        with self.assertRaises(PdvError):
+            report.with_location("server {}\n")
+
+    def test_serve_tests_installs_and_reloads_only_when_missing(self):
+        from pdv import report
+        shell = mock.Mock()
+        shell.exec.return_value = Result(0, stdout=self.CONF)
+        self.assertTrue(report.serve(shell))
+        commands = [c.args for c in shell.exec.call_args_list]
+        self.assertEqual(commands[2], ("sudo", "nginx", "-t", "-c", report.CANDIDATE))
+        self.assertEqual(commands[-1], ("sudo", "nginx", "-s", "reload"))
+        shell.exec.return_value = Result(0, stdout=report.with_location(self.CONF))
+        shell.exec.reset_mock()
+        self.assertFalse(report.serve(shell))
+        self.assertEqual(shell.exec.call_count, 1)
 
 
 if __name__ == "__main__":
