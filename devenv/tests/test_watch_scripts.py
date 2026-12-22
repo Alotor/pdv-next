@@ -54,7 +54,7 @@ class WatchScriptTest(unittest.TestCase):
         base.update(PATH=f"{self.stubs}:{os.environ['PATH']}", CALLS=str(self.calls), **env)
         self.calls.write_text("")
         r = subprocess.run([str(self.root / ".devenv" / "bin" / name), *args], cwd=self.root / cwd,
-                           env=base, capture_output=True, text=True)
+                           env=base, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
         return [line.split("|") for line in self.calls.read_text().splitlines()]
 
@@ -289,6 +289,61 @@ class WatchScriptTest(unittest.TestCase):
             'export PENPOT_FLAGS="$PENPOT_FLAGS enable-local"\n')
         calls = self.flags_start(PENPOT_DEVENV_FLAGS="disable-backend-asserts")
         self.assertEqual(calls[-1][2], "base-a disable-backend-asserts enable-local")
+
+    def database_start(self, exists="", *args, **env):
+        """backend-start with a psql that logs its calls and answers `exists` to the lookup."""
+        (self.stubs / "psql").write_text(
+            '#!/usr/bin/env bash\n'
+            'printf \'psql|%s|%s\\n\' "$*" "$(cat 2>/dev/null | tr \'\\n\' \' \')" >> "$CALLS"\n'
+            f'case "$*" in *pg_database*) printf \'{exists}\' ;; esac\n')
+        (self.stubs / "psql").chmod(0o755)
+        seed = self.root / ".devenv" / "bin" / "db-seed"
+        seed.write_text('#!/usr/bin/env bash\necho "db-seed|$PENPOT_DEVENV_DATABASE|" >> "$CALLS"\n')
+        return self.run_script("backend-start", *args, cwd="backend", **env)
+
+    def test_no_database_runs_no_db_step(self):
+        calls = self.database_start()
+        self.assertNotIn("psql", [c[0] for c in calls])
+        self.assertNotIn("db-seed", [c[0] for c in calls])
+
+    def wait_for_seed(self):
+        import time
+        for _ in range(50):
+            if "db-seed|" in self.calls.read_text():
+                return
+            time.sleep(0.05)
+
+    def test_a_missing_database_is_made_before_the_backend(self):
+        calls = self.database_start("", PENPOT_DEVENV_DATABASE="penpot_ws2", PENPOT_TENANT="devenv-ws2")
+        self.wait_for_seed()
+        calls = [line.split("|") for line in self.calls.read_text().splitlines()]
+        psql = [c for c in calls if c[0] == "psql"]
+        self.assertTrue(any("CREATE DATABASE penpot_ws2" in c[1] for c in psql))
+        meta = next(c for c in psql if c[1].startswith("-XAtq -v ON_ERROR_STOP=1 -d penpot_ws2"))
+        self.assertIn("CREATE TABLE devenv_meta", meta[2])
+        self.assertIn("'workspace', 'devenv-ws2'", meta[2])
+        names = [c[0] for c in calls]
+        self.assertLess(max(i for i, c in enumerate(names) if c == "psql"), names.index("clojure"))
+        self.assertIn(["db-seed", "penpot_ws2", ""], calls)
+
+    def test_an_existing_database_is_used_as_it_is(self):
+        self.database_start("1", PENPOT_DEVENV_DATABASE="ws2_scratch")
+        calls = [line.split("|") for line in self.calls.read_text().splitlines()]
+        self.assertFalse(any("CREATE" in c[1] or "CREATE" in c[2] for c in calls if c[0] == "psql"))
+
+    def test_the_branchs_start_dev_gets_the_database_too(self):
+        self.database_start("1", "--branch", PENPOT_DEVENV_DATABASE="ws2_scratch")
+        names = [line.split("|")[0] for line in self.calls.read_text().splitlines()]
+        self.assertIn("psql", names)
+        self.assertEqual(names[-1] if names[-1] != "db-seed" else names[-2], "start-dev")
+
+    def test_db_ensure_refuses_a_name_that_is_not_a_workspaces(self):
+        for name in ("penpot", "penpot_test_ws2", "Bad-Name"):
+            r = subprocess.run([str(self.root / ".devenv" / "bin" / "db-ensure")],
+                               env={**os.environ, "PENPOT_DEVENV_DATABASE": name, "PATH": f"{self.stubs}:/usr/bin:/bin",
+                                    "CALLS": str(self.calls)}, capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=20)
+            self.assertEqual(r.returncode, 2, name)
 
     def test_branch_runs_the_branchs_start_dev(self):
         [call] = self.run_script("backend-start", "--branch", cwd="backend", PENPOT_DEVENV_BACKEND_HEAP="2g")

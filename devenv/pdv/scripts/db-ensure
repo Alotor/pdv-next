@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# pdv's db-ensure: create the workspace's own database when it is missing (4C, D78).
+# backend-start runs it before the backend when PENPOT_DEVENV_DATABASE names one;
+# the backend then applies its migrations to the empty database, and _env's
+# setup_s3_bucket makes the bucket. A database made here gets a devenv_meta table,
+# which the backend's migrations leave alone and which marks it as pdv's; one
+# that is already there is used as it is, and never marked.
+#
+#   PENPOT_DEVENV_DATABASE        the database
+#   PENPOT_DATABASE_USERNAME/PASSWORD, from the container's environment
+#   PENPOT_TENANT                 recorded as the workspace that made it
+set -euo pipefail
+
+db="${PENPOT_DEVENV_DATABASE:-}"
+if [ -z "$db" ]; then
+    exit 0
+fi
+case "$db" in
+    penpot | postgres | template0 | template1 | penpot_nexus | penpot_test | penpot_test_*)
+        echo "db-ensure: $db is not a workspace's database" >&2
+        exit 2 ;;
+esac
+if ! [[ "$db" =~ ^[a-z][a-z0-9_]{1,38}[a-z0-9]$ ]]; then
+    echo "db-ensure: '$db' is not a database name pdv makes" >&2
+    exit 2
+fi
+
+export PGHOST="${PENPOT_DEVENV_DATABASE_HOST:-postgres}"
+export PGUSER="${PENPOT_DATABASE_USERNAME:-penpot}"
+export PGPASSWORD="${PENPOT_DATABASE_PASSWORD:-penpot}"
+q() { psql -XAtq -v ON_ERROR_STOP=1 "$@"; }
+
+exists() { [ -n "$(q -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$db'")" ]; }
+
+attempts=0
+until q -d postgres -c "SELECT 1" >/dev/null 2>&1; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 30 ]; then
+        echo "db-ensure: cannot reach Postgres at $PGHOST" >&2
+        exit 1
+    fi
+    sleep 1
+done
+
+if exists; then
+    exit 0
+fi
+if ! q -d postgres -c "CREATE DATABASE $db" 2>/dev/null; then
+    # Another start made it meanwhile.
+    exists && exit 0
+    q -d postgres -c "CREATE DATABASE $db"
+fi
+q -d "$db" <<SQL
+CREATE TABLE devenv_meta (key text PRIMARY KEY, value text NOT NULL);
+INSERT INTO devenv_meta (key, value) VALUES
+  ('created_by', 'pdv'),
+  ('workspace', '${PENPOT_TENANT:-}'),
+  ('created_at', now()::text);
+SQL
+echo "db-ensure: created $db, empty; the backend applies its migrations and the seed follows"

@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""pdv's db-seed: the default seed of a database of the workspace's own (4C, D78).
+
+backend-start runs it in the background, before the backend's JVM. It waits for
+the backend to answer, evaluates seed.clj on the backend's nREPL, and writes the
+agent's credentials to the checkout's .devenv/agent.json (mode 0600). It does
+nothing when agent.json already holds a token for this database: a backend
+restart keeps it. `pdv db reset` removes the file, so the fresh database is
+seeded again.
+
+    PENPOT_DEVENV_DATABASE   the database (nothing to do without it)
+    PENPOT_TENANT            the workspace's tenant, which names the agent's token
+    PENPOT_PUBLIC_URI        the address the host opens the workspace at
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+BIN = Path(__file__).resolve().parent
+AGENT_JSON = BIN.parent / "agent.json"
+READY_URL = "http://127.0.0.1:6060/readyz"
+NREPL_PORT = "6064"
+CONTAINER_URI = "https://localhost:3449"
+WAIT_SECONDS = 1800
+
+
+def label(database: str) -> str:
+    """The name of the seed's users and team: `ws2` for penpot_ws2, `ws2-scratch` for ws2_scratch."""
+    return database.removeprefix("penpot_").replace("_", "-")
+
+
+def needed(database: str, path: Path | None = None) -> bool:
+    try:
+        found = json.loads((path or AGENT_JSON).read_text())
+    except (OSError, ValueError):
+        return True
+    return not (isinstance(found, dict) and found.get("database") == database and found.get("token"))
+
+
+def parse(output: str) -> dict[str, str]:
+    """The `pdv-seed KEY=VALUE` lines seed.clj prints."""
+    return dict(m.groups() for m in re.finditer(r"^pdv-seed (\w+)=(.*)$", output, re.M))
+
+
+def write(path: Path, record: dict) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(json.dumps(record, indent=2) + "\n")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def ready(deadline: float) -> bool:
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(READY_URL, timeout=5) as r:
+                if r.status == 200:
+                    return True
+        except OSError:
+            pass
+        time.sleep(3)
+    return False
+
+
+def main() -> int:
+    database = os.environ.get("PENPOT_DEVENV_DATABASE", "")
+    if not database or not needed(database):
+        return 0
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{stamp}] db-seed: waiting for the backend to seed {database}", flush=True)
+    if not ready(time.monotonic() + WAIT_SECONDS):
+        print(f"db-seed: the backend did not answer {READY_URL} within {WAIT_SECONDS} s; "
+              "the next backend start tries again", flush=True)
+        return 1
+    token_name = os.environ.get("PENPOT_TENANT") or "devenv"
+    code = (f'(do (load-file "{BIN / "seed.clj"}") '
+            f'(pdv.seed/seed! "{label(database)}" "{token_name}"))')
+    r = subprocess.run([str(BIN / "nrepl-eval"), NREPL_PORT, code], capture_output=True, text=True)
+    found = parse(r.stdout)
+    if r.returncode != 0 or "token" not in found:
+        print(f"db-seed: the seed failed (exit {r.returncode}):\n{r.stdout}{r.stderr}", flush=True)
+        return 1
+    write(AGENT_JSON, {
+        "uri": os.environ.get("PENPOT_PUBLIC_URI", CONTAINER_URI),
+        "container_uri": CONTAINER_URI,
+        "email": found["email"],
+        "password": "123123",
+        "token": found["token"],
+        "owner": found.get("owner"),
+        "team": found.get("team"),
+        "database": database,
+    })
+    print(f"db-seed: seeded {database}; {found['email']} and {found.get('owner')}, password 123123; "
+          f"the agent's token is in {AGENT_JSON}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

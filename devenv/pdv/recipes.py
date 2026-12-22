@@ -23,7 +23,8 @@ from . import devenv_dir
 SCRIPTS = Path(__file__).parent / "scripts"
 INSTALLED = ("watch-cache", "frontend-watch", "exporter-watch", "exporter-run", "backend-start",
              "frontend-build", "select-worktree", "run-tests", "nrepl-eval", "status-window", "service-menu",
-             "browser-start", "browser-forward", "browser-screenshot")
+             "browser-start", "browser-forward", "browser-screenshot", "db-ensure", "db-seed", "seed.clj",
+             "verify.clj")
 CONTAINER_BIN = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/bin"
 
 # What pdv's scripts copy from develop, as develop has it.

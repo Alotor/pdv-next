@@ -12,6 +12,9 @@
 #   PENPOT_DEVENV_FLAGS             Penpot flags after _env's words, before
 #                                   _env.local's: Penpot reads them left to
 #                                   right, and the last word wins
+#   PENPOT_DEVENV_DATABASE          a database of the workspace's own (D78):
+#                                   made by db-ensure when missing, then
+#                                   seeded by db-seed once the backend answers
 #
 # The java launcher puts JDK_JAVA_OPTIONS before the command line, so an
 # option _env or deps.edn also sets wins over the one given here. Unset,
@@ -21,6 +24,13 @@ opts="$opts${PENPOT_DEVENV_BACKEND_JVM_OPTS:+ $PENPOT_DEVENV_BACKEND_JVM_OPTS}"
 opts="${opts# }"
 if [ -n "$opts" ]; then
     export JDK_JAVA_OPTIONS="$opts${JDK_JAVA_OPTIONS:+ $JDK_JAVA_OPTIONS}"
+fi
+
+if [ -n "${PENPOT_DEVENV_DATABASE:-}" ]; then
+    bin=$(dirname "$0")
+    "$bin/db-ensure" || exit
+    mkdir -p "$bin/../run"
+    "$bin/db-seed" >> "$bin/../run/db-seed.log" 2>&1 < /dev/null &
 fi
 
 if [ "${1:-}" = --branch ]; then
