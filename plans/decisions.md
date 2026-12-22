@@ -2294,7 +2294,12 @@ production. The rest of 4B gets its execution plan:
   `config.env`; in the container `config.env` is used as written.
 - **The configured flags come after `_env`'s base and before
   `_env.local`**, through pdv's copy of develop's `start-dev`, compared
-  with the branch's as the exporter's start is (D53).
+  with the branch's as the exporter's start is (D53). The backend reads
+  `PENPOT_FLAGS` into a set (`[::sm/set :string]` in `app.config`), so
+  order alone decides nothing there: with both `enable-backend-asserts`
+  and `disable-backend-asserts`, the set's order kept the first (found
+  live on ws5, 2026-12-22). With configured flags, the start keeps only
+  each flag's last word.
 - **`config.js` follows the flags at every frontend start from the
   host, and `enable-mcp` at every `mcp` start**; each rewrite says to
   reload open tabs.

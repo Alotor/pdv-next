@@ -84,7 +84,7 @@ class RefreshTest(Base):
         self.assertEqual(status, 0, err)
         self.assertEqual(self.config_env()["PENPOT_DEVENV_BACKEND_HEAP"], "1g")
         self.assertIn(["set-environment", "-g", "PENPOT_DEVENV_BACKEND_HEAP", "1g"], self.setenvs(r))
-        self.assertIn("config.toml: PENPOT_DEVENV_BACKEND_HEAP 2g -> 1g", out)
+        self.assertIn("setting PENPOT_DEVENV_BACKEND_HEAP: 2g -> 1g", out)
         # Set before the window opened.
         argvs = r.argvs()
         first_new = next(i for i, a in enumerate(argvs) if NEW(a))
@@ -97,7 +97,7 @@ class RefreshTest(Base):
         r = runner()
         status, out, err = self.box.run(r, "svc", "restart", "--ws", "1", "backend", env=self.env)
         self.assertEqual(status, 0, err)
-        self.assertNotIn("config.toml:", out)
+        self.assertNotIn("setting ", out)
         self.assertEqual(self.setenvs(r), [])
 
     def test_the_starts_environment_still_wins_over_the_file(self):
@@ -143,8 +143,8 @@ class RefreshTest(Base):
         r = runner().on(lambda a: a[:2] == ["docker", "exec"] and "curl" in a, Result(0, "200"))
         status, out, err = self.box.run(r, "svc", "ensure", "--ws", "1", "backend", "--json",
                                         "--timeout", "1", env=self.env)
-        self.assertNotIn("config.toml:", out)
-        self.assertIn("config.toml: PENPOT_DEVENV_BACKEND_HEAP", err)
+        self.assertNotIn("setting ", out)
+        self.assertIn("setting PENPOT_DEVENV_BACKEND_HEAP:", err)
 
     def test_a_start_without_a_record_changes_nothing(self):
         config_env.write(self.ws1, [("PENPOT_DEVENV_BACKEND_HEAP", "2g")])

@@ -190,6 +190,8 @@ def session_env(args, environ, selected: list[str] | None = None,
     want_serena = args.agentic or (selected is not None and "serena" in selected)
     if penpot_flags is not None:
         env.append(("PENPOT_FLAGS", penpot_flags))
+        # Again after _env's own words, by pdv's backend and exporter starts (D76).
+        env.append(("PENPOT_DEVENV_FLAGS", penpot_flags))
     elif want_mcp:
         flags = environ.get("PENPOT_FLAGS", "")
         if "enable-mcp" not in flags.split():

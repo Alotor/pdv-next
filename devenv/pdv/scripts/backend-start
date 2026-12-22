@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# pdv's backend start: the branch's backend/scripts/start-dev, with pdv's JVM
+# pdv's backend start: develop's backend/scripts/start-dev, with pdv's JVM
 # settings in JDK_JAVA_OPTIONS, which the java launcher reads and which
-# neither bashrc nor backend/scripts/_env replaces. pdv installs it in the
-# checkout's .devenv/bin/ and runs it from backend/.
+# neither bashrc nor backend/scripts/_env replaces, and the flags the
+# developer's configuration resolved after _env's own (D76). pdv installs it
+# in the checkout's .devenv/bin/ and runs it from backend/; with --branch, for
+# a branch whose start-dev differs from develop's (devenv/pdv/recipes.py), it
+# runs the branch's start-dev with the JVM settings alone.
 #
 #   PENPOT_DEVENV_BACKEND_HEAP      the -Xmx of the backend's JVMs
 #   PENPOT_DEVENV_BACKEND_JVM_OPTS  more options for them
+#   PENPOT_DEVENV_FLAGS             Penpot flags after _env's words, before
+#                                   _env.local's: Penpot reads them left to
+#                                   right, and the last word wins
 #
 # The java launcher puts JDK_JAVA_OPTIONS before the command line, so an
 # option _env or deps.edn also sets wins over the one given here. Unset,
@@ -17,4 +23,38 @@ if [ -n "$opts" ]; then
     export JDK_JAVA_OPTIONS="$opts${JDK_JAVA_OPTIONS:+ $JDK_JAVA_OPTIONS}"
 fi
 
-exec ./scripts/start-dev "$@"
+if [ "${1:-}" = --branch ]; then
+    shift
+    exec ./scripts/start-dev "$@"
+fi
+
+# The backend reads PENPOT_FLAGS into a set, so of `enable-X` and `disable-X`
+# both present either may win: keep each flag's last word alone (D76).
+last_words() {
+    printf '%s\n' $1 | awk '{ k = $0; sub(/^(enable|disable)-/, "", k); last[k] = NR; w[NR] = $0 }
+        END { for (i = 1; i <= NR; i++) { k = w[i]; sub(/^(enable|disable)-/, "", k);
+              if (last[k] == i) printf "%s%s", (n++ ? " " : ""), w[i] } }'
+}
+
+# From here, develop's start-dev, run from backend/.
+SCRIPT_DIR=scripts;
+source $SCRIPT_DIR/_env;
+
+if [ -n "${PENPOT_DEVENV_FLAGS:-}" ]; then
+    export PENPOT_FLAGS="$PENPOT_FLAGS $PENPOT_DEVENV_FLAGS"
+fi
+
+if [ -f $SCRIPT_DIR/_env.local ]; then
+    source $SCRIPT_DIR/_env.local;
+fi
+
+if [ -n "${PENPOT_DEVENV_FLAGS:-}" ]; then
+    export PENPOT_FLAGS="$(last_words "$PENPOT_FLAGS")"
+fi
+
+# Ensure the object storage bucket exists.
+setup_s3_bucket;
+
+shift 1;
+set -ex
+exec clojure -A:jmx-remote -A:dev -M -m app.main "$@";

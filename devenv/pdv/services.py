@@ -382,6 +382,9 @@ def start_lines(name: str, environ: Mapping[str, str], tree: Path | None = None,
         lines = list(PDV_LINES[name])
     else:
         lines = list(START_LINES[name])
+    if name == "backend" and tree is not None and lines == list(PDV_LINES["backend"]) \
+            and not recipes.backend_matches(tree):
+        lines[-1] += " --branch"
     if name in SETUP:
         lines[-1] = f"{SETUP[name]} && {lines[-1]}"
     return lines

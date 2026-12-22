@@ -88,6 +88,10 @@ flags = ["disable-login-with-ldap"]
         self.assertIn(
             "PENPOT_FLAGS=enable-login-with-ldap disable-login-with-ldap", text)
         self.assertIn("PENPOT_DEVENV_FRONTEND_HEAP=", text)
+        # pdv's backend start puts them again after _env's own words (D76).
+        self.assertEqual(env_of(session_start(r))["PENPOT_DEVENV_FLAGS"],
+                         "enable-login-with-ldap disable-login-with-ldap")
+        self.assertIn("PENPOT_DEVENV_FLAGS=enable-login-with-ldap disable-login-with-ldap", text)
 
     def test_mcp_service_adds_enable_mcp(self):
         (self.cfg / "config.toml").write_text(

@@ -9,6 +9,7 @@
 #   PENPOT_DEVENV_EXPORTER_HEAP     the -Xmx of the one-off compile's JVM
 #   PENPOT_DEVENV_EXPORTER_JVM_OPTS more options for that JVM
 #   PENPOT_DEVENV_CLEAN_CACHE       always, auto or never: see watch-cache
+#   PENPOT_DEVENV_FLAGS             Penpot flags after _env's words (D76)
 BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 set -ex
@@ -39,10 +40,25 @@ fi
 clojure -M:dev:shadow-cljs compile main
 echo "[exporter-run] compiled"
 
+# The backend reads PENPOT_FLAGS into a set, so of `enable-X` and `disable-X`
+# both present either may win: keep each flag's last word alone (D76).
+last_words() {
+    printf '%s\n' $1 | awk '{ k = $0; sub(/^(enable|disable)-/, "", k); last[k] = NR; w[NR] = $0 }
+        END { for (i = 1; i <= NR; i++) { k = w[i]; sub(/^(enable|disable)-/, "", k);
+              if (last[k] == i) printf "%s%s", (n++ ? " " : ""), w[i] } }'
+}
+
 # scripts/wait-and-start.sh, without its wait for the shadow-cljs server, which run mode has none of.
 source ../backend/scripts/_env
+# The configured flags after _env's own, before _env.local's, as backend-start does (D76).
+if [ -n "${PENPOT_DEVENV_FLAGS:-}" ]; then
+    export PENPOT_FLAGS="$PENPOT_FLAGS $PENPOT_DEVENV_FLAGS"
+fi
 if [ -f ../backend/scripts/_env.local ]; then
     source ../backend/scripts/_env.local
+fi
+if [ -n "${PENPOT_DEVENV_FLAGS:-}" ]; then
+    export PENPOT_FLAGS="$(last_words "$PENPOT_FLAGS")"
 fi
 export PENPOT_INTERNAL_URI=https://localhost:3449/
 exec node target/app.js

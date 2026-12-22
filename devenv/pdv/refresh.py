@@ -98,7 +98,7 @@ def before_start(ctx, inst, shell, names: list[str], stream=None) -> list[str]:
             else:
                 tmux.unset_environment(shell, key)
         for key in changed:
-            say(f"[{inst.name}] config.toml: {key} {old.get(key, '(unset)')} -> {merged.get(key, '(unset)')}")
+            say(f"[{inst.name}] setting {key}: {old.get(key, '(unset)')} -> {merged.get(key, '(unset)')}")
 
     if "frontend" in names or "mcp" in names:
         js_path = inst.source_path / config_js.PATH

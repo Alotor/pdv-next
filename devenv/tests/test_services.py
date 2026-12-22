@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import unittest
 from pathlib import Path
@@ -113,6 +115,8 @@ def develop_recipe(tree):
         scripts = {name: "x" for name in called} | steps | (recipes.TESTS_STEPS if module == "frontend" else {})
         (tree / module / "package.json").write_text(json.dumps({"scripts": scripts}))
     (tree / "exporter" / "scripts" / "wait-and-start.sh").write_text(recipes.EXPORTER_START)
+    (tree / "backend" / "scripts").mkdir(parents=True, exist_ok=True)
+    (tree / "backend" / "scripts" / "start-dev").write_text(recipes.BACKEND_START)
 
 
 class SelectionTest(unittest.TestCase):
@@ -266,6 +270,19 @@ class RecipeTest(unittest.TestCase):
         # The app's and storybook's watch keep pdv's script.
         self.assertEqual(recipes.differences(self.tree, "frontend"), [])
 
+    def test_a_branch_whose_start_dev_differs_runs_it_through_backend_start(self):
+        develop_recipe(self.tree)
+        (self.tree / "backend" / "scripts" / "start-dev").write_text("#!/usr/bin/env bash\nexec other\n")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            lines = services.start_lines("backend", {}, self.tree)
+        self.assertEqual(lines[-1], f"{recipes.CONTAINER_BIN}/backend-start --branch")
+        self.assertIn("backend/scripts/start-dev", err.getvalue())
+
+    def test_develops_start_dev_runs_pdvs_copy(self):
+        develop_recipe(self.tree)
+        self.assertEqual(services.start_lines("backend", {}, self.tree)[-1], f"{recipes.CONTAINER_BIN}/backend-start")
+
     def test_a_missing_package_json_differs(self):
         self.assertIn("frontend/package.json", recipes.differences(self.box.root, "frontend"))
 
@@ -275,8 +292,9 @@ class RecipeTest(unittest.TestCase):
         if not (penpot / "frontend" / "package.json").is_file():
             self.skipTest("ref/penpot is not checked out")
         self.assertEqual(recipes.differences(penpot, "frontend-tests") + recipes.differences(penpot, "exporter"), [])
-        # exporter:run copies the exporter's start too.
+        # exporter:run copies the exporter's start too, and backend-start the backend's.
         self.assertEqual(recipes.run_differences(penpot), [])
+        self.assertTrue(recipes.backend_matches(penpot))
 
     def test_install_rewrites_a_changed_copy(self):
         recipes.install(self.tree)

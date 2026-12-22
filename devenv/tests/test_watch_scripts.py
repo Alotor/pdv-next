@@ -265,5 +265,36 @@ class WatchScriptTest(unittest.TestCase):
         self.assertEqual(call[2], "/-XX:+UseZGC")
 
 
+    def flags_start(self, **env):
+        """backend-start with an _env and a clojure that logs PENPOT_FLAGS."""
+        scripts = self.root / "backend" / "scripts"
+        (scripts / "_env").write_text('export PENPOT_FLAGS="$PENPOT_FLAGS base-a enable-backend-asserts"\n'
+                                      "setup_s3_bucket() { echo bucket >> \"$CALLS\"; }\n")
+        (self.stubs / "clojure").write_text('#!/usr/bin/env bash\n'
+                                            'printf \'clojure|%s|%s\\n\' "$*" "$PENPOT_FLAGS" >> "$CALLS"\n')
+        return self.run_script("backend-start", cwd="backend", **env)
+
+    def test_the_backend_start_is_develops_with_nothing_set(self):
+        calls = self.flags_start(PENPOT_FLAGS="enable-mcp")
+        self.assertEqual(calls, [["bucket"],
+                                 ["clojure", "-A:jmx-remote -A:dev -M -m app.main",
+                                  "enable-mcp base-a enable-backend-asserts"]])
+
+    def test_configured_flags_come_after_envs_and_before_env_local(self):
+        calls = self.flags_start(PENPOT_FLAGS="disable-backend-asserts",
+                                 PENPOT_DEVENV_FLAGS="disable-backend-asserts")
+        # Each flag's last word alone: the backend reads them into a set, which keeps no order.
+        self.assertEqual(calls[-1][2], "base-a disable-backend-asserts")
+        (self.root / "backend" / "scripts" / "_env.local").write_text(
+            'export PENPOT_FLAGS="$PENPOT_FLAGS enable-local"\n')
+        calls = self.flags_start(PENPOT_DEVENV_FLAGS="disable-backend-asserts")
+        self.assertEqual(calls[-1][2], "base-a disable-backend-asserts enable-local")
+
+    def test_branch_runs_the_branchs_start_dev(self):
+        [call] = self.run_script("backend-start", "--branch", cwd="backend", PENPOT_DEVENV_BACKEND_HEAP="2g")
+        self.assertEqual(call[0], "start-dev")
+        self.assertEqual(call[2], "/-Xmx2g")
+
+
 if __name__ == "__main__":
     unittest.main()

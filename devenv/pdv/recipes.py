@@ -8,8 +8,9 @@ steps do, so they hold only while the branch's recipe is develop's: pdv
 compares the parts it copies, and a branch whose recipe differs runs its
 own `./scripts/watch`, without pdv's settings.
 
-The backend needs no copy: `backend-start` runs the branch's `start-dev`
-with pdv's JVM options in `JDK_JAVA_OPTIONS`.
+The backend's `backend-start` copies develop's `start-dev`, to put the
+configured flags after `_env`'s (D76); with a branch whose `start-dev`
+differs it runs the branch's, with pdv's JVM options alone.
 """
 
 import json
@@ -56,6 +57,11 @@ EXPORTER_START = ("#!/usr/bin/env bash\n\nSCRIPT_DIR=$(dirname $0);\n"
                   "bb -i '(babashka.wait/wait-for-port \"localhost\" 9630)';\n"
                   "bb -i '(babashka.wait/wait-for-path \"target/app.js\")';\n"
                   "sleep 2;\n\nexec node target/app.js\n")
+# What `backend-start` copies: develop's backend/scripts/start-dev.
+BACKEND_START = ("#!/usr/bin/env bash\n\nSCRIPT_DIR=$(dirname $0);\nsource $SCRIPT_DIR/_env;\n\n"
+                 "if [ -f $SCRIPT_DIR/_env.local ]; then\n    source $SCRIPT_DIR/_env.local;\nfi\n\n"
+                 "# Ensure the object storage bucket exists.\nsetup_s3_bucket;\n\n"
+                 "shift 1;\nset -ex\nexec clojure -A:jmx-remote -A:dev -M -m app.main \"$@\";\n")
 # The branch's steps pdv's scripts call by name.
 FRONTEND_CALLED = ("clear:shadow-cache", "clear:wasm", "build:wasm", "watch:app:assets",
                    "watch:app:libs", "build:storybook:assets")
@@ -127,6 +133,20 @@ def run_differences(tree: Path | None, read: Reader | None = None) -> list[str]:
     if read("exporter/scripts/wait-and-start.sh") != EXPORTER_START:
         found.append("exporter/scripts/wait-and-start.sh")
     return found
+
+
+def backend_matches(tree: Path | None, read: Reader | None = None) -> bool:
+    """Whether `backend-start` may copy the branch's start-dev; says once why not."""
+    if tree is None:
+        return False
+    read = read or file_reader(tree)
+    if read("backend/scripts/start-dev") == BACKEND_START:
+        return True
+    if (str(tree), "backend") not in _noted:
+        _noted.add((str(tree), "backend"))
+        print(f"note: the backend start of {tree} differs from develop's (backend/scripts/start-dev); "
+              "it runs as it is, so the configured flags come before _env's own.", file=sys.stderr)
+    return False
 
 
 def matches(tree: Path | None, module: str) -> bool:
