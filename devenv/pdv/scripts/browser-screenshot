@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+// A picture from pdv's `browser` service (item 4E.3, D75), over the Chrome
+// DevTools Protocol with what Node has (fetch, WebSocket): no dependency on
+// the frontend's node_modules. With a URL, a new tab opens it, waits for its
+// load and two seconds more, and closes; without, the first page tab.
+//
+//   browser-screenshot OUT.png [URL] [--full-page]
+//
+//   PDV_BROWSER_INNER_PORT   Chrome's debugging port in the container (9222)
+//   PDV_BROWSER_SETTLE_MS    the wait after the load (2000)
+"use strict";
+const fs = require("fs");
+
+const BASE = `http://127.0.0.1:${process.env.PDV_BROWSER_INNER_PORT || 9222}`;
+const SETTLE = Number(process.env.PDV_BROWSER_SETTLE_MS || 2000);
+const LOAD_TIMEOUT = 60000;
+
+function fail(message, status = 1) {
+  process.stderr.write(`browser-screenshot: ${message}\n`);
+  process.exit(status);
+}
+
+function parse(argv) {
+  const full = argv.includes("--full-page");
+  const rest = argv.filter((a) => a !== "--full-page");
+  if (rest.length < 1 || rest.length > 2 || rest.some((a) => a.startsWith("--"))) {
+    fail("usage: browser-screenshot OUT.png [URL] [--full-page]", 64);
+  }
+  return { out: rest[0], url: rest[1], full };
+}
+
+async function json(path, method = "GET") {
+  let r;
+  try {
+    r = await fetch(`${BASE}${path}`, { method });
+  } catch (e) {
+    fail(`no browser answers on ${BASE}: is the browser service running?`);
+  }
+  if (!r.ok) fail(`${method} ${path}: HTTP ${r.status}`);
+  return r.json();
+}
+
+function session(url) {
+  const ws = new WebSocket(url);
+  let next = 0;
+  const pending = new Map();
+  const listeners = [];
+  ws.onmessage = (event) => {
+    const m = JSON.parse(event.data);
+    if (m.id !== undefined && pending.has(m.id)) {
+      const { resolve, reject } = pending.get(m.id);
+      pending.delete(m.id);
+      m.error ? reject(new Error(`${m.error.message}`)) : resolve(m.result);
+    } else if (m.method) {
+      listeners.forEach((l) => l(m));
+    }
+  };
+  const opened = new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error(`could not connect to ${url}`));
+  });
+  return {
+    opened,
+    call(method, params = {}) {
+      const id = ++next;
+      ws.send(JSON.stringify({ id, method, params }));
+      return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+    },
+    once(method, timeout) {
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), timeout);
+        listeners.push((m) => {
+          if (m.method === method) {
+            clearTimeout(timer);
+            resolve(m.params);
+          }
+        });
+      });
+    },
+    close: () => ws.close(),
+  };
+}
+
+async function main() {
+  const { out, url, full } = parse(process.argv.slice(2));
+  let target;
+  if (url) {
+    target = await json("/json/new?about:blank", "PUT");
+  } else {
+    const pages = (await json("/json/list")).filter((t) => t.type === "page");
+    target = pages.find((t) => !/^(chrome|devtools|chrome-untrusted):/.test(t.url)) || pages[0];
+    if (!target) fail("the browser has no page open; give a URL");
+  }
+  const s = session(target.webSocketDebuggerUrl);
+  await s.opened;
+  await s.call("Page.enable");
+  if (url) {
+    const loaded = s.once("Page.loadEventFired", LOAD_TIMEOUT);
+    const nav = await s.call("Page.navigate", { url });
+    if (nav.errorText) fail(`${url}: ${nav.errorText}`);
+    if (!(await loaded)) process.stderr.write(`browser-screenshot: ${url} did not finish loading in ${LOAD_TIMEOUT / 1000} s\n`);
+    await new Promise((r) => setTimeout(r, SETTLE));
+  }
+  const params = { format: "png" };
+  if (full) {
+    const m = await s.call("Page.getLayoutMetrics");
+    const size = m.cssContentSize || m.contentSize;
+    params.captureBeyondViewport = true;
+    params.clip = { x: 0, y: 0, width: size.width, height: size.height, scale: 1 };
+  }
+  const shot = await s.call("Page.captureScreenshot", params);
+  fs.writeFileSync(out, Buffer.from(shot.data, "base64"));
+  const where = await s.call("Runtime.evaluate", { expression: "[location.href, document.title]", returnByValue: true });
+  const [href, title] = where.result.value || [target.url, target.title];
+  console.log(JSON.stringify({ path: out, url: href, title }));
+  s.close();
+  if (url) await json(`/json/close/${target.id}`).catch(() => {});
+}
+
+main().catch((e) => fail(e.message));

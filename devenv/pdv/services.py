@@ -26,7 +26,7 @@ from .shell import DockerShell, Shell
 # Names `--services` accepts; a service with modes takes one after a colon (`frontend:static`).
 KNOWN = (
     "frontend", "storybook", "exporter", "backend", "mcp", "serena",
-    "media-processor", "wasm", "plugins", "frontend-tests", "testjvm",
+    "media-processor", "wasm", "plugins", "frontend-tests", "testjvm", "browser",
 )
 
 # Short names accepted wherever a service is named.
@@ -54,6 +54,8 @@ WINDOW_TO_SERVICE = {
     "plugins": "plugins",
     "frontend-tests": "frontend-tests",
     "testjvm": "testjvm",
+    # pdv's headless Chrome (item 4E.2): agents and chrome://inspect, off by default.
+    "browser": "browser",
     # The frontend in static mode: one build of the workspace's checkout, which nginx serves.
     "frontend static": "frontend",
     # The exporter in run mode: compiled once, then node alone, with no shadow-cljs JVM.
@@ -125,6 +127,9 @@ TESTJVM = ("cd ~/penpot/backend",
            "clojure -J-Dlog4j2.configurationFile=log4j2-devenv-repl.xml "
            f"-M:dev -m nrepl.cmdline --bind 127.0.0.1 --port {readiness.TESTJVM_PORT}")
 START_LINES["testjvm"] = TESTJVM
+# The headless Chrome of pdv's script (D74, D75): Chrome on 127.0.0.1:9222, its forwarder on
+# the published PDV_BROWSER_PORT, which the container's environment carries.
+START_LINES["browser"] = ("cd ~", f"{recipes.CONTAINER_BIN}/browser-start")
 # The frontend in static mode: pdv's one-off build of the workspace's checkout
 # (renderer, assets, `compile main worker`, libraries); the window ends with it.
 STATIC_FRONTEND = ("cd ~/penpot/frontend",

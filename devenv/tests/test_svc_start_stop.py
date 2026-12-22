@@ -124,6 +124,18 @@ class SvcStartTest(unittest.TestCase):
         self.assertIn("already running", out)
         self.assertFalse([a for a in r.argvs() if NEW(a)])
 
+    def test_the_browser_runs_pdvs_script_in_its_own_window(self):
+        r = base_runner(windows=windows_text((0, "backend", 1)))
+        status, out, err = self.box.run(r, "svc", "start", "--ws", "1", "browser")
+        self.assertEqual(status, 0, err)
+        self.assertIn("started browser", out)
+        self.assertTrue([a for a in r.argvs() if NEW(a) and "browser" in a])
+        sends = " ".join(part for a in r.argvs() if SEND(a) for part in a)
+        self.assertIn("/home/penpot/penpot/.devenv/bin/browser-start", sends)
+
+    def test_a_plain_start_leaves_the_browser_out(self):
+        self.assertNotIn("browser", services.PLAIN)
+
     def test_exporter_gets_a_split(self):
         wins = windows_text((0, "shell", 1))
         r = base_runner(windows=wins)

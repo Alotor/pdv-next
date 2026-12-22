@@ -132,3 +132,6 @@ class ProbedUrlTest(unittest.TestCase):
     def test_storybook_and_mcp_are_probed_on_the_containers_ports(self):
         self.assertEqual(self.curled("storybook"), ["http://127.0.0.1:3451"])
         self.assertEqual(self.curled("mcp"), ["http://127.0.0.1:4401/mcp"])
+
+    def test_the_browser_is_probed_on_chromes_own_port_whatever_the_slot(self):
+        self.assertEqual(self.curled("browser"), ["http://127.0.0.1:9222/json/version"])

@@ -44,6 +44,8 @@ def ensure_urls(inst) -> dict[str, str]:
         "mcp": f"http://localhost:{p.mcp}/mcp",
         "serena": f"http://localhost:{p.serena}",
         "media-processor": services.MEDIA_PROCESSOR_URL,
+        # What chrome://inspect takes, on the host (D75).
+        "browser": f"localhost:{inst.browser_port}",
     }
 
 
@@ -71,6 +73,12 @@ def run(ctx, args):
         return 130
     except PdvError as e:
         raise PdvError(f"[{inst.name}] {e}", e.status) from e
+
+    if "browser" in wanted and not ctx.docker.publishes(inst.container, inst.browser_port):
+        flag = "" if inst.n == 0 else f" --ws {inst.n}"
+        print(f"[{inst.name}] note: the container does not publish the browser's port {inst.browser_port} "
+              f"yet; agents in the container reach it, the host does not until "
+              f"`pdv ws start{flag} --recreate`.", file=sys.stderr)
 
     if args.json:
         payload = results[0].as_dict() if len(results) == 1 else [r.as_dict() for r in results]

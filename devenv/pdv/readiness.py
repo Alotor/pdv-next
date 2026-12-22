@@ -19,6 +19,8 @@ SERENA_HTTP = "http://127.0.0.1:14281"
 TESTJVM_PORT = 6067
 STORYBOOK_HTTP = "http://127.0.0.1:3451"
 MCP_HTTP = "http://127.0.0.1:4401/mcp"
+# The browser service's Chrome, on its own loopback port in the container (D75).
+BROWSER_HTTP = "http://127.0.0.1:9222/json/version"
 FRONTEND_BUILDS = ("main", "worker")
 STORYBOOK_BUILDS = ("storybook",)
 
@@ -254,6 +256,8 @@ def probe(name: str, shell: Shell, window: str,
         return port_probe(shell, SERENA_HTTP)
     if name == "media-processor":
         return port_probe(shell, MEDIA_PROCESSOR_HTTP)
+    if name == "browser":
+        return port_probe(shell, BROWSER_HTTP)
     if name == "testjvm":
         if tcp_up(shell, TESTJVM_PORT):
             return Probe("ready")

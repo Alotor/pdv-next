@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# pdv's `browser` service (item 4E.2, D74, D75): the image's Chrome for
+# Testing, headless, for agents nobody watches and for a look through
+# chrome://inspect. Chrome listens on 127.0.0.1:9222, where agents in the
+# container find it; browser-forward listens on $PDV_BROWSER_PORT, the port
+# pdv publishes on the host's loopback, at the same number. Before Chrome
+# starts, Caddy also serves the public port inside the container, since the
+# application builds its websockets from the public URI.
+#
+#   PDV_BROWSER_PORT      the published debugging port (9223 + 10000·N); none: no forwarder
+#   PDV_BROWSER_PROFILE   Chrome's user data folder (~/.local/share/pdv/browser)
+#   PDV_BROWSER_CACHE     where Playwright's browsers are (~/.cache/ms-playwright)
+#   PDV_BROWSER_CERT      the certificate Caddy serves (/home/selfsigned.crt)
+#   PDV_BROWSER_CADDYFILE Caddy's configuration (/home/Caddyfile)
+#   PENPOT_PUBLIC_URI     the workspace's public URI
+BIN=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+set -euo pipefail
+
+INNER_PORT=9222
+PROFILE=${PDV_BROWSER_PROFILE:-$HOME/.local/share/pdv/browser}
+CACHE=${PDV_BROWSER_CACHE:-$HOME/.cache/ms-playwright}
+CERT=${PDV_BROWSER_CERT:-/home/selfsigned.crt}
+CADDYFILE=${PDV_BROWSER_CADDYFILE:-/home/Caddyfile}
+
+chrome=$(ls -d "$CACHE"/chromium-*/chrome-linux64/chrome 2>/dev/null | sort -V | tail -n 1 || true)
+if [ -z "$chrome" ] || [ ! -x "$chrome" ]; then
+    echo "pdv: no Chrome for Testing under $CACHE/chromium-*/; the image installs it with \`playwright install chromium\`" >&2
+    exit 1
+fi
+
+# Caddy on the public port too: a copy of its file with that port added to the 3449 site.
+if [[ "${PENPOT_PUBLIC_URI:-}" =~ ^https://localhost:([0-9]+)/?$ ]] && [ "${BASH_REMATCH[1]}" != 3449 ]; then
+    public=${BASH_REMATCH[1]}
+    staged=/tmp/pdv-Caddyfile
+    sed "s/^localhost:3449 {/localhost:3449, localhost:$public {/" "$CADDYFILE" > "$staged"
+    if ! grep -q "localhost:$public" "$staged"; then
+        echo "pdv: $CADDYFILE has no \`localhost:3449 {\` site; Penpot opens at https://localhost:3449 only" >&2
+    elif ! sudo -n caddy reload --config "$staged" --adapter caddyfile >/dev/null 2>&1; then
+        echo "pdv: caddy reload failed; Penpot opens at https://localhost:3449 only" >&2
+    else
+        echo "[browser-start] Caddy also serves https://localhost:$public"
+    fi
+fi
+
+# The certificate Caddy serves, trusted by its key in this profile only.
+args=()
+if key=$(openssl x509 -in "$CERT" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform der 2>/dev/null \
+         | openssl dgst -sha256 -binary | base64) && [ ${#key} -eq 44 ]; then
+    args+=("--ignore-certificate-errors-spki-list=$key")
+else
+    echo "pdv: could not read the key of $CERT; pages there will stop on a certificate warning" >&2
+fi
+
+# A profile from another container keeps that container's lock: Chrome would refuse it.
+mkdir -p "$PROFILE"
+if ! pgrep -f -- "--user-data-dir=$PROFILE" >/dev/null 2>&1; then
+    rm -f "$PROFILE"/SingletonLock "$PROFILE"/SingletonSocket "$PROFILE"/SingletonCookie
+fi
+
+forwarder=""
+stop() {
+    [ -n "$forwarder" ] && kill "$forwarder" 2>/dev/null || true
+}
+trap stop EXIT
+trap 'exit 130' INT TERM HUP
+if [ -n "${PDV_BROWSER_PORT:-}" ]; then
+    "$BIN/browser-forward" "$PDV_BROWSER_PORT" "$INNER_PORT" &
+    forwarder=$!
+fi
+
+echo "[browser-start] $("$chrome" --version 2>/dev/null || echo chrome) on 127.0.0.1:$INNER_PORT${PDV_BROWSER_PORT:+, published on 127.0.0.1:$PDV_BROWSER_PORT}"
+"$chrome" --headless=new "--remote-debugging-port=$INNER_PORT" "--user-data-dir=$PROFILE" \
+    --no-first-run --no-default-browser-check --disable-dev-shm-usage --window-size=1440,900 \
+    "${args[@]}" about:blank
