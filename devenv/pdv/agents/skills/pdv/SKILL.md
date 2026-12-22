@@ -58,14 +58,19 @@ pdv test backend --focus backend-tests.rpc-team-test/test-create-team
 pdv test frontend --focus frontend-tests.logic.groups-test
 pdv test common
 pdv test backend                                          # the whole suite, isolated: takes minutes
+pdv test e2e --grep "text editor"                         # the frontend's Playwright suite
 ```
 
-`pdv test` is the one way to run these four modules' tests. It reuses
+`pdv test` is the one way to run these modules' tests. It reuses
 what runs: the warm test JVM for a focused backend run, the frontend's
 running shadow-cljs server for the frontend's tests. Read the exit
 status: 0 passed, 1 a test failed or none matched, 2 the build or the
 reload failed, 3 busy (another run in this checkout; `--wait` waits).
-`--json` adds the counts. The other modules of `scripts/ci` (`mcp`,
+`--json` adds the counts. `pdv test e2e` runs the frontend's Playwright
+suite against the compiled frontend (`--project`, default `default`;
+`--grep`; more after `--`); for each failed test it prints the paths of
+its expected, actual and diff images, which you can open, and the HTML
+report's address for the developer. The other modules of `scripts/ci` (`mcp`,
 `plugins`, `library`, `render-wasm`, `media-processor`) run with `pdv
 ws exec -- scripts/ci --test MODULE` from the host.
 
@@ -114,6 +119,17 @@ on the host; an agent in the container drives it with browse's tools.
 paired. Do not install or pair browse yourself: when no browser is
 connected, ask the developer to run `pdv browser`. To test a pull request
 as a user would, follow the `pr-tests` skill (also in `pdv help agents`).
+
+When nobody watches, or no developer's browser is paired, the workspace
+has a headless Chrome of its own: the `browser` service, off by default
+(`pdv svc ensure browser`; it costs 0.5 to 2 GiB). In the container it
+answers at `http://127.0.0.1:9222`, the endpoint Penpot's Playwright MCP
+entry names; open Penpot at `$PENPOT_PUBLIC_URI` there.
+
+```sh
+pdv svc browser screenshot /                 # a page on the public URI, as a PNG; prints its path
+pdv svc browser screenshot                   # the browser's open page
+```
 
 ## Something is broken
 

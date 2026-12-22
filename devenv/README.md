@@ -29,6 +29,8 @@ this repository, not in Penpot (D39).
 | `pdv/skill.py` | The skill's text, and how each client gets it: Claude's `--plugin-dir`, opencode's `instructions`, Codex's `developer_instructions`; `pdv help agents`. |
 | `pdv/browse.py` | browse in a workspace's container: the pinned version installed in the home volume, its MCP entry for the agents there, the pairing by link; the workspace's Chrome folder and the certificate key it trusts (D72, D73). |
 | `pdv/compose/browse.yml` | pdv's own compose file: browse's relay port `19990 + N` published on loopback, the same inside, with `OPENCODE_BROWSER_PORT` (D73). |
+| `pdv/compose/browser.yml` | pdv's own compose file: the `browser` service's debugging port `9223 + 10000·N` published on loopback, the same inside, in `PDV_BROWSER_PORT` (D75). |
+| `pdv/report.py` | `pdv test e2e`'s report: its folder in `.devenv/run/`, the `location` added to the container's nginx, the failed tests read from Playwright's JSON report. |
 | `pdv/slots.py` | `--ws new`: the lowest slot never used, taken under `slots.lock` with its folder and a marker until its copy is complete (section 5.8). |
 | `pdv/confirm.py` | A start's estimated memory against the host's, in one line (D30), and the developer's yes before a start `--ws new` or `pdv agent` makes. |
 | `pdv/image.py` | Whether a container or the local image is behind; the registry answer cached for 12 hours. |
@@ -51,7 +53,7 @@ this repository, not in Penpot (D39).
 | `pdv/settings.py` | The settings pdv gives the watch scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D44, D47, D53). |
 | `pdv/serve.py` | `pdv serve`: the checkout nginx serves, found and selected with pdv's copy of Penpot's `select-worktree`, built first or watched (D54, D57). |
 | `pdv/recipes.py` | Whether the branch's watch recipe is develop's, which pdv's watch scripts copy, and their install in `.devenv/bin/` (D53). |
-| `pdv/scripts/` | pdv's scripts, installed in each checkout's `.devenv/bin/`: the watches `frontend-watch` (also storybook's and the tests' builds on its server), `exporter-watch`, `exporter-run` (`exporter:run`), `backend-start` and `watch-cache`; `frontend-build` and `select-worktree` for `pdv serve`; `run-tests` for `pdv test`; `nrepl-eval`, pdv's nREPL client, which stays connected in the storybook and tests windows to print their builds' later compiles; `status-window` and `service-menu` for tmux. |
+| `pdv/scripts/` | pdv's scripts, installed in each checkout's `.devenv/bin/`: the watches `frontend-watch` (also storybook's and the tests' builds on its server), `exporter-watch`, `exporter-run` (`exporter:run`), `backend-start` and `watch-cache`; `frontend-build` and `select-worktree` for `pdv serve`; `run-tests` for `pdv test`; `nrepl-eval`, pdv's nREPL client, which stays connected in the storybook and tests windows to print their builds' later compiles; `status-window` and `service-menu` for tmux; `browser-start` and `browser-forward` for the `browser` service, `browser-screenshot` for its pictures. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 
@@ -79,7 +81,8 @@ this repository, not in Penpot (D39).
 | `pdv/commands/serve.py` | `pdv serve` |
 | `pdv/commands/wt_new.py`, `wt_list.py`, `wt_rm.py` | `pdv wt new`, `pdv wt list`, `pdv wt rm` |
 | `pdv/commands/agent.py` | `pdv agent`, starting the workspace first when it is down or new |
-| `pdv/commands/test.py` | `pdv test` |
+| `pdv/commands/test.py` | `pdv test`, `pdv test e2e` included |
+| `pdv/commands/svc_browser_screenshot.py` | `pdv svc browser screenshot` |
 | `pdv/commands/jobs.py` | `pdv jobs` |
 | `pdv/commands/report.py` | `pdv report` |
 | `pdv/commands/browser.py` | `pdv browser`: the workspace's own Chrome window, paired with browse |

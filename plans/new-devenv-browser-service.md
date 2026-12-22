@@ -64,13 +64,13 @@ runs before anything else lands (AGENTS.md).
 
 ## Checks (section 7, phase 4E)
 
-| What | How |
-|---|---|
-| The browser service renders Penpot | `pdv svc ensure browser`, `pdv svc browser screenshot <a file's URL>`: the picture shows the shapes, so WebGL2 works |
-| Each workspace has its own browser | two workspaces with the service: two ports, and an agent in each drives only its own |
-| A headless browser can be watched | `chrome://inspect` on the workspace's port shows the page live and accepts a click |
-| A failed visual test can be inspected | `pdv test e2e` with a test made to fail prints a URL; the page shows expected, actual and diff, the video and the trace, in a browser that does not trust the certificate |
-| Starts are unchanged | the parity harness passes on a slot; `./manage.sh run-devenv` never adds the file |
+| What | How | State |
+|---|---|---|
+| The browser service renders Penpot | `pdv svc ensure browser`, `pdv svc browser screenshot <a file's URL>`: the picture shows the shapes, so WebGL2 works | live on ws5, 2026-12-22: a draft with a rectangle drawn in the service's browser; the screenshot shows it, with "WebGL rendering" |
+| Each workspace has its own browser | two workspaces with the service: two ports, and an agent in each drives only its own | open; the ports differ by construction (`9223 + 10000·N`) |
+| A headless browser can be watched | `chrome://inspect` on the workspace's port shows the page live and accepts a click | through the service on ws5: `/json/version` on the host's 59223 with links on that port, and the suite's `browser` step; `chrome://inspect` itself was seen in spike 0.25, through the same forward |
+| A failed visual test can be inspected | `pdv test e2e` with a test made to fail prints a URL; the page shows expected, actual and diff, the video and the trace, in a browser that does not trust the certificate | live on ws5: exit 1, the three images, video and trace printed with host paths; the trace viewer at the printed address worked in a host Chrome with no certificate trust |
+| Starts are unchanged | the parity harness passes on a slot; `./manage.sh run-devenv` never adds the file | `devenv-parity check --cmd pdv --ws 5` passes with no configuration |
 
 ## Migration and rollback
 

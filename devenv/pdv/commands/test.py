@@ -239,8 +239,7 @@ COMMAND = Command(
     path=("test",),
     summary="run a module's tests in the workspace",
     description="Run the tests of backend, frontend, common or exporter, or the e2e suite, in the\n"
-                "workspace's container,\n"
-                "reusing what runs there:\n\n"
+                "workspace's container, reusing what runs there:\n\n"
                 "  backend   --focus runs in a warm test JVM (backend/scripts/test-repl), after it\n"
                 "            reloads what changed; the whole suite runs under scripts/run-isolated,\n"
                 "            with a private PostgreSQL and Valkey\n"

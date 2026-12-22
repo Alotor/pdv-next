@@ -561,6 +561,50 @@ def step_browse(s):
     return f"port {port} published; relay answers, {status['browse']['state']}"
 
 
+def step_browser(s):
+    """The browser service: ready, its port on the host's loopback, a screenshot of Penpot, nothing left after stop."""
+    port = 9223 + 10000 * s.n
+    s.ws("svc", "ensure", "browser", timeout=300)
+    r = run(["docker", "port", s.container, f"{port}/tcp"])
+    expect(r.returncode == 0 and r.stdout.strip().splitlines() == [f"127.0.0.1:{port}"],
+           f"debugging port {port} published as {r.stdout.strip()!r}")
+    code, body = fetch(f"http://127.0.0.1:{port}/json/version")
+    expect(code == 200 and f"ws://127.0.0.1:{port}/devtools/browser/" in body,
+           f"/json/version on the host answered {code}: {body[:200]}")
+    shot = json.loads(s.ws("svc", "browser", "screenshot", "/", "--json", timeout=180).stdout)
+    png = Path(shot["path"])
+    expect(png.is_file() and png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and png.stat().st_size > 5000,
+           f"no picture at {png}")
+    expect("Penpot" in (shot.get("title") or ""), f"the page's title: {shot.get('title')!r}")
+    s.ws("svc", "stop", "browser", timeout=60)
+    # Chrome takes a moment to exit; the bracket keeps pgrep from matching its own shell.
+    end = time.time() + 15
+    while (left := s.sh("pgrep -x chrome; pgrep -f '[b]rowser-forward'", check=False).stdout.split()) \
+            and time.time() < end:
+        time.sleep(1)
+    expect(not left, f"processes left 15 s after the stop: {left}")
+    return f"port {port}, {png.name} ({png.stat().st_size // 1024} KiB, {shot.get('title')})"
+
+
+# A short test of the default project, on develop since 2025.
+E2E_GREP = "User is redirected to the login page when logged out"
+
+
+def step_e2e(s):
+    """pdv test e2e runs one Playwright test against the compiled frontend; the report answers over HTTP."""
+    r = s.ws("test", "e2e", "--grep", E2E_GREP, "--json", check=False, timeout=1200)
+    try:
+        result = json.loads(r.stdout)
+    except ValueError:
+        raise Fail(f"test e2e --json printed no JSON (exit {r.returncode}):\n{tail(r.stderr)}")
+    expect(r.returncode == 0 and result.get("passed") == 1 and not result.get("failures"),
+           f"exit {r.returncode}: {json.dumps(result)[:400]}\n{tail(r.stderr)}")
+    expect(result["report"] == f"http://localhost:{s.host_port(3450)}/playwright-report/", result["report"])
+    code, body = fetch(result["report"])
+    expect(code == 200 and "Playwright" in body, f"{result['report']} answered {code}")
+    return f"{result['seconds']}s, report {result['report']}"
+
+
 def step_parity(s):
     """The parity harness passes, plain and agentic (it removes the container)."""
     if (os.environ.get("DEVENV_TAG") or "latest") != "latest":
@@ -615,6 +659,8 @@ STEPS = [
     ("agent", step_agent, ["start"]),
     ("jobs", step_jobs, ["ready"]),
     ("browse", step_browse, ["start"]),
+    ("browser", step_browser, ["ready"]),
+    ("e2e", step_e2e, ["ready"]),
     ("parity", step_parity, []),
     ("stop", step_stop, []),
     ("drop", step_drop, ["stop"]),

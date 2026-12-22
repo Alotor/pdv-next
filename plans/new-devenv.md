@@ -3979,8 +3979,16 @@ in the container driving the window (it needs the agent's credentials
 there), a pull request's suite run with the `pr-tests` skill, and two
 workspaces through `pdv browser` at once (the spike showed two profiles
 and two relays working together). Spikes 0.24 to 0.26 answered yes
-(D74); 4E.2 to 4E.4 have their execution plan,
-`new-devenv-browser-service.md` (D75).
+(D74). 4E.2 to 4E.4 are in pdv, after the plan
+`new-devenv-browser-service.md` (D75): every start publishes the
+browser's debugging port, `pdv svc ensure browser` starts the headless
+Chrome, `pdv agent` points a host agent's Playwright at it,
+`pdv svc browser screenshot` takes its picture, and `pdv test e2e` runs
+the Playwright suite with its report served at `/playwright-report/`.
+Live on ws5 (2026-12-22): a drawn shape in the screenshot, a failed
+visual test with its images and a working trace viewer, and the system
+suite's `browser` and `e2e` steps. Open: two workspaces' browsers at
+once with an agent in each.
 
 #### 4F — Deeper frontend work (spikes)
 
