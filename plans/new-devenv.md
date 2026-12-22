@@ -3862,12 +3862,26 @@ left is `new-devenv-config.md` (D76).
 | What shipped | Where | Still open for the full item |
 |---|---|---|
 | Shipped profiles `full` / `frontend` / `backend` / `agent`; `pdv profiles list`; `ws start --profile` / `--with` / `--without` (service lists only); the `backend` profile runs `frontend:static` (D60) | this branch | — |
-| `[defaults] profile` or `services` and `[profile.NAME] services` in `~/.config/pdv/config.toml`; custom profiles in `profiles list`; default profile or list on plain `ws start` | this branch | `[agents] default_profile`; unknown tables refused (D76) |
+| `[defaults] profile` or `services` and `[profile.NAME] services` in `~/.config/pdv/config.toml`; custom profiles in `profiles list`; default profile or list on plain `ws start` | this branch | — |
 | 4B.6: the workspace from the current directory (the launcher finds the checkout, a wsN copy is wsN) | this branch | — |
 | `[container] workdir` / `opencode_config`; `[ws.N] profile` / `services`; `pdv config [--ws N] [--json]` | this branch | — |
-| `flags` in `[defaults]` / `[profile.*]` / `[ws.N]` (joined); `config.js` managed rewrite + `.bak`; `.devenv/config.env` written at `ws start` | this branch | settings re-read at a service start; the configured flags after `_env`'s; `enable-mcp` at `svc ensure mcp` (D76) |
+| `flags` in `[defaults]` / `[profile.*]` / `[ws.N]` (joined); `config.js` managed rewrite + `.bak`; `.devenv/config.env` written at `ws start` | this branch | — |
 | `[frontend]` / `[backend]` / `[exporter]` / `[tests]` heaps and `clean_cache`; `[ws.N]` / `[profile.*]` overrides; session + `config.env` | this branch | `[serena] lsp_heap` left for later; modes stay in the service list (D76) |
 | `[container] memory` (docker update; warn on rootless) and `bind` (publish ports on that address) | this branch | — |
+
+**Where it stands** (D76). Every item of 4B is in pdv, after the plan
+`new-devenv-config.md`. Unknown tables and keys stop pdv;
+`[defaults] services` and `[agents] default_profile` are read; a service
+started from the host reads the file again, so a heap or flag changed
+there reaches `pdv svc restart`; the backend takes the configured flags
+after `_env`'s, each flag's last word alone; `svc ensure mcp` adds
+`enable-mcp` to `config.js` and every rewrite says to reload; extra
+mounts come from `--mount` and the `mounts` keys. Live on ws5
+(2026-12-22): `disable-backend-asserts` left `*assert*` false, a heap
+changed in the file reached a restart, a read-only mount refused a
+write, `--recreate` kept `--mount`; the system suite's `config` step
+passes, and the suite now runs with an empty configuration of its own.
+Left for later: the `[serena]` keys, `[backend] db_pool`.
 
 **Done when**
 

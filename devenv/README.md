@@ -37,7 +37,9 @@ this repository, not in Penpot (D39).
 | `pdv/config.py` | The developer's `~/.config/pdv/config.toml`: profiles, flags, `[container]`, `[ws.N]`, and resolve for `pdv config`. |
 | `pdv/profiles.py` | Shipped service profiles for `ws start --profile`. |
 | `pdv/config_js.py` | `config.js`: write when missing, or managed rewrite when flags are configured. |
-| `pdv/config_env.py` | `<workspace>/.devenv/config.env`, written atomically at `ws start`. |
+| `pdv/config_env.py` | `<workspace>/.devenv/config.env`, written atomically at `ws start`, and again by a service start that finds the developer's file changed (`refresh.py`). |
+| `pdv/refresh.py` | A service started from the host reads `config.toml` again with the start's recorded options and environment: `config.env`, tmux's environment and `config.js` follow; the mcp service brings `enable-mcp` (D76). |
+| `pdv/mounts.py` | Extra host directories, `--mount` and `mounts`: parsed, checked, written to `.devenv/run/mounts.yml`, which labels the container with them (D63). |
 | `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
 | `pdv/services.py` | The services: their names, windows, start lines and needs; each start's windows, opened by pdv itself, with pdv's watch scripts when the recipe allows (D52, D53); and the start, stop, status and ensure behind `pdv svc`. |
@@ -49,11 +51,11 @@ this repository, not in Penpot (D39).
 | `pdv/remote_backend.py` | `--backend-uri`: the container's nginx rewritten to send the API to a deployed backend. |
 | `pdv/workspaces.py` | The rows of `pdv ws list` and `pdv status`, one per workspace container or slot; `status`'s with no checkout, each workspace's ports from its own. |
 | `pdv/worktrees.py` | A checkout's worktrees, in its `.worktrees/` (D55, D57): the layout, the git version checks on both sides, the ignore rule, what a new worktree links and copies from the checkout, the rows of `pdv wt list`. |
-| `pdv/last_start.py` | The options a workspace's container was started with, which a start that finds the container still there reuses. |
+| `pdv/last_start.py` | The options a workspace's container was started with, which a start that finds the container still there reuses, and the environment it read, for `refresh.py`. |
 | `pdv/settings.py` | The settings pdv gives the watch scripts, unless the caller set them: heap limits, the exporter's collector, the watch's install, the kept compile caches (D42, D44, D47, D53). |
 | `pdv/serve.py` | `pdv serve`: the checkout nginx serves, found and selected with pdv's copy of Penpot's `select-worktree`, built first or watched (D54, D57). |
 | `pdv/recipes.py` | Whether the branch's watch recipe is develop's, which pdv's watch scripts copy, and their install in `.devenv/bin/` (D53). |
-| `pdv/scripts/` | pdv's scripts, installed in each checkout's `.devenv/bin/`: the watches `frontend-watch` (also storybook's and the tests' builds on its server), `exporter-watch`, `exporter-run` (`exporter:run`), `backend-start` and `watch-cache`; `frontend-build` and `select-worktree` for `pdv serve`; `run-tests` for `pdv test`; `nrepl-eval`, pdv's nREPL client, which stays connected in the storybook and tests windows to print their builds' later compiles; `status-window` and `service-menu` for tmux; `browser-start` and `browser-forward` for the `browser` service, `browser-screenshot` for its pictures. |
+| `pdv/scripts/` | pdv's scripts, installed in each checkout's `.devenv/bin/`: the watches `frontend-watch` (also storybook's and the tests' builds on its server), `exporter-watch`, `exporter-run` (`exporter:run`), `backend-start` (develop's `start-dev` with the configured flags after `_env`'s, D76) and `watch-cache`; `frontend-build` and `select-worktree` for `pdv serve`; `run-tests` for `pdv test`; `nrepl-eval`, pdv's nREPL client, which stays connected in the storybook and tests windows to print their builds' later compiles; `status-window` and `service-menu` for tmux; `browser-start` and `browser-forward` for the `browser` service, `browser-screenshot` for its pictures. |
 | `pdv/commands/` | One module per command, found by themselves. |
 | `tests/` | Unit tests. `tests/fake.py` has a fake runner and a sandbox checkout for testing commands without Docker; `tests/record-manage-sh` records manage.sh's compose calls into `tests/fixtures/`. |
 

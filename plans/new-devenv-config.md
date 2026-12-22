@@ -96,16 +96,21 @@ The suite's `config` step runs with a configuration file of its own
 | The keys match the flags | first cuts, unit tests | done |
 | No config means no change | first cuts; C5's parity check | done; C5 keeps it |
 | The file serves every checkout | the launcher's `[pdv] repo`, `test_context.py` | done |
-| The config file drives the settings | C2, the suite's step 5 | open |
-| Mistakes are caught | C1 | open: tables |
-| Flags follow the configuration | C3, C4, the suite's step 4 | open: the backend's order |
+| The config file drives the settings | C2, the suite's step 5 | done (2026-12-22) |
+| Mistakes are caught | C1 | done |
+| Flags follow the configuration | C3, C4, the suite's step 4 | done (2026-12-22) |
 | A hand-written `config.js` survives | first cuts, unit tests | done |
 | The shipped profiles run | `test_profiles.py` | done |
 | The workspace follows the directory | 4B.6, `test_context.py` | done |
 | Container settings apply | first cuts | done |
-| Extra directories are mounted | C5, the suite's step 3 | open |
-| A mount change is not lost | C5 | open |
-| Mount mistakes are caught | C5 | open |
+| Extra directories are mounted | C5, the suite's step 3 | done (2026-12-22) |
+| A mount change is not lost | C5 | done: the `--recreate` note, live on ws5 |
+| Mount mistakes are caught | C5 | done |
+
+Found on the way: the backend reads `PENPOT_FLAGS` into a set, so
+`backend-start` keeps each flag's last word alone (C3, D76). The
+system suite runs pdv with an empty configuration of its own, since a
+developer's `[defaults] services` changes what a plain start opens.
 
 ## Migration and rollback
 

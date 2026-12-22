@@ -37,13 +37,14 @@ pdv ws list                  # every workspace, with its services
 pdv status                   # the machine at a glance, from any directory
 ```
 
-Phase 4B's first cuts add shipped profiles and the developer's file:
+Phase 4B adds shipped profiles and the developer's file:
 
 ```
 pdv profiles list
 pdv config --ws 1             # resolved settings and where each came from
 pdv ws start --profile frontend
 pdv ws start --profile agent --with serena --without mcp
+pdv ws start --mount ~/notes  # also mounts ~/notes at ~/mnt/notes in the container
 ```
 
 In `~/.config/pdv/config.toml`:
@@ -67,11 +68,16 @@ workdir = "~/work"            # like --workdir (ws0)
 opencode_config = "~/oc"      # like --opencode-config
 memory = "7g"                 # container ceiling (needs --recreate to change)
 bind = "127.0.0.1"            # publish ports on loopback only
+mounts = ["~/notes", "~/data:/data:ro"]   # HOST[:CONTAINER][:ro], like --mount; ~/mnt/<name> by default
+
+[agents]
+default_profile = "backend"   # the profile `pdv agent --ws new` starts with (default: agent)
 
 [ws.1]
 profile = "agent"             # overrides [defaults] for that workspace
 flags = ["disable-login-with-ldap"]   # joined after [defaults] / profile
 frontend.shadow_heap = "2g"   # per-workspace heap override
+container.mounts = ["~/ws1-data"]     # joined after [container] mounts; a profile may set them too
 
 [ws.3]
 services = ["frontend:static", "backend:remote"]   # against [defaults] backend_uri
@@ -88,7 +94,18 @@ heap = "1536m"                # -Xmx of every test JVM
 max_parallel = 2              # test JVMs at once in a container
 ```
 
-`pdv ws start` writes the resolved flags into `config.js` and heaps / flags into `.devenv/config.env`.
+A table or key pdv does not know is an error that names the file and the key.
+`pdv ws start` writes the resolved flags into `config.js` and heaps / flags
+into `.devenv/config.env`. A later `pdv svc start`, `restart` or `ensure`
+from the host reads the file again and names what changed: a new heap or
+flag reaches the service it starts, without a new `ws start`
+(D76). The backend gets the flags after `_env`'s own, so a
+`disable-backend-asserts` turns its asserts off. A changed `config.js`
+needs a reload of open tabs, which pdv says; the web worker never reads
+`config.js`, so `google-fonts-provider`, `render-wasm-dpr` and
+`render-wasm-info` keep Penpot's defaults there (spike 0.30). The
+container's own settings (`memory`, `bind`, `mounts`) apply at `ws start`,
+and with `--recreate` once it exists.
 
 ## Layout
 
@@ -283,7 +300,7 @@ workspace: a worktree runs its workspace's backend.
 | `pdv image pull` | Fetches the devenv image, and names the workspaces whose containers still run an older one. |
 | `pdv image build [--tag TAG] [--push]` | Builds the devenv image from `docker/devenv/`; `--push` builds both platforms and pushes it. |
 | `pdv profiles list [--json]` | The shipped service profiles for `ws start --profile` (`full`, `frontend`, `backend`, `agent`), with services and a rough memory estimate; `backend` runs `frontend:static`. |
-| `pdv config [--ws N] [--json]` | The resolved settings for a workspace and where each came from (`~/.config/pdv/config.toml`). |
+| `pdv config [--ws N] [--json]` | The resolved settings for a workspace and where each came from (`~/.config/pdv/config.toml`), the extra mounts and `[agents] default_profile` included. |
 | `pdv help [COMMAND]` | The help of pdv or of any command. |
 
 From `manage.sh`, each devenv command has its pdv one; the release
@@ -319,11 +336,12 @@ builds stay in `manage.sh`:
 | `--serena-context CTX` | Serena's context (default `desktop-app`) |
 | `--opencode-config DIR` | mounts DIR as the container's opencode configuration |
 | `--workdir DIR` | ws0 only: mounts DIR at `~/workdir`; DIR/penpot must be the checkout pdv acts on |
+| `--mount HOST[:CONTAINER][:ro]` | also mounts a host directory, at `~/mnt/<name>` unless CONTAINER says where (relative to `/home/penpot`); repeatable, joined after `mounts` in `config.toml`; not on or under `~/penpot`, `~/workdir` or `~/.config/opencode`. Applied when the container is created: a running one whose mounts differ is told to use `--recreate` (D63) |
 | `--gpu` | gives the container the host's NVIDIA GPU |
 | `--git-user-name`, `--git-user-email` | git identity inside the container (default: the host's) |
 | `-e KEY=VAL` | a variable for the session; repeatable |
 | `--fresh` | takes only this start's options, none of those the container was started with |
-| `--recreate` | removes the container first, running or not; volumes are kept, and so are the options it was started with (`--services`, `--no-services`, `--profile`, `--with`, `--without`, `--agentic`, `--backend-uri`, `--workdir`, `--opencode-config`, `--gpu`, `--serena-context`, `-e`) unless given again |
+| `--recreate` | removes the container first, running or not; volumes are kept, and so are the options it was started with (`--services`, `--no-services`, `--profile`, `--with`, `--without`, `--agentic`, `--backend-uri`, `--workdir`, `--opencode-config`, `--gpu`, `--mount`, `--serena-context`, `-e`) unless given again |
 | `--clean`, `--no-clean` | clears the compile caches (the frontend's and the exporter's shadow-cljs caches, the renderer's build), or keeps them, for the windows this start opens; a later `svc start`, `restart` or `ensure` goes back to the session's mode. Without either, pdv keeps them unless a dependency file changed |
 
 The services are:

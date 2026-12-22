@@ -16,6 +16,9 @@ use a slot nobody is using; a running one is refused without --replace. The
 volumes and images are kept. CHECKOUT is the slot's checkout (`pdv ws
 link` makes a slot of any checkout); the suite writes only in its .devenv/
 and its .worktrees/, and removes what it made. DEVENV_TAG picks the image.
+pdv runs with an empty configuration folder of the suite's own
+(XDG_CONFIG_HOME), so the developer's ~/.config/pdv/config.toml does not
+change what a plain start opens; the `config` step writes its own file.
 
 Each step prints ok, FAIL with the reason, or skip with the reason; a step
 whose prerequisite failed is skipped. Exit status: 0 when no step failed,
@@ -605,6 +608,59 @@ def step_e2e(s):
     return f"{result['seconds']}s, report {result['report']}"
 
 
+def step_config(s):
+    """The developer's file drives a start and a later restart: flags, a heap, a read-only mount (D76, D63)."""
+    xdg = s.home / "xdg-config"
+    (xdg / "pdv").mkdir(parents=True, exist_ok=True)
+    shared = s.home / "config-mount"
+    shared.mkdir(exist_ok=True)
+    (shared / "seen.txt").write_text("from the host\n")
+    path = xdg / "pdv" / "config.toml"
+
+    def write(heap):
+        path.write_text(f'[ws.{s.n}]\nflags = ["disable-backend-asserts", "disable-onboarding"]\n'
+                        f'backend.heap = "{heap}"\ncontainer.mounts = ["{shared}:mnt/pdv-system:ro"]\n')
+
+    env = {"XDG_CONFIG_HOME": str(xdg)}
+    write("1536m")
+    r = s.ws("config", "--json", env=env)
+    found = json.loads(r.stdout)
+    expect(found["backend.heap"] == {"value": "1536m", "source": f"config [ws.{s.n}]"}, found["backend.heap"])
+    expect([m["source"] for m in found["container.mounts"]] == [f"config [ws.{s.n}]"], found["container.mounts"])
+    s.ws("ws", "start", "--recreate", "--fresh", "--services", "frontend:static,backend", env=env, timeout=900)
+    s.ws("svc", "ensure", "backend", "--timeout", "900", env=env, timeout=1000)
+
+    mounted = s.sh("cat ~/mnt/pdv-system/seen.txt; touch ~/mnt/pdv-system/no 2>&1; true").stdout
+    expect("from the host" in mounted and "Read-only" in mounted, f"the read-only mount: {mounted!r}")
+
+    def backend(expr, want, what):
+        end = time.time() + 120
+        out = ""
+        while time.time() < end:
+            out = s.sh(f"/home/penpot/penpot/.devenv/bin/nrepl-eval 6064 '{expr}'", check=False).stdout.strip()
+            if out.splitlines() and out.splitlines()[-1] == want:
+                return
+            time.sleep(3)
+        raise Fail(f"{what}: {out[-300:]!r}")
+
+    def heap():
+        return s.sh("for p in $(pgrep -f app.main); do tr '\\0' '\\n' < /proc/$p/environ | "
+                    "grep '^JDK_JAVA_OPTIONS='; done | sort -u", user="root").stdout
+
+    backend("[(contains? app.config/flags :backend-asserts) *assert*]", "[false false]",
+            "disable-backend-asserts did not reach the backend")
+    expect("-Xmx1536m" in heap(), f"backend heap: {heap()!r}")
+    js = s.sh("cat ~/penpot/frontend/resources/public/js/config.js").stdout
+    expect("disable-backend-asserts disable-onboarding" in js and "pdv:managed" in js, f"config.js: {js!r}")
+
+    write("1g")
+    r = s.ws("svc", "restart", "backend", env=env, timeout=600)
+    expect("PENPOT_DEVENV_BACKEND_HEAP: 1536m -> 1g" in r.stdout, f"svc restart said:\n{tail(r.stdout)}")
+    s.ws("svc", "ensure", "backend", "--timeout", "900", env=env, timeout=1000)
+    expect("-Xmx1g" in heap(), f"backend heap after the restart: {heap()!r}")
+    return "flags, heap and mount from config.toml; the heap changed with svc restart"
+
+
 def step_parity(s):
     """The parity harness passes, plain and agentic (it removes the container)."""
     if (os.environ.get("DEVENV_TAG") or "latest") != "latest":
@@ -661,6 +717,7 @@ STEPS = [
     ("browse", step_browse, ["start"]),
     ("browser", step_browser, ["ready"]),
     ("e2e", step_e2e, ["ready"]),
+    ("config", step_config, ["start"]),
     ("parity", step_parity, []),
     ("stop", step_stop, []),
     ("drop", step_drop, ["stop"]),
@@ -699,6 +756,9 @@ def main(argv):
         skip |= {"stop", "drop"}
 
     s = System(args)
+    # The developer's own file would change what the steps expect (D76).
+    (s.home / "xdg-empty").mkdir(exist_ok=True)
+    os.environ["XDG_CONFIG_HOME"] = str(s.home / "xdg-empty")
     if not (s.repo / "manage.sh").is_file():
         raise Usage(f"{s.repo} is not a Penpot checkout")
     if s.state() == "running" and not args.replace:

@@ -50,6 +50,12 @@ since a service started: restart it to take them.
 A change a reload cannot reach (a new dependency, a config value read at
 start, a component of `app.system`) needs `pdv svc restart backend`.
 
+Penpot's flags and the heaps come from the developer's
+`~/.config/pdv/config.toml`; `pdv config` shows them and where each came
+from. A `config.js` line ending in `// pdv:managed` is pdv's: do not edit
+it. The backend takes new flags at `pdv svc restart backend`; the page
+takes them at a reload, after pdv says `config.js` changed.
+
 ## Tests
 
 ```sh
