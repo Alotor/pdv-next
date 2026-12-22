@@ -2272,11 +2272,15 @@ two branches to compare.
    the shared database when its backend starts. Every other workspace then
    runs older code against the newer schema, and switching back does not
    undo it.
-2. **File data versions.** Code refuses to open a file whose data version
-   is newer than its own (`check-version!` in
-   `backend/src/app/rpc/commands/files.clj` raises
-   `file-version-not-supported`). So a file saved from a branch that bumps
-   the version can become unreadable from every other workspace.
+2. **Files rewritten by older code.** A file saved from a branch with
+   a newer version, or a newer named data migration, is opened by every
+   other workspace's code, migrated in memory to what that code knows
+   and, for a newer version, written back at the older version: `get-file`
+   migrates before `check-version!` looks, so the lockout that check was
+   meant to give never happens (spike 0.23, D77). The file stays marked
+   with the newer migrations, so the newer branch does not run them
+   again on data the older code may have changed. Versions have stayed
+   at 67 since January 2025; data changes are now named migrations.
 3. **Destructive work.** An agent that seeds, bulk-edits or deletes data
    to test something does it to everyone's data.
 4. **Clean-ups with branch code.** The nightly tasks run against the
@@ -2386,8 +2390,8 @@ new name, and switches the workspace to the copy. It is the setting for
 a branch that changes the schema or the file format: the migration runs
 on the copy, `db verify` checks the files, and `--db` with the old name
 goes back to data the migration never touched. It is the harder one to
-make safe, so it waits until `own` has shipped and spike 0.23 has
-answered.
+make safe, so it waits until `own` has shipped. Spike 0.23 tried
+the method and the first check by hand (D77).
 
 - **Clone method.** `pg_dump` piped into the new database works while
   other backends are connected, and takes seconds at this size. (A
@@ -3903,7 +3907,7 @@ Left for later: the `[serena]` keys, `[backend] db_pool`.
 
 #### 4C — Databases of their own
 
-Needs phase 3. Spike 0.23 first.
+Needs phase 3. Spike 0.23 first; answered (D77).
 
 | # | Change |
 |---|---|
@@ -3919,14 +3923,14 @@ Needs phase 3. Spike 0.23 first.
 |---|---|
 | An empty database is usable | after `--db own`: log in with the seeded user, and the token in `.devenv/agent.json` works against the API, from the host and from the container |
 | A named database sits beside `own` | `--db ws2_scratch` on a ws2 that has its own: both exist; `db status` lists `penpot_ws2` as unused; `--db own` returns to it unchanged |
-| `db verify` judges files | on a database with a file saved by a newer branch, run from an older one: that file fails, the others pass, the exit code is 3 |
+| `db verify` judges files | on a database with a file whose data this branch's schema refuses (one spoiled on purpose, as in spike 0.23): that file fails with its schema path, the others pass, the exit code is 3; a second run gives the same verdicts, and a file at a newer version keeps it |
 | `psql` reaches it | `scripts/psql --ws 2` opens `penpot_ws2` |
 | Sessions do not collide | logged in to ws0 and to a ws2 with its own database at once, by the decided means: both reload logged in; logging out of one leaves the other logged in |
 | Data is never dropped by accident | `pdv ws stop` keeps the database and the bucket; only `db reset` empties them and `db drop` removes them; `db drop` refuses a database in use and `db reset` refuses `shared` |
 | Migrations stay where they ran | a migration applied in ws2's database is absent from the shared one |
 
-`db clone` comes after, once spike 0.23's answers give it its checks
-(section 5.14).
+`db clone` comes after `own`, with the checks spike 0.23 tried by hand
+(section 5.14, D77).
 
 #### 4D — Disk and git
 
@@ -4261,7 +4265,7 @@ devenv image, and stays on the reference and rootless machines.
 | Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |
 | Workspace copies | `.git` and the working files with uncommitted and untracked ones, never git-ignored files: a copy starts cold. `pdv ws start` returns once the session exists, `--wait` for readiness; it warns, and starts, when memory looks short (D30). |
-| Databases | Shared by default, as today. `own` (empty, `penpot_wsN`) or a database named by the developer, each with its own bucket, as opt-in. A copy of the current data (`db clone`) comes after, once its checks are designed. Nothing is dropped without `db reset` or `db drop`; unused databases are listed. |
+| Databases | Shared by default, as today. `own` (empty, `penpot_wsN`) or a database named by the developer, each with its own bucket, as opt-in. The database and bucket are chosen by `PENPOT_DATABASE_URI` and `PENPOT_OBJECTS_STORAGE_S3_BUCKET` alone; the seed runs over the backend's nREPL (spike 0.23, D77). A copy of the current data (`db clone`) comes after `own`: dump, then bucket copy, then a check that every live storage row's object is in the copy (spike 0.23). Nothing is dropped without `db reset` or `db drop`; unused databases are listed. |
 | Seeding | The default seed, an owner and an agent with a token, over the backend's nREPL, from `ref/pdv`'s `seed.clj`; the credentials in `.devenv/agent.json`. `db verify` opens every file with the branch's code. Seed sets from a repository of `.penpot` files are deferred: a changed set warns, and `force_db_reset` in the set asks for the rebuild. |
 | Admin console | Off in the devenv backend by default, as in the frontend; `enable-admin-console` turns it on (item 1.27, landed in Penpot). |
 | Warm test JVM | Penpot's `backend/scripts/test-repl` (pull request #12808) is the base of the `testjvm` service. `ref/pdv`'s kaocha selection, exit statuses, restart check and idle exit go into it (item 4A.2, D14). |
@@ -4709,6 +4713,28 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   read in the worker's code: `google-fonts-provider`, `render-wasm-dpr`
   and `render-wasm-info`. The production image is the same; the fix
   would be Penpot's.
+- **0.23: yes for a database of its own and for a proven copy; no
+  lockout, older code rewrites the file instead** (2026-12-22, D77;
+  `measurements/2026-12-22/spike-0.23/`). On ws5, `PENPOT_DATABASE_URI`
+  and `PENPOT_OBJECTS_STORAGE_S3_BUCKET` set in `_env.local` were all it
+  took: the backend applied its 181 migrations to an empty `penpot_ws5`,
+  left a `devenv_meta` table alone, and `setup_s3_bucket` made the
+  bucket. A seed cut down from `ref/pdv`'s, over the backend's nREPL,
+  made an owner, a team and an agent user whose token works from the
+  host and from the container; a second run changed nothing but the
+  token. A file set to version 68 opened from develop with no error and
+  was stored again at 67: `get-file` migrates, and saves, before
+  `check-version!` runs. A file with an unknown named migration opened
+  too, and kept the name. `db verify`'s read-only open left version 68
+  in place, and a file broken on purpose failed on two runs in a row
+  with its schema path. The copy: `pg_dump` into a new database while
+  the storage clean-up ran on the source, then `aws s3 sync`, then the
+  check of every live storage row's object; it passed, and failed with
+  exit 3 when an object was removed between the dump and the bucket
+  copy. The backend ran on the copy and served the image byte for byte;
+  a migration made to fail stopped it, and the migration transaction left
+  the copy as it was. The source came back unchanged. At today's shared
+  size (31 MB of dump) `pg_dump` takes 0.4 s.
 
 **Before phase 3**
 

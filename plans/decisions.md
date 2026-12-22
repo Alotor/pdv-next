@@ -2326,3 +2326,57 @@ keeping it last keeps what it does today.
   only Penpot can send them.
 - `[serena]` keys and `[backend] db_pool`: left for a measurement and
   for a need.
+
+## D77. Spike 0.23: a database of its own works; no version lockout; a copy can be proven
+
+Date: 2026-12-22. Where: `new-devenv.md`, sections 5.14, 7 (phase 4C),
+8 and 9 (spike 0.23); `measurements/2026-12-22/spike-0.23/`.
+
+On ws5, by hand:
+
+- **A database and bucket of their own need two variables.** With
+  `PENPOT_DATABASE_URI` and `PENPOT_OBJECTS_STORAGE_S3_BUCKET` set, the
+  backend applies its migrations to an empty database, leaves a
+  `devenv_meta` table made beforehand alone, and `_env`'s
+  `setup_s3_bucket` makes the bucket. `start-dev` sources `_env.local`
+  after the container's environment, so a backend start can set them
+  without recreating the container. Which way pdv sets them is the 4C
+  execution plan's to decide.
+- **The seed runs over the backend's nREPL** with Penpot's own
+  functions, as `ref/pdv`'s `seed.clj` does. On develop,
+  `create-access-token` takes five arguments. The token works against the
+  API from the host and from the container.
+- **No lockout: older code rewrites a newer file.** `get-file` migrates
+  a file whose version differs from the code's, saves it at the code's
+  version, and only then runs `check-version!`. A file at version 68
+  opened from develop with no error and was stored at 67. A file with an
+  unknown named migration opened and kept the name. So sharing's cost 2
+  in section 5.14 changes from "unreadable" to "rewritten by code that
+  does not know its shape", which is a reason for `own` as strong as
+  before. Versions have stayed at 67 since January 2025, and data
+  changes are named migrations.
+- **`db verify` as designed works.** The read-only open does not
+  write: a version-68 file stays at 68. A file broken on purpose fails
+  with its schema path, the same on a second run. A newer version alone
+  does not make a file fail, so the 4C check uses a file the branch's
+  schema refuses.
+- **`db clone`'s method and its first check work.** The method is
+  `pg_dump`, then the bucket copy, then a check that every live
+  `storage_object` row has its object in the copy's bucket, keyed by
+  `id->path`.
+  - The storage clean-up running during the dump did not disturb it.
+  - The check failed with exit 3 when an object was removed between
+    the dump and the copy.
+  - The backend ran on the copy and served its images.
+  - A migration made to fail stopped the backend and left nothing in
+    the copy, since the steps run in one transaction.
+  - The source was never touched.
+
+  `db clone` still waits until `own` has shipped.
+
+**Left out.**
+
+- A separate Postgres per workspace: the shared one took a database
+  of its own with no change.
+- Turning the lockout into a reason of its own: Penpot's code does not
+  refuse the file.
