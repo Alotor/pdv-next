@@ -29,12 +29,13 @@ GROUPS = {
     ("svc",): "act on the services inside a workspace",
     ("svc", "browser"): "the browser service: a headless Chrome in the container",
     ("wt",): "worktrees of a workspace's checkout, for light tasks",
+    ("db",): "the workspaces' databases: shared, their own, or named",
     ("image",): "the devenv image",
     ("profiles",): "shipped service profiles for ws start",
 }
 
 # Top-level words in the order the help lists them.
-TOP_ORDER = ["status", "ws", "svc", "wt", "test", "jobs", "report", "agent", "browser", "serve", "image", "config", "profiles"]
+TOP_ORDER = ["status", "ws", "svc", "wt", "db", "test", "jobs", "report", "agent", "browser", "serve", "image", "config", "profiles"]
 
 
 class Parser(argparse.ArgumentParser):

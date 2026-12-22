@@ -89,6 +89,19 @@ class MainTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertFalse(self.path.exists())
 
+    def test_the_nrepl_that_opens_late_is_tried_again(self):
+        late = mock.Mock(returncode=2, stdout="", stderr="no nREPL server")
+        done = mock.Mock(returncode=0, stdout=OUTPUT, stderr="")
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(db_seed, "AGENT_JSON", self.path), \
+                mock.patch.object(db_seed, "ready", return_value=True), \
+                mock.patch.object(db_seed.time, "sleep"), \
+                mock.patch.object(db_seed.subprocess, "run", side_effect=[late, late, done]) as run, \
+                mock.patch("builtins.print"):
+            self.assertEqual(db_seed.main(), 0)
+        self.assertEqual(run.call_count, 3)
+        self.assertTrue(self.path.exists())
+
     def test_nothing_without_a_database(self):
         self.env = {"PENPOT_DEVENV_DATABASE": ""}
         status, run = self.run_main()

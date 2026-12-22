@@ -90,16 +90,16 @@ def terminal(stdin, stdout) -> bool:
     return stdin.isatty() and stdout.isatty()
 
 
-def ask(question: str, yes: bool, stdin=None, stdout=None) -> None:
-    """Return when the developer, or --yes, said yes; otherwise stop with nothing started."""
+def ask(question: str, yes: bool, stdin=None, stdout=None, nothing: str = "nothing was started") -> None:
+    """Return when the developer, or --yes, said yes; otherwise stop, saying `nothing` happened."""
     stdin = stdin or sys.stdin
     stdout = stdout or sys.stdout
     print(question, file=stdout)
     if yes:
         return
     if not terminal(stdin, stdout):
-        raise PdvError("no terminal to confirm on, so nothing was started; --yes answers for a script", 1)
+        raise PdvError(f"no terminal to confirm on, so {nothing}; --yes answers for a script", 1)
     print("Continue? [y/N] ", end="", file=stdout, flush=True)
     answer = stdin.readline().strip().lower()
     if answer not in ("y", "yes"):
-        raise PdvError("nothing was started", 1)
+        raise PdvError(nothing, 1)

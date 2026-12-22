@@ -28,6 +28,7 @@ READY_URL = "http://127.0.0.1:6060/readyz"
 NREPL_PORT = "6064"
 CONTAINER_URI = "https://localhost:3449"
 WAIT_SECONDS = 1800
+NREPL_WAIT_SECONDS = 180
 
 
 def label(database: str) -> str:
@@ -69,6 +70,16 @@ def ready(deadline: float) -> bool:
     return False
 
 
+def evaluate(code: str, deadline: float):
+    """Evaluate on the backend's nREPL, which opens a moment after /readyz answers."""
+    while True:
+        r = subprocess.run([str(BIN / "nrepl-eval"), NREPL_PORT, code], capture_output=True, text=True)
+        # nrepl-eval's 2: no server yet, or it dropped the connection.
+        if r.returncode != 2 or time.monotonic() >= deadline:
+            return r
+        time.sleep(3)
+
+
 def main() -> int:
     database = os.environ.get("PENPOT_DEVENV_DATABASE", "")
     if not database or not needed(database):
@@ -82,7 +93,7 @@ def main() -> int:
     token_name = os.environ.get("PENPOT_TENANT") or "devenv"
     code = (f'(do (load-file "{BIN / "seed.clj"}") '
             f'(pdv.seed/seed! "{label(database)}" "{token_name}"))')
-    r = subprocess.run([str(BIN / "nrepl-eval"), NREPL_PORT, code], capture_output=True, text=True)
+    r = evaluate(code, time.monotonic() + NREPL_WAIT_SECONDS)
     found = parse(r.stdout)
     if r.returncode != 0 or "token" not in found:
         print(f"db-seed: the seed failed (exit {r.returncode}):\n{r.stdout}{r.stderr}", flush=True)
