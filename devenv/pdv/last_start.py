@@ -14,7 +14,7 @@ from . import services
 # The options kept: each with the value that means "not given".
 KEPT = {"services": None, "profile": None, "with_services": None, "without_services": None,
         "agentic": False, "backend_uri": None, "serena_context": None,
-        "opencode_config": None, "workdir": None, "gpu": False, "env": []}
+        "opencode_config": None, "workdir": None, "gpu": False, "env": [], "mount": []}
 # The options that select services: kept or given together, never mixed. A deployed
 # backend goes with the selection that leaves the local one out.
 SELECTION = ("services", "profile", "with_services", "without_services", "backend_uri")
@@ -100,6 +100,8 @@ def fill(args, environ: Mapping[str, str], kept: dict) -> list[str]:
             flag = "--" + key.replace("_", "-")
             if key == "env":
                 reused += [f"-e {e}" for e in kept[key]]
+            elif key == "mount":
+                reused += [f"--mount {m}" for m in kept[key]]
             else:
                 reused.append(flag if kept[key] is True else f"{flag} {kept[key]}")
     return reused

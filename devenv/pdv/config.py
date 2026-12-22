@@ -15,7 +15,9 @@ from pathlib import Path
 
 _DEFAULTS_KEYS = frozenset({"profile", "services", "flags", "backend_uri"})
 _PROFILE_KEYS = frozenset({"services", "flags", "backend_uri"})
-_CONTAINER_KEYS = frozenset({"workdir", "opencode_config", "memory", "bind"})
+_CONTAINER_KEYS = frozenset({"workdir", "opencode_config", "memory", "bind", "mounts"})
+# What [profile.NAME].container and [ws.N].container may set.
+_NESTED_CONTAINER_KEYS = frozenset({"mounts"})
 _WS_BARE_KEYS = frozenset({"profile", "services", "flags", "backend_uri"})
 _FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache"})
 _BACKEND_KEYS = frozenset({"heap"})
@@ -89,6 +91,7 @@ class ProfileOverride:
     flags: tuple[str, ...] = ()
     resources: Resources = field(default_factory=Resources)
     backend_uri: str | None = None
+    mounts: tuple = ()  # of mounts.Mount
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,7 @@ class WorkspaceOverride:
     flags: tuple[str, ...] = ()
     resources: Resources = field(default_factory=Resources)
     backend_uri: str | None = None
+    mounts: tuple = ()  # of mounts.Mount
 
 
 @dataclass(frozen=True)
@@ -117,6 +121,7 @@ class DeveloperConfig:
     workspaces: dict[int, WorkspaceOverride] = field(default_factory=dict)
     backend_uri: str | None = None  # [defaults] backend_uri
     agent_profile: str | None = None  # [agents] default_profile
+    mounts: tuple = ()  # [container] mounts, of mounts.Mount
 
     @property
     def profile_services(self) -> dict[str, tuple[str, ...]]:
@@ -152,6 +157,7 @@ class Resolved:
     opencode_config: Setting
     backend_uri: Setting = Setting(None, "none")
     agent_profile: Setting = Setting("agent", "default")
+    mounts: tuple = ()  # of mounts.Mount, each with its source
 
     def as_dict(self) -> dict:
         def row(s: Setting) -> dict:
@@ -173,6 +179,7 @@ class Resolved:
             "opencode_config": row(self.opencode_config),
             "backend_uri": row(self.backend_uri),
             "agents.default_profile": row(self.agent_profile),
+            "container.mounts": [{"value": m.text, "source": m.source} for m in self.mounts],
         }
 
 
@@ -246,6 +253,30 @@ def _require_flags(path: Path, where: str, value) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _require_mounts(path: Path, where: str, value, source: str, home: str) -> tuple:
+    from .mounts import MountError, parse
+    if not isinstance(value, list) or any(not isinstance(s, str) for s in value):
+        _error(f"{path}: {where} must be a list of strings HOST[:CONTAINER][:ro]")
+    out = []
+    for spec in value:
+        try:
+            out.append(parse(spec, source, home))
+        except MountError as e:
+            _error(f"{path}: {where}: {e}")
+    return tuple(out)
+
+
+def _nested_container(path: Path, where: str, body, source: str, home: str) -> tuple:
+    """`container.mounts` of a profile or [ws.N]: the one container key they may set."""
+    if not isinstance(body, dict):
+        _error(f"{path}: {where} must be a table")
+    unknown = sorted(set(body) - _NESTED_CONTAINER_KEYS)
+    if unknown:
+        _error(f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in {where}: {', '.join(unknown)} "
+               f"(known: {', '.join(sorted(_NESTED_CONTAINER_KEYS))}; the others are [container]'s alone)")
+    return _require_mounts(path, f"{where} mounts", body.get("mounts", []), source, home)
+
+
 def _parse_resources(path: Path, prefix: str, section: str, body: dict,
                      known: frozenset[str]) -> Resources:
     unknown = sorted(set(body) - known)
@@ -303,6 +334,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
 
     from .profiles import SHIPPED
 
+    home = environ.get("HOME") or str(Path.home())
     unknown = sorted(set(data) - _TABLES)
     if unknown:
         _error(
@@ -348,7 +380,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             # Nested resource tables under a profile, plus bare services/flags.
             bare = {k: v for k, v in body.items() if k in _PROFILE_KEYS}
             nested = {k: v for k, v in body.items() if k in _WS_NESTED}
-            unknown = sorted(set(body) - _PROFILE_KEYS - frozenset(_WS_NESTED))
+            unknown = sorted(set(body) - _PROFILE_KEYS - frozenset(_WS_NESTED) - {"container"})
             if unknown:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in "
@@ -369,15 +401,19 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                     _error(f"{path}: [profile.{name}.{section}] must be a table")
                 res = res.merge(_parse_resources(
                     path, f"[profile.{name}.{section}]", section, sub, known))
-            if svc is None and flags is None and not res.any_set() and uri is None:
-                _error(f"{path}: [profile.{name}] needs services, flags, backend_uri "
+            pmounts = ()
+            if "container" in body:
+                pmounts = _nested_container(path, f"[profile.{name}.container]", body["container"],
+                                            f"config [profile.{name}]", home)
+            if svc is None and flags is None and not res.any_set() and uri is None and not pmounts:
+                _error(f"{path}: [profile.{name}] needs services, flags, backend_uri, mounts "
                        "or a resource key")
             if svc is None and name not in SHIPPED:
                 _error(
                     f"{path}: [profile.{name}] needs a services list "
                     "(a new profile cannot omit services)")
             profile_overrides[name] = ProfileOverride(
-                services=svc, flags=flags or (), resources=res, backend_uri=uri)
+                services=svc, flags=flags or (), resources=res, backend_uri=uri, mounts=pmounts)
 
     resources = Resources()
     resources = _merge_section(path, data, "frontend", _FRONTEND_KEYS, resources)
@@ -386,6 +422,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
     resources = _merge_section(path, data, "tests", _TESTS_KEYS, resources)
 
     workdir = opencode_config = memory = bind = None
+    container_mounts: tuple = ()
     container = data.get("container")
     if container is not None:
         if not isinstance(container, dict):
@@ -404,6 +441,9 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             memory = _require_heap(path, "[container] memory", container["memory"])
         if "bind" in container:
             bind = _require_bind(path, "[container] bind", container["bind"])
+        if "mounts" in container:
+            container_mounts = _require_mounts(path, "[container] mounts", container["mounts"],
+                                               "config [container]", home)
 
     launcher = data.get("pdv")
     if launcher is not None:
@@ -442,7 +482,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             n = int(text)
             if not isinstance(body, dict):
                 _error(f"{path}: [ws.{n}] must be a table")
-            unknown = sorted(set(body) - _WS_BARE_KEYS - frozenset(_WS_NESTED))
+            unknown = sorted(set(body) - _WS_BARE_KEYS - frozenset(_WS_NESTED) - {"container"})
             if unknown:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [ws.{n}]: "
@@ -468,11 +508,16 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                     path, f"[ws.{n}.{section}]", section, sub, known))
             if prof is not None and svc is not None:
                 _error(f"{path}: [ws.{n}] cannot set both profile and services")
-            if prof is None and svc is None and not flags and not res.any_set() and uri is None:
-                _error(f"{path}: [ws.{n}] needs profile, services, flags, backend_uri "
+            wmounts = ()
+            if "container" in body:
+                wmounts = _nested_container(path, f"[ws.{n}.container]", body["container"],
+                                            f"config [ws.{n}]", home)
+            if (prof is None and svc is None and not flags and not res.any_set() and uri is None
+                    and not wmounts):
+                _error(f"{path}: [ws.{n}] needs profile, services, flags, backend_uri, mounts "
                        "or a resource key")
             workspaces[n] = WorkspaceOverride(
-                profile=prof, services=svc, flags=flags, resources=res, backend_uri=uri)
+                profile=prof, services=svc, flags=flags, resources=res, backend_uri=uri, mounts=wmounts)
 
     return DeveloperConfig(
         path=path,
@@ -488,6 +533,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
         workspaces=workspaces,
         backend_uri=default_uri,
         agent_profile=agent_profile,
+        mounts=container_mounts,
     )
 
 
@@ -561,6 +607,34 @@ def resolve_container(dev: DeveloperConfig) -> tuple[Setting, Setting]:
     else:
         bind = Setting(_DEFAULT_BIND, "default")
     return memory, bind
+
+
+def resolve_mounts(dev: DeveloperConfig, n: int = 0, *, profile_name: str | None = None,
+                   flag_specs: Sequence[str] = (), home: str | None = None) -> list:
+    """The extra mounts for wsN: [container], the profile in use, [ws.N], then the flags (D63).
+
+    Raises PdvError (status 2) for a flag pdv refuses or two mounts on one target.
+    """
+    from .command import PdvError
+    from .mounts import MountError, check_targets, parse
+
+    out = list(dev.mounts)
+    prof = dev.profile_overrides.get(profile_name) if profile_name else None
+    if prof is not None:
+        out += list(prof.mounts)
+    ws = dev.workspaces.get(n)
+    if ws is not None:
+        out += list(ws.mounts)
+    for spec in flag_specs:
+        try:
+            out.append(parse(spec, "flag", home or str(Path.home())))
+        except MountError as e:
+            raise PdvError(f"--mount {spec}: {e}", 2) from None
+    try:
+        check_targets(out)
+    except MountError as e:
+        raise PdvError(str(e), 2) from None
+    return out
 
 
 def resolve_flags(dev: DeveloperConfig, n: int, *,
@@ -789,4 +863,5 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         workdir=workdir, opencode_config=opencode,
         backend_uri=resolve_backend_uri(dev, n, profile_name=prof_name),
         agent_profile=(Setting(dev.agent_profile, "config [agents]") if dev.agent_profile
-                       else Setting("agent", "default")))
+                       else Setting("agent", "default")),
+        mounts=tuple(resolve_mounts(dev, n, profile_name=prof_name)))

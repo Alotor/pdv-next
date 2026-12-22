@@ -66,7 +66,8 @@ def infra(checkout: Path, host: Host, *args: str) -> ComposeCall:
 
 def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | None = None,
              workdir: Path | None = None, source_path: Path | None = None, gpu: bool = False,
-             nrepl: bool = False, bind: str | None = None, browse: bool = False) -> ComposeCall:
+             nrepl: bool = False, bind: str | None = None, browse: bool = False,
+             mounts_file: Path | None = None) -> ComposeCall:
     """A compose call for one instance; `source_path` replaces ws0's in workdir mode.
 
     `nrepl` publishes the backend's nREPL on loopback, with a file manage.sh
@@ -74,6 +75,7 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
     relay port and the `browser` service's debugging port with pdv's own
     files (D73, D75), which manage.sh never adds either.
     `bind` publishes the other public ports on that address (section 5.12).
+    `mounts_file` is pdv's file of the extra mounts (item 4B.7, D63).
     """
     files = ["-f", MAIN_FILE]
     extra = {}
@@ -93,6 +95,8 @@ def instance(inst: Instance, host: Host, *args: str, opencode_config: Path | Non
         extra["PDV_BROWSE_PORT"] = str(inst.browse_port)
         files += ["-f", str(BROWSER_FILE)]
         extra["PDV_BROWSER_PORT"] = str(inst.browser_port)
+    if mounts_file is not None:
+        files += ["-f", str(mounts_file)]
     env = {
         "HOME": host.home,
         "PATH": host.path,

@@ -193,6 +193,12 @@ class Docker:
                 return source
         return None
 
+    def label(self, container: str, key: str) -> str:
+        """The container's label `key`, or "" when it has none."""
+        r = self._capture("inspect", "-f", f'{{{{index .Config.Labels "{key}"}}}}', container)
+        value = r.stdout.strip() if r.ok else ""
+        return "" if value == "<no value>" else value
+
     def publishes(self, container: str, port: int) -> bool:
         """Whether the container publishes its TCP `port` on the host."""
         r = self._capture("port", container, f"{port}/tcp")

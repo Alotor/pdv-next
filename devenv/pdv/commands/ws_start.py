@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import (agents, config_env, config_js, confirm, devenv_dir, image, infra, last_start, profiles,
+from .. import (agents, config_env, config_js, confirm, devenv_dir, image, infra, last_start, mounts, profiles,
                recipes, remote_backend, rootless, selfcopy, serve, services, settings, slots, tmux, workspace,
                worktrees)
 from ..command import Command, PdvError
@@ -51,6 +51,10 @@ def arguments(parser):
                         help="mount DIR as the container's opencode configuration")
     parser.add_argument("--workdir", metavar="DIR",
                         help="ws0 only: mount DIR at ~/workdir and use DIR/penpot as the checkout")
+    parser.add_argument("--mount", action="append", default=[], metavar="HOST[:CONTAINER][:ro]",
+                        help="also mount a host directory, at ~/mnt/<name> unless CONTAINER says where; "
+                             "repeatable, joined after [container] mounts in config.toml; applied when "
+                             "the container is created")
     parser.add_argument("--gpu", action="store_true",
                         help="give the container the host's NVIDIA GPU; applied when it is created")
     parser.add_argument("--git-user-name", metavar="NAME", help="git author name inside the container")
@@ -352,6 +356,8 @@ def run(ctx, args):
     plan = plan_session(ctx.config, args, n, ctx.environ)
     selected, backend_uri, profile_name, given = plan.selected, plan.backend_uri, plan.profile_name, plan.given
     penpot_flags, flags_configured, session = plan.penpot_flags, plan.flags_configured, plan.session
+    extra_mounts = cfg.resolve_mounts(ctx.config, n, profile_name=profile_name, flag_specs=args.mount,
+                                      home=ctx.host.home)
     # The shared infra follows the local backends (section 5.4): a start with a deployed backend,
     # or with no backend at all, starts none; `pdv svc start backend` brings it up later.
     needs_infra = infra.needed_by(selected)
@@ -399,6 +405,9 @@ def run(ctx, args):
             print(f"[{inst.name}] note: --agentic applies when the session starts; "
                   f"`pdv agent{flag} CLIENT` starts mcp and serena in this one.")
         image_notices(ctx, inst, state)
+        if docker.label(inst.container, mounts.LABEL) != mounts.label(extra_mounts):
+            print(f"[{inst.name}] note: its container's extra mounts differ from the ones asked for "
+                  f"({mounts.label(extra_mounts) or 'none'}); `pdv ws start{flag} --recreate` applies them.")
         missing = [what for what, port in (("browse's relay port", inst.browse_port),
                                            ("the browser service's debugging port", inst.browser_port))
                    if not docker.publishes(inst.container, port)]
@@ -471,6 +480,9 @@ def run(ctx, args):
         print(f"[{inst.name}] publishing ports on {bind}")
     if memory_limit:
         print(f"[{inst.name}] memory limit {memory_limit}")
+    for m in extra_mounts:
+        print(f"[{inst.name}] mounting {m.host} -> {m.target}" + (" (read-only)" if m.readonly else ""))
+    mounts_file = mounts.compose_file(devenv_dir.root(inst.source_path) / "run", extra_mounts)
 
     rootless.ensure_access(docker, workdir or inst.source_path, image_name, inst.name)
 
@@ -481,7 +493,7 @@ def run(ctx, args):
         infra.ensure_test_database(ctx, docker, inst)
     up = ctx.compose_instance(
         n, "up", "-d", "main",
-        opencode_config=opencode, workdir=workdir, gpu=args.gpu, bind=bind)
+        opencode_config=opencode, workdir=workdir, gpu=args.gpu, bind=bind, mounts_file=mounts_file)
     if not docker.compose(up).ok:
         raise PdvError(f"[{inst.name}] the container did not start; see the compose output above")
     if memory_limit:

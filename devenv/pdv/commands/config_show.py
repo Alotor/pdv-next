@@ -42,6 +42,9 @@ def format_text(n: int, resolved: config.Resolved, path: str | None) -> str:
         ("backend_uri", resolved.backend_uri),
         ("agents.default_profile", resolved.agent_profile),
     )
+    mount_rows = [("container.mounts", config.Setting(m.text, m.source)) for m in resolved.mounts] \
+        or [("container.mounts", config.Setting(None, "none"))]
+    rows = rows + tuple(mount_rows)
     width = max(len(name) for name, _ in rows)
     for name, setting in rows:
         lines.append(f"  {name:<{width}}  {_fmt(setting.value):<40}  ({setting.source})")
