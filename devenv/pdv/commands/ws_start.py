@@ -74,7 +74,7 @@ def resolve_start(args, environ, dev_config=None,
     """Window list (or None), remote backend URI, the profile name used if any, and the modes.
 
     The list comes from --profile (+ --with/--without), --services / --no-services,
-    PENPOT_DEVENV_SERVICES, then [ws.N] / [defaults] profile in the developer's config.
+    PENPOT_DEVENV_SERVICES, then [ws.N] / [defaults] profile or services in the developer's config.
     """
     from .. import config as cfg
 
@@ -501,7 +501,7 @@ COMMAND = Command(
                 "With --services LIST, only those services start (item 1.8); an empty LIST starts none.\n"
                 "With --profile NAME, the shipped profile's services start (`pdv profiles list`);\n"
                 "--with / --without adjust that list. Not combined with --services.\n"
-                "With no --services/--profile, [ws.N] or [defaults] profile in config.toml applies.\n"
+                "With no --services/--profile, [ws.N], or [defaults] profile or services, in config.toml applies.\n"
                 "[container] workdir and opencode_config apply like --workdir / --opencode-config.\n"
                 "With --backend-uri URL and a selection without a local backend, nginx proxies\n"
                 "API traffic to that deployed backend and no local backend window starts.\n"

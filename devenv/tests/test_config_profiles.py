@@ -63,6 +63,28 @@ services = ["frontend", "backend"]
             config.load(self.box.env)
         self.assertIn("nope", str(cm.exception))
 
+    def test_reads_default_services(self):
+        self.write('[defaults]\nservices = ["frontend:static", "backend"]\n')
+        c = config.load(self.box.env)
+        self.assertEqual(c.default_services, ("frontend:static", "backend"))
+        self.assertIsNone(c.default_profile)
+
+    def test_default_services_may_be_empty(self):
+        self.write("[defaults]\nservices = []\n")
+        self.assertEqual(config.load(self.box.env).default_services, ())
+
+    def test_default_profile_and_services_conflict(self):
+        self.write('[defaults]\nprofile = "frontend"\nservices = ["backend"]\n')
+        with self.assertRaises(PdvError) as cm:
+            config.load(self.box.env)
+        self.assertIn("both profile and services", str(cm.exception))
+
+    def test_unknown_service_in_defaults(self):
+        self.write('[defaults]\nservices = ["nope"]\n')
+        with self.assertRaises(PdvError) as cm:
+            config.load(self.box.env)
+        self.assertIn("[defaults] services", str(cm.exception))
+
     def test_ignores_pdv_section(self):
         self.write(f'[pdv]\nrepo = "{self.box.checkout}"\n\n[defaults]\nprofile = "frontend"\n')
         c = config.load(self.box.env)
@@ -83,6 +105,27 @@ class DefaultProfileStartTest(unittest.TestCase):
         status, _, err = self.box.run(r, "ws", "start", "--ws", "1")
         self.assertEqual(status, 0, err)
         self.assertEqual(env_of(session_start(r))[services.VARIABLE], "frontend,backend")
+
+    def test_ws_start_uses_defaults_services(self):
+        (self.cfg / "config.toml").write_text('[defaults]\nservices = ["frontend:static", "backend"]\n')
+        r = no_session(fresh_runner())
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(env_of(session_start(r))[services.VARIABLE], "frontend:static,backend")
+
+    def test_ws_services_beat_defaults_services(self):
+        (self.cfg / "config.toml").write_text(
+            '[defaults]\nservices = ["backend"]\n\n[ws.1]\nprofile = "frontend"\n')
+        r = no_session(fresh_runner())
+        status, _, err = self.box.run(r, "ws", "start", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(env_of(session_start(r))[services.VARIABLE], "frontend,backend")
+
+    def test_config_shows_defaults_services(self):
+        (self.cfg / "config.toml").write_text('[defaults]\nservices = ["backend"]\n')
+        status, out, err = self.box.run(fresh_runner(), "config", "--ws", "1")
+        self.assertEqual(status, 0, err)
+        self.assertRegex(out, r"services\s+backend\s+\(config \[defaults\]\)")
 
     def test_explicit_services_wins_over_defaults_profile(self):
         (self.cfg / "config.toml").write_text("[defaults]\nprofile = \"full\"\n")

@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-_DEFAULTS_KEYS = frozenset({"profile", "flags", "backend_uri"})
+_DEFAULTS_KEYS = frozenset({"profile", "services", "flags", "backend_uri"})
 _PROFILE_KEYS = frozenset({"services", "flags", "backend_uri"})
 _CONTAINER_KEYS = frozenset({"workdir", "opencode_config", "memory", "bind"})
 _WS_BARE_KEYS = frozenset({"profile", "services", "flags", "backend_uri"})
@@ -102,6 +102,7 @@ class DeveloperConfig:
 
     path: Path | None = None
     default_profile: str | None = None
+    default_services: tuple[str, ...] | None = None  # [defaults] services, instead of a profile
     default_flags: tuple[str, ...] = ()
     profile_overrides: dict[str, ProfileOverride] = field(default_factory=dict)
     resources: Resources = field(default_factory=Resources)
@@ -296,6 +297,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
     from .profiles import SHIPPED
 
     default_profile = None
+    default_services: tuple[str, ...] | None = None
     default_flags: tuple[str, ...] = ()
     default_uri = None
     defaults = data.get("defaults")
@@ -309,6 +311,10 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                 f"{', '.join(unknown)} (known: {', '.join(sorted(_DEFAULTS_KEYS))})")
         if "profile" in defaults:
             default_profile = _require_string(path, "[defaults] profile", defaults["profile"])
+        if "services" in defaults:
+            default_services = _require_services(path, "[defaults] services", defaults["services"])
+        if default_profile is not None and default_services is not None:
+            _error(f"{path}: [defaults] cannot set both profile and services")
         if "flags" in defaults:
             default_flags = _require_flags(path, "[defaults] flags", defaults["flags"])
         if "backend_uri" in defaults:
@@ -432,6 +438,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
     return DeveloperConfig(
         path=path,
         default_profile=default_profile,
+        default_services=default_services,
         default_flags=default_flags,
         profile_overrides=profile_overrides,
         resources=resources,
@@ -458,6 +465,8 @@ def services_for_workspace(dev: DeveloperConfig, n: int) -> tuple[list[str] | No
             return list(over.services), None, src
         assert over.profile is not None
         return list(profiles.get(over.profile, dev).services), over.profile, src
+    if dev.default_services is not None:
+        return list(dev.default_services), None, "config [defaults]"
     if dev.default_profile:
         return (list(profiles.get(dev.default_profile, dev).services),
                 dev.default_profile, "config [defaults]")
