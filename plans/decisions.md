@@ -2269,3 +2269,55 @@ which checkout `pdv serve` selected or which worktree ran the tests.
 - The screenshot through the frontend's Playwright: it exists only
   after the frontend's setup; Node 22 speaks CDP with what it has.
 
+
+## D76. Phase 4B's last execution plan: tables checked, settings re-read at a service start, configured flags after `_env`
+
+Date: 2026-12-22. Where: `new-devenv-config.md`, `new-devenv.md`,
+sections 5.3, 7 (phase 4B), 8 and 9 (spike 0.30).
+
+Spike 0.30 answered yes for the page: a `penpotFlags` change in
+`config.js` reaches it with a reload, since nginx serves the file
+`no-store`. The web worker never reads the file, so the three flags its
+code reads stay at Penpot's defaults there, in the devenv as in
+production. The rest of 4B gets its execution plan:
+
+- **Every table of the developer's file is known or an error**, as
+  every key already is.
+- **`[defaults] services`**, from the design's key table, lands: a
+  list of its own for plain `pdv ws start`, not with `profile`.
+- **Modes stay in the service list.** `[frontend] mode`, `[exporter]
+  mode` and `[backend] mode` leave the key table, and so does
+  `[backend] remote_uri`: `backend_uri` with `backend:remote` shipped
+  in its place.
+- **A service started from the host reads the developer's file
+  again**, with the start's recorded choices, and rewrites
+  `config.env`; in the container `config.env` is used as written.
+- **The configured flags come after `_env`'s base and before
+  `_env.local`**, through pdv's copy of develop's `start-dev`, compared
+  with the branch's as the exporter's start is (D53).
+- **`config.js` follows the flags at every frontend start from the
+  host, and `enable-mcp` at every `mcp` start**; each rewrite says to
+  reload open tabs.
+- **`[agents] default_profile`** is read; `--profile` still wins.
+
+**Why.** Section 5.3 promised that a changed setting applies at the
+next start of its service and that the configured flags follow the
+devenv's base; neither held, since `config.env` was written only when
+the session started and `_env` puts the incoming list first. A
+misspelt table was silently ignored, against the rule that a mistake is
+an error. Modes in keys would be a second place for what the service
+list says (D60). `_env.local` is the developer's hand-written file, and
+keeping it last keeps what it does today.
+
+**Left out.**
+- `config.env` read by the windows themselves at each start: the host
+  must resolve the developer's file, which the container cannot see,
+  so the host writes it before the window opens.
+- An `_env.local` written by pdv: it is the developer's file, ignored by
+  git, and may already exist.
+- A `clojure` wrapper on the `PATH` to add the words: it works on any
+  `start-dev`, but hides what runs; the copy is checked against develop.
+- Worker flags through pdv: the worker does not load `config.js`;
+  only Penpot can send them.
+- `[serena]` keys and `[backend] db_pool`: left for a measurement and
+  for a need.

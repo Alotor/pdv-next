@@ -51,6 +51,7 @@ In `~/.config/pdv/config.toml`:
 ```toml
 [defaults]
 profile = "frontend"          # plain `pdv ws start` uses this
+# services = ["frontend:static", "backend"]   # or a list of its own, instead of a profile
 flags = ["enable-login-with-ldap"]
 backend_uri = "https://hourly.penpot.dev"   # what `backend:remote` uses without --backend-uri
 

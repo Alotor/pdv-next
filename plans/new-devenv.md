@@ -860,17 +860,14 @@ starts. Consequences:
 | Section | Key | Values | Default |
 |---|---|---|---|
 | `[defaults]` | `profile` | a profile name | `full` |
-| `[defaults]` | `services` | list | from the profile: `frontend, storybook, exporter, backend` |
+| `[defaults]` | `services` | list, each service with its mode when not the first (`frontend:static`); not with `profile` | from the profile: `frontend, storybook, exporter, backend` |
+| `[defaults]` | `backend_uri` | address of a deployed backend, for `backend:remote` in the list; also in a profile and `[ws.N]` | none |
 | `[defaults]` | `database` | `shared`, `own`, or a database name (section 5.14) | `shared` |
 | `[defaults]` | `flags` | list of Penpot flags, `enable-…` or `disable-…`; joined across layers, not replaced | none |
 | `[backend]` | `heap` | size | to be measured (~1g) |
 | `[backend]` | `db_pool` | number | 20, as today |
-| `[backend]` | `mode` | `local`, `remote` | `local` |
-| `[backend]` | `remote_uri` | address of a deployed backend; set in the developer's file | none |
-| `[frontend]` | `mode` | `watch`, `static` | `watch` |
 | `[frontend]` | `shadow_heap` | size | to be measured (2–3g) |
 | `[frontend]` | `clean_cache` | `always`, `auto`, `never` | `auto` (D47) |
-| `[exporter]` | `mode` | `watch`, `run` | `watch` |
 | `[exporter]` | `shadow_heap` | size | to be measured (1.5–2g) |
 | `[serena]` | `languages` | list | `clojure, typescript, rust` |
 | `[serena]` | `lsp_heap` | size | to be measured |
@@ -942,12 +939,13 @@ with the profiles. `--agentic` keeps doing what it does today and adds
 **Services and modes.** The `services` list says whether a service is
 part of the workspace; its mode says how it runs. `frontend`,
 `exporter` and `backend` have two modes each, and the first is the
-default: `watch` or `static`, `watch` or `run`, `local` or `remote`. A
-service outside the list does not run, whatever its mode key says, so
-there is no `off` mode: to drop a service, leave it out of the list.
-The `backend` profile is `services = ["frontend", "backend"]` with
-`frontend.mode = "static"`: a backend, plus a frontend compiled once
-and served as files.
+default: `watch` or `static`, `watch` or `run`, `local` or `remote`.
+The mode is written with the service in the list, `frontend:static`;
+there is no mode key (D60, D76). A service outside the list does not
+run, so there is no `off` mode: to drop a service, leave it out of the
+list. The `backend` profile is `services = ["frontend:static",
+"backend"]`: a backend, plus a frontend compiled once and served as
+files.
 
 **Profiles.** The committed file ships four: `full`, `frontend`,
 `backend` and `agent` (section 6). Everything else is a service list,
@@ -1306,7 +1304,7 @@ or an old image on a new branch. So:
   frontend` switches to `watch`. Shipped as `frontend:static`, written
   with the service in every list, `--services`, `pdv svc`, profiles and
   `config.toml`, in place of a `frontend.mode` key (D60).
-- `exporter.mode = "run"`: compile once, run `node target/app.js`, no watch
+- `exporter:run`: compile once, run `node target/app.js`, no watch
   JVM.
 - `storybook`: its ClojureScript build starts inside the running
   shadow-cljs server (`shadow.cljs.devtools.api/watch`) when the service
@@ -3856,17 +3854,19 @@ Needs phase 3.
 | 4B.6 | Workspace inferred from the current directory |
 | 4B.7 | Extra host directories mounted in the container (D63): `--mount HOST[:CONTAINER][:ro]` on `pdv ws start`, repeatable, and the key `[container] mounts`, a list of the same strings, in the developer's file, `[profile.NAME]` and `[ws.N]`; the lists join, the file's before the flags'. `HOST` is absolute or starts with `~`, and must exist; `CONTAINER` is absolute or relative to `/home/penpot`, by default `/home/penpot/mnt/<HOST's name>`; read-write unless `:ro`. Refused: a target on or under `~/penpot`, `~/workdir` or `~/.config/opencode`, and two mounts with one target. Added by a compose override file of pdv's own, when the container is created: a running container keeps its mounts, and `ws start` names the difference and asks for `--recreate`. `pdv config` shows the list with each entry's source |
 
-Spike 0.30 first.
+Spike 0.30 first; answered (D76). The execution plan for what is
+left is `new-devenv-config.md` (D76).
 
 **First cuts in pdv-next (not yet the full items above).**
 
 | What shipped | Where | Still open for the full item |
 |---|---|---|
 | Shipped profiles `full` / `frontend` / `backend` / `agent`; `pdv profiles list`; `ws start --profile` / `--with` / `--without` (service lists only); the `backend` profile runs `frontend:static` (D60) | this branch | — |
-| `[defaults] profile` and `[profile.NAME] services` in `~/.config/pdv/config.toml`; custom profiles in `profiles list`; default profile on plain `ws start` | this branch | other section keys (modes, db_pool, …) |
+| `[defaults] profile` or `services` and `[profile.NAME] services` in `~/.config/pdv/config.toml`; custom profiles in `profiles list`; default profile or list on plain `ws start` | this branch | `[agents] default_profile`; unknown tables refused (D76) |
+| 4B.6: the workspace from the current directory (the launcher finds the checkout, a wsN copy is wsN) | this branch | — |
 | `[container] workdir` / `opencode_config`; `[ws.N] profile` / `services`; `pdv config [--ws N] [--json]` | this branch | — |
-| `flags` in `[defaults]` / `[profile.*]` / `[ws.N]` (joined); `config.js` managed rewrite + `.bak`; `.devenv/config.env` written at `ws start` | this branch | Penpot scripts reading `config.env` (behind a variable) |
-| `[frontend]` / `[backend]` / `[exporter]` / `[tests]` heaps and `clean_cache`; `[ws.N]` / `[profile.*]` overrides; session + `config.env` | this branch | `[serena] lsp_heap`; modes |
+| `flags` in `[defaults]` / `[profile.*]` / `[ws.N]` (joined); `config.js` managed rewrite + `.bak`; `.devenv/config.env` written at `ws start` | this branch | settings re-read at a service start; the configured flags after `_env`'s; `enable-mcp` at `svc ensure mcp` (D76) |
+| `[frontend]` / `[backend]` / `[exporter]` / `[tests]` heaps and `clean_cache`; `[ws.N]` / `[profile.*]` overrides; session + `config.env` | this branch | `[serena] lsp_heap` left for later; modes stay in the service list (D76) |
 | `[container] memory` (docker update; warn on rootless) and `bind` (publish ports on that address) | this branch | — |
 
 **Done when**
@@ -4222,7 +4222,7 @@ devenv image, and stays on the reference and rootless machines.
 | Extra mounts | Host directories beyond the checkout, the workdir and the opencode configuration: `--mount` and `[container] mounts`, applied when the container is created (item 4B.7, D63). |
 | Selective start | pdv opens every start's windows from the host, with the code of `pdv svc start`; a plain start opens the image's four, the first in the session's first window (D52, D53). |
 | Heap limits | One limit per service. The shadow-cljs JVMs get it from pdv's watch scripts, before `JAVA_OPTS`; the backend, and `scripts/ci` through `pdv ws exec`, in `JDK_JAVA_OPTIONS`, which neither `bashrc` nor `_env` replaces, so an option `_env` also sets wins (D53). Acceptance thresholds, agreed before the trial (D37): a cold start at most 15% slower, at least 0.5 GiB saved per limited JVM, no memory errors over the trial's work, and a default 50% above the smallest limit that passed. Defaults from spike 0.2: 1152m for the frontend's and the exporter's shadow-cljs JVMs (D41), and 2g for the backend from phase 3 (D67, superseding D41's none), set by pdv; `manage.sh` starts unlimited (D42, D53). The exporter's shadow-cljs JVM runs on Shenandoah, which gives its idle heap back; the frontend's stays on G1 (D44). |
-| Services and modes | The service list says whether a service runs; its mode says how. There is no `off` mode: a service outside the list does not run (section 5.3). |
+| Services and modes | The service list says whether a service runs; its mode says how, written with it (`frontend:static`), with no mode key (D60, D76). There is no `off` mode: a service outside the list does not run (section 5.3). |
 | Kinds of service | One: services keep running until stopped. Builds, installs and test runs are the repository's scripts, called directly. |
 | Service selection | `--services` alone in the first release. Profiles, `--with` and `--without` come with the configuration file (phase 4B). |
 | Profiles | Four: `full`, `frontend`, `backend`, `agent`. Everything else is a service list, a mode or a flag. A profile with no services gives a shell with nothing started (D26). `pdv profiles list` shows each one with its services and estimated memory (D28). |
@@ -4232,9 +4232,9 @@ devenv image, and stays on the reference and rootless machines.
 | tmux | Stays as the process host, with a status window and a service menu. Not a hard requirement; process-compose is the alternative to revisit. Zellij, proposed with `ref/pdv`, is not taken now. |
 | Status | Computed when asked, from tmux, ports, logs and the cgroup. No background process; no status file, only each compile's duration, recorded when a log is read. States `stopped`, `installing`, `starting`, `ready`, `failed`; a table for people, JSON for tools; exit 1 only when something failed or the workspace is down (sections 5.4, 5.5; D29). `pdv status` shows the machine at a glance, from any directory: the shared infra and every workspace, with its services by state (D70). |
 | Branch changes | `pdv svc status` names the services whose dependency or environment files changed since they started. Nothing restarts by itself. |
-| Penpot flags | One list for backend and frontend, from a `flags` key in every layer and in profiles, edited by hand. The devenv's backend flags stay in `_env` as the base. `config.js` is written from the list once a layer sets flags; until then a hand-written line is left alone, but for the word a service brings (`enable-mcp`), added to it (D58). The flag brings its service to any start with services, never to `--no-services` (D58). No picker. |
+| Penpot flags | One list for backend and frontend, from a `flags` key in every layer and in profiles, edited by hand. The devenv's backend flags stay in `_env` as the base. `config.js` is written from the list once a layer sets flags; until then a hand-written line is left alone, but for the word a service brings (`enable-mcp`), added to it (D58). The flag brings its service to any start with services, never to `--no-services` (D58). The configured list reaches the backend after `_env`'s base and before `_env.local`, through pdv's copy of `start-dev`; a reload brings it to the page, never to the web worker, which keeps Penpot's defaults (spike 0.30, D76). No picker. |
 | Host requirements | Python 3.11 for `pdv`, from phase 2; git 2.48 or later for worktrees (phase 4G, D55). Nothing else new. |
-| The developer's file | `~/.config/pdv/config.toml`, outside every checkout; workdir mode and the opencode configuration are keys of it as well as flags (D23). |
+| The developer's file | `~/.config/pdv/config.toml`, outside every checkout; workdir mode and the opencode configuration are keys of it as well as flags (D23). Every table and key is known or an error; a service started from the host reads the file again (D76). |
 | What starts by default | The same services as today, on every workspace. Fewer services through `--services`, later profiles. Memory and compile improvements apply to everyone. |
 | Where agents run | Both host and container. `pdv svc` is first-class on both sides; logs live inside the repository mount. |
 | Agents and new workspaces | `pdv agent` and `pdv ws start` take `--ws new`; the developer confirms the cost in their terminal. `--ws new` takes only a slot that was never used. |
@@ -4682,6 +4682,19 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   works. Side finding: the test passed with a different text's snapshot
   as its expected image: `maxDiffPixelRatio: 0.001` of a 1920×1080
   canvas is more than the text's area.
+- **0.30: yes for the page; the worker never reads the file**
+  (2026-12-22, D76; `measurements/2026-12-22/spike-0.30/`). On ws5,
+  through the `browser` service: with two words turned off in
+  `config.js`, a reload of the open tab gave the page the new flags,
+  and the dashboard lost its templates section. The image's nginx
+  serves `config.js` with `Cache-Control: no-store`, so nothing else is
+  needed; a tab not reloaded keeps its flags. The web worker imports
+  only `render.js`, and the page sends it no flags, so its
+  `app.config/flags` is Penpot's defaults whatever the file says
+  (`enable-mcp` was missing there before any change). Three flags are
+  read in the worker's code: `google-fonts-provider`, `render-wasm-dpr`
+  and `render-wasm-info`. The production image is the same; the fix
+  would be Penpot's.
 
 **Before phase 3**
 
