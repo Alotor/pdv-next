@@ -94,6 +94,21 @@ def ensure_servers(ctx, inst, workspace: Path) -> None:
                            f"{'' if inst.n == 0 else f' --ws {inst.n}'} {result.name}`")
 
 
+def browser_for_agent(ctx, inst, workspace: Path) -> int | None:
+    """The workspace's browser port when its service is ready and published, after one line saying
+    which browser the agent's Playwright gets (D75); None leaves it on the developer's Chrome."""
+    shell = DockerShell(ctx.docker, inst.container)
+    rows = {row.name: row.state for row in services.status_rows(shell, source=workspace) or []}
+    flag = "" if inst.n == 0 else f" --ws {inst.n}"
+    if rows.get("browser") == "ready" and ctx.docker.publishes(inst.container, inst.browser_port):
+        print(f"[{inst.name}] Playwright: the workspace's headless browser, 127.0.0.1:{inst.browser_port} "
+              f"(chrome://inspect shows it).")
+        return inst.browser_port
+    print(f"[{inst.name}] Playwright: your own Chrome on 127.0.0.1:9222; "
+          f"`pdv svc ensure browser{flag}` gives the agent the workspace's headless one.")
+    return None
+
+
 def mcp_flag_note(inst, workspace: Path) -> None:
     """One line when the frontend's flags leave its MCP menu, which connects a file, hidden."""
     try:
@@ -148,7 +163,8 @@ def run(ctx, args):
 
     config = CLIENTS[client][1]
     # Written at each run, from the workspace's own ports, whatever its start was.
-    agents.write_mcp_configs(ctx, ctx.run, inst, workspace)
+    browser_port = browser_for_agent(ctx, inst, workspace)
+    agents.write_mcp_configs(ctx, ctx.run, inst, workspace, browser_port)
     if not (workspace / config).is_file():
         raise PdvError(f"{workspace / config} not found, and this checkout has no "
                        ".devenv/templates to write it from")
@@ -177,7 +193,8 @@ def run(ctx, args):
     else:
         env["PENPOT_MCP_PORT"] = str(inst.ports.mcp)
         env["SERENA_MCP_PORT"] = str(inst.ports.serena)
-        argv = [exe, *codex_overrides(ctx, workspace, env), *skill.codex_option(workspace), *passthrough]
+        overrides = [agents.point_playwright(o, browser_port) for o in codex_overrides(ctx, workspace, env)]
+        argv = [exe, *overrides, *skill.codex_option(workspace), *passthrough]
     ctx.run.exec(argv, env=env, cwd=cwd)
     return 0
 

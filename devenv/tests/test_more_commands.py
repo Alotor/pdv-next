@@ -248,6 +248,37 @@ class AgentTest(unittest.TestCase):
         [merge] = r.find(has("--format", "codex-args"))
         self.assertEqual((merge.env["PENPOT_MCP_PORT"], merge.env["SERENA_MCP_PORT"]), ("14401", "24181"))
 
+    PLAYWRIGHT = ('{"mcpServers": {"playwright": {"command": "npx", '
+                  '"args": ["@playwright/mcp@latest", "--cdp-endpoint=http://127.0.0.1:9222"]}}}')
+
+    def with_browser(self, r):
+        return agent_ready(r, "0\tmcp\t1\n1\tserena\t1\n2\tbrowser\t1\n").on(
+            lambda a: a == ["docker", "port", "penpot-devenv-ws1-main", "19223/tcp"], stdout="127.0.0.1:19223\n")
+
+    def test_with_the_browser_service_playwright_gets_the_workspaces_port(self):
+        (self.ws1 / ".devenv/mcp/claude-code.json").write_text(self.PLAYWRIGHT)
+        (self.ws1 / ".devenv/shared").mkdir()
+        r = self.with_browser(running(mount=str(self.ws1)))
+        status, out, err = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
+        self.assertEqual(status, 0, err)
+        text = (self.ws1 / ".devenv/mcp/claude-code.json").read_text()
+        self.assertIn("--cdp-endpoint=http://127.0.0.1:19223", text)
+        self.assertIn("the workspace's headless browser, 127.0.0.1:19223", out)
+
+    def test_without_it_playwright_stays_on_the_developers_chrome(self):
+        (self.ws1 / ".devenv/mcp/claude-code.json").write_text(self.PLAYWRIGHT)
+        r = agent_ready(running(mount=str(self.ws1)))
+        _, out, _ = self.box.run(r, "agent", "claude", "--ws", "1", env=self.env)
+        self.assertIn("--cdp-endpoint=http://127.0.0.1:9222", (self.ws1 / ".devenv/mcp/claude-code.json").read_text())
+        self.assertIn("your own Chrome on 127.0.0.1:9222; `pdv svc ensure browser --ws 1`", out)
+
+    def test_codex_gets_the_workspaces_browser_too(self):
+        r = self.with_browser(running(mount=str(self.ws1))).on(
+            has("--format", "codex-args"),
+            stdout='mcp_servers.playwright.args=["@playwright/mcp@latest", "--cdp-endpoint=http://127.0.0.1:9222"]\n')
+        self.box.run(r, "agent", "codex", "--ws", "1", env=self.env)
+        self.assertIn("--cdp-endpoint=http://127.0.0.1:19223", r.execs[0].argv[2])
+
     def test_a_mistyped_client_gets_the_closest_name(self):
         r = agent_ready(running(mount=str(self.ws1)))
         status, _, err = self.box.run(r, "agent", "claud", env=self.env)

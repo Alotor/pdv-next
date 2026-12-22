@@ -1,6 +1,7 @@
 """Coding agents: the MCP configuration each client reads in a workspace."""
 
 import os
+import re
 from pathlib import Path
 
 from .context import Context
@@ -20,13 +21,24 @@ MCP_CONFIGS = [
 # The services behind the MCP servers the clients are given.
 SERVICES = ("mcp", "serena")
 
+# Penpot's shared Playwright entry names the developer's own Chrome on 9222. While the
+# workspace's browser service runs, pdv points it at the service's published port (D75).
+_CDP = re.compile(r"(--cdp-endpoint=http://(?:127\.0\.0\.1|localhost)):9222\b")
 
-def write_mcp_configs(ctx: Context, run: Runner, inst: Instance, workspace: Path | None = None) -> None:
+
+def point_playwright(text: str, port: int | None) -> str:
+    """The text with the Playwright entry's endpoint on `port`; unchanged when there is none."""
+    return text if port is None else _CDP.sub(rf"\g<1>:{port}", text)
+
+
+def write_mcp_configs(ctx: Context, run: Runner, inst: Instance, workspace: Path | None = None,
+                      browser_port: int | None = None) -> None:
     """Writes the workspace's MCP files for Claude Code, opencode and VS Code.
 
     Each merges the committed .devenv/shared/<file> with the port-filled
     .devenv/templates/<file>, with the checkout's own merge script; VS Code's
     is merged into any file already there, since on ws0 it is the developer's own.
+    With `browser_port`, the Playwright entry points at the workspace's browser service.
     """
     workspace = workspace or inst.source_path
     src = workspace / ".devenv"
@@ -41,3 +53,11 @@ def write_mcp_configs(ctx: Context, run: Runner, inst: Instance, workspace: Path
         run(["python3", MERGE_SCRIPT, "--format", "json", "--key", key, *extra,
              str(src / "shared" / name), str(src / "templates" / name), str(workspace / out)],
             env=env, cwd=workspace)
+        if browser_port is not None:
+            path = workspace / out
+            try:
+                text = path.read_text()
+            except OSError:
+                continue
+            if point_playwright(text, browser_port) != text:
+                path.write_text(point_playwright(text, browser_port))
