@@ -36,7 +36,9 @@ def write(source: Path, pairs: Sequence[tuple[str, str]]) -> Path:
 
 # Read back by every later service start: a session pdv must create again gets
 # them, and Serena starts with the session's context, not the caller's.
-KEPT = ("PENPOT_FLAGS", "SERENA_ENABLED", "SERENA_CONTEXT")
+KEPT = ("PENPOT_FLAGS", "SERENA_ENABLED", "SERENA_CONTEXT",
+        # A database of the workspace's own (D78).
+        "PENPOT_DATABASE_URI", "PENPOT_OBJECTS_STORAGE_S3_BUCKET", "PENPOT_DB_NAME")
 CONTAINER_PATH = f"{devenv_dir.CONTAINER_PENPOT}/.devenv/{PATH_NAME}"
 # The workspace the file belongs to, for pdv run inside its container.
 WORKSPACE_KEY = "PDV_WORKSPACE"

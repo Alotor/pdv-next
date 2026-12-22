@@ -17,12 +17,16 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import config_env, config_js, last_start, services, tmux
+from . import config, config_env, config_js, last_start, services, tmux
+
+
+DATABASE_KEYS = (config.DATABASE_KEY,) + config.DATABASE_VARIABLES
 
 
 def refreshed(key: str) -> bool:
-    """The keys a later start may change: the flags and pdv's settings, not the start's selection."""
-    return key == "PENPOT_FLAGS" or (key.startswith("PENPOT_DEVENV_") and key != services.VARIABLE)
+    """The keys a later start may change: the flags, the database and pdv's settings, not the selection."""
+    return (key in ("PENPOT_FLAGS",) + config.DATABASE_VARIABLES
+            or (key.startswith("PENPOT_DEVENV_") and key != services.VARIABLE))
 
 
 def _start_args(kept: dict, environ):
@@ -87,9 +91,12 @@ def before_start(ctx, inst, shell, names: list[str], stream=None) -> list[str]:
     old = dict(config_env.parse(old_text)) if old_text is not None else {}
     new = dict(ws_start.config_env_pairs(plan, inst.name))
     # The start's selection and its other keys stay as it wrote them.
-    merged = {k: v for k, v in old.items() if not refreshed(k)}
-    merged.update({k: v for k, v in new.items() if refreshed(k)})
-    changed = sorted(k for k in set(old) | set(merged) if refreshed(k) and old.get(k) != merged.get(k))
+    # The database moves with the backend: a start of another service leaves it as it is.
+    follows = refreshed if "backend" in names else (
+        lambda k: refreshed(k) and k not in DATABASE_KEYS)
+    merged = {k: v for k, v in old.items() if not follows(k)}
+    merged.update({k: v for k, v in new.items() if follows(k)})
+    changed = sorted(k for k in set(old) | set(merged) if follows(k) and old.get(k) != merged.get(k))
     if changed and old_text is not None:
         config_env.write(inst.source_path, list(merged.items()))
         for key in changed:

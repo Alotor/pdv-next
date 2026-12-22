@@ -34,6 +34,8 @@ def arguments(parser):
     parser.add_argument("--profile", metavar="NAME",
                         help="the profile a workspace started for the agent gets (default: "
                              f"[agents] default_profile in config.toml, else {AGENT_PROFILE})")
+    parser.add_argument("--db", metavar="shared|own|NAME",
+                        help="the database a workspace this command starts uses (see `pdv ws start --db`)")
     parser.add_argument("--yes", action="store_true",
                         help="answer yes to the confirmation before a start, as a script must")
     parser.add_argument("--bin", metavar="EXE", help="run EXE in place of the client's own executable")
@@ -131,6 +133,8 @@ def start_args(args, n: int | None = None, default_profile: str | None = None):
         words += ["--ws", str(n)]
     if args.yes:
         words.append("--yes")
+    if getattr(args, "db", None):
+        words += ["--db", args.db]
     return parser.parse_args(words)
 
 
@@ -144,6 +148,10 @@ def start_for(ctx, args, client: str) -> int:
         n = ctx.ws(args.ws)
         inst = ctx.instance(n)
         if ctx.docker.state(inst.container) == "running":
+            if getattr(args, "db", None):
+                flag = "" if n == 0 else f" --ws {n}"
+                print(f"[{inst.name}] is running: --db applies to a workspace pdv agent starts; "
+                      f"`pdv ws start{flag} --db {args.db}` moves this one.")
             return n
         start = start_args(args, n, default_profile)
         confirm.ask(f"[{inst.name}] is not running.\n" + ws_start.start_summary(ctx, start, n, f" for {client}"),

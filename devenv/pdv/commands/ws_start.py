@@ -45,6 +45,10 @@ def arguments(parser):
     parser.add_argument("--backend-uri", metavar="URL",
                         help="use a deployed backend at URL instead of a local one "
                              "(implies no backend window; use with --services or --profile)")
+    parser.add_argument("--db", metavar="shared|own|NAME",
+                        help="the backend's database and bucket: shared (Penpot's penpot, the default), "
+                             "own (penpot_wsN, made empty and seeded on the first start), or NAME; "
+                             "[ws.N], a profile or [defaults] database sets it in config.toml")
     parser.add_argument("--serena-context", metavar="CTX",
                         help="context passed to Serena (default: desktop-app)")
     parser.add_argument("--opencode-config", metavar="DIR",
@@ -146,6 +150,7 @@ class SessionPlan:
     penpot_flags: str | None  # None when nothing contributes
     flags_configured: bool  # a flags key of config.toml contributes, so config.js may be taken over
     session: list[tuple[str, str]]
+    database: str | None = None  # the Postgres database of the workspace's own; None for the shared one
 
 
 def plan_session(dev, args, n: int, environ, extra_services: list[str] = ()) -> SessionPlan:
@@ -167,10 +172,14 @@ def plan_session(dev, args, n: int, environ, extra_services: list[str] = ()) -> 
         selected = selected + ["mcp"]
     # --clean / --no-clean stay in session_env; only file/env layers here.
     from_config = cfg.devenv_pairs(dev, n, profile_name=profile_name, environ=environ)
+    database = cfg.database_name(
+        cfg.resolve_database(dev, n, profile_name=profile_name, flag=getattr(args, "db", None)).value, n)
     session = session_env(
         args, environ, selected,
-        penpot_flags=penpot_flags, from_config=from_config, given=given)
-    return SessionPlan(selected, backend_uri, profile_name, given, penpot_flags, flags_configured, session)
+        penpot_flags=penpot_flags, from_config=from_config, given=given,
+        database=cfg.database_pairs(database))
+    return SessionPlan(selected, backend_uri, profile_name, given, penpot_flags, flags_configured, session,
+                       database)
 
 
 def config_env_pairs(plan: SessionPlan, workspace: str) -> list[tuple[str, str]]:
@@ -182,12 +191,14 @@ def config_env_pairs(plan: SessionPlan, workspace: str) -> list[tuple[str, str]]
 def session_env(args, environ, selected: list[str] | None = None,
                 *, penpot_flags: str | None = None,
                 from_config: list[tuple[str, str]] | None = None,
-                given: dict[str, str] | None = None) -> list[tuple[str, str]]:
+                given: dict[str, str] | None = None,
+                database: list[tuple[str, str]] = ()) -> list[tuple[str, str]]:
     """The variables the session's windows receive, in the order they are passed.
 
     `penpot_flags` is the resolved list (config + mcp + env). When None, keeps
     the older behaviour: only set PENPOT_FLAGS when mcp/agentic needs enable-mcp.
     `from_config` are PENPOT_DEVENV_* pairs from config.toml (heaps, clean_cache).
+    `database` are the variables of a database of the workspace's own (D78); none for the shared one.
     """
     env = []
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
@@ -217,6 +228,7 @@ def session_env(args, environ, selected: list[str] | None = None,
     given = parse_env_args(args.env)
     set_here = {k for k, _ in given} | {k for k, _ in config_pairs}
     env += settings.defaults(environ, set_here)
+    env += [(k, v) for k, v in database if k not in {g for g, _ in given}]
     env += given
     return env
 

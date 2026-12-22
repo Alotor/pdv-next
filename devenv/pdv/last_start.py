@@ -14,7 +14,7 @@ from . import services
 # The options kept: each with the value that means "not given".
 KEPT = {"services": None, "profile": None, "with_services": None, "without_services": None,
         "agentic": False, "backend_uri": None, "serena_context": None,
-        "opencode_config": None, "workdir": None, "gpu": False, "env": [], "mount": []}
+        "opencode_config": None, "workdir": None, "gpu": False, "env": [], "mount": [], "db": None}
 # The options that select services: kept or given together, never mixed. A deployed
 # backend goes with the selection that leaves the local one out.
 SELECTION = ("services", "profile", "with_services", "without_services", "backend_uri")

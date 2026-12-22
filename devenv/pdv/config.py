@@ -13,12 +13,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-_DEFAULTS_KEYS = frozenset({"profile", "services", "flags", "backend_uri"})
-_PROFILE_KEYS = frozenset({"services", "flags", "backend_uri"})
+_DEFAULTS_KEYS = frozenset({"profile", "services", "flags", "backend_uri", "database"})
+_PROFILE_KEYS = frozenset({"services", "flags", "backend_uri", "database"})
 _CONTAINER_KEYS = frozenset({"workdir", "opencode_config", "memory", "bind", "mounts"})
 # What [profile.NAME].container and [ws.N].container may set.
 _NESTED_CONTAINER_KEYS = frozenset({"mounts"})
-_WS_BARE_KEYS = frozenset({"profile", "services", "flags", "backend_uri"})
+_WS_BARE_KEYS = frozenset({"profile", "services", "flags", "backend_uri", "database"})
 _FRONTEND_KEYS = frozenset({"shadow_heap", "clean_cache"})
 _BACKEND_KEYS = frozenset({"heap"})
 _EXPORTER_KEYS = frozenset({"shadow_heap"})
@@ -33,6 +33,9 @@ _AGENTS_KEYS = frozenset({"default_profile"})
 # The tables of the file; [pdv] is the launcher's (its `repo`), read there.
 _TABLES = frozenset({"pdv", "defaults", "profile", "ws", "container", "frontend", "backend",
                      "exporter", "tests", "agents"})
+# A database a workspace may use, and its bucket (`_` written `-`): S3 wants 3 characters or more.
+_DATABASE_RE = re.compile(r"^[a-z][a-z0-9_]{1,38}[a-z0-9]$")
+_RESERVED_DATABASES = frozenset({"penpot", "postgres", "template0", "template1", "penpot_nexus", "penpot_test"})
 _HEAP_RE = re.compile(r"^\d+[kKmMgGtT]?$")
 _CLEAN_VALUES = frozenset({"always", "auto", "never"})
 _BIND_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
@@ -92,6 +95,7 @@ class ProfileOverride:
     resources: Resources = field(default_factory=Resources)
     backend_uri: str | None = None
     mounts: tuple = ()  # of mounts.Mount
+    database: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,7 @@ class WorkspaceOverride:
     resources: Resources = field(default_factory=Resources)
     backend_uri: str | None = None
     mounts: tuple = ()  # of mounts.Mount
+    database: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +127,7 @@ class DeveloperConfig:
     backend_uri: str | None = None  # [defaults] backend_uri
     agent_profile: str | None = None  # [agents] default_profile
     mounts: tuple = ()  # [container] mounts, of mounts.Mount
+    database: str | None = None  # [defaults] database
 
     @property
     def profile_services(self) -> dict[str, tuple[str, ...]]:
@@ -158,6 +164,7 @@ class Resolved:
     backend_uri: Setting = Setting(None, "none")
     agent_profile: Setting = Setting("agent", "default")
     mounts: tuple = ()  # of mounts.Mount, each with its source
+    database: Setting = Setting("shared", "default")
 
     def as_dict(self) -> dict:
         def row(s: Setting) -> dict:
@@ -179,6 +186,7 @@ class Resolved:
             "opencode_config": row(self.opencode_config),
             "backend_uri": row(self.backend_uri),
             "agents.default_profile": row(self.agent_profile),
+            "database": row(self.database),
             "container.mounts": [{"value": m.text, "source": m.source} for m in self.mounts],
         }
 
@@ -225,6 +233,26 @@ def _require_uri(path: Path, where: str, value) -> str:
         return normalize_uri(text)
     except PdvError:
         _error(f"{path}: {where} must be an origin like https://hourly.penpot.dev, got '{text}'")
+
+
+def database_problem(value: str) -> str | None:
+    """Why `value` cannot name a workspace's database (section 5.14, D78); None when it can."""
+    if value in ("shared", "own"):
+        return None
+    if value in _RESERVED_DATABASES or value.startswith("penpot_test_"):
+        return f"'{value}' is not a workspace's database: Penpot or Postgres uses that name"
+    if not _DATABASE_RE.fullmatch(value):
+        return (f"'{value}' is not a database name pdv makes: 3 to 40 of a-z, 0-9 and _, "
+                "starting with a letter and not ending in _ (or shared, or own)")
+    return None
+
+
+def _require_database(path: Path, where: str, value) -> str:
+    text = _require_string(path, where, value)
+    problem = database_problem(text)
+    if problem:
+        _error(f"{path}: {where}: {problem}")
+    return text
 
 
 def _require_services(path: Path, where: str, value) -> tuple[str, ...]:
@@ -345,7 +373,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
     default_profile = None
     default_services: tuple[str, ...] | None = None
     default_flags: tuple[str, ...] = ()
-    default_uri = None
+    default_uri = default_database = None
     defaults = data.get("defaults")
     if defaults is not None:
         if not isinstance(defaults, dict):
@@ -365,6 +393,8 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             default_flags = _require_flags(path, "[defaults] flags", defaults["flags"])
         if "backend_uri" in defaults:
             default_uri = _require_uri(path, "[defaults] backend_uri", defaults["backend_uri"])
+        if "database" in defaults:
+            default_database = _require_database(path, "[defaults] database", defaults["database"])
 
     profile_overrides: dict[str, ProfileOverride] = {}
     raw_profiles = data.get("profile")
@@ -385,7 +415,9 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in "
                     f"[profile.{name}]: {', '.join(unknown)}")
-            svc = flags = uri = None
+            svc = flags = uri = pdb = None
+            if "database" in bare:
+                pdb = _require_database(path, f"[profile.{name}] database", bare["database"])
             if "backend_uri" in bare:
                 uri = _require_uri(path, f"[profile.{name}] backend_uri", bare["backend_uri"])
             if "services" in bare:
@@ -405,15 +437,17 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
             if "container" in body:
                 pmounts = _nested_container(path, f"[profile.{name}.container]", body["container"],
                                             f"config [profile.{name}]", home)
-            if svc is None and flags is None and not res.any_set() and uri is None and not pmounts:
-                _error(f"{path}: [profile.{name}] needs services, flags, backend_uri, mounts "
+            if (svc is None and flags is None and not res.any_set() and uri is None and not pmounts
+                    and pdb is None):
+                _error(f"{path}: [profile.{name}] needs services, flags, backend_uri, database, mounts "
                        "or a resource key")
             if svc is None and name not in SHIPPED:
                 _error(
                     f"{path}: [profile.{name}] needs a services list "
                     "(a new profile cannot omit services)")
             profile_overrides[name] = ProfileOverride(
-                services=svc, flags=flags or (), resources=res, backend_uri=uri, mounts=pmounts)
+                services=svc, flags=flags or (), resources=res, backend_uri=uri, mounts=pmounts,
+                database=pdb)
 
     resources = Resources()
     resources = _merge_section(path, data, "frontend", _FRONTEND_KEYS, resources)
@@ -487,8 +521,10 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                 _error(
                     f"{path}: unknown key{'s' if len(unknown) > 1 else ''} in [ws.{n}]: "
                     f"{', '.join(unknown)}")
-            prof = svc = uri = None
+            prof = svc = uri = wdb = None
             flags: tuple[str, ...] = ()
+            if "database" in body:
+                wdb = _require_database(path, f"[ws.{n}] database", body["database"])
             if "backend_uri" in body:
                 uri = _require_uri(path, f"[ws.{n}] backend_uri", body["backend_uri"])
             if "profile" in body:
@@ -513,11 +549,12 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
                 wmounts = _nested_container(path, f"[ws.{n}.container]", body["container"],
                                             f"config [ws.{n}]", home)
             if (prof is None and svc is None and not flags and not res.any_set() and uri is None
-                    and not wmounts):
-                _error(f"{path}: [ws.{n}] needs profile, services, flags, backend_uri, mounts "
+                    and not wmounts and wdb is None):
+                _error(f"{path}: [ws.{n}] needs profile, services, flags, backend_uri, database, mounts "
                        "or a resource key")
             workspaces[n] = WorkspaceOverride(
-                profile=prof, services=svc, flags=flags, resources=res, backend_uri=uri, mounts=wmounts)
+                profile=prof, services=svc, flags=flags, resources=res, backend_uri=uri, mounts=wmounts,
+                database=wdb)
 
     return DeveloperConfig(
         path=path,
@@ -534,6 +571,7 @@ def load(environ: Mapping[str, str]) -> DeveloperConfig:
         backend_uri=default_uri,
         agent_profile=agent_profile,
         mounts=container_mounts,
+        database=default_database,
     )
 
 
@@ -594,6 +632,52 @@ def resolve_backend_uri(dev: DeveloperConfig, n: int = 0, flag: str | None = Non
     if dev.backend_uri is not None:
         return Setting(dev.backend_uri, "config [defaults]")
     return Setting(None, "none")
+
+
+def resolve_database(dev: DeveloperConfig, n: int = 0, *, profile_name: str | None = None,
+                     flag: str | None = None) -> Setting:
+    """The workspace's database: `--db`, [ws.N], the profile in use, [defaults], else shared (D78)."""
+    from .command import PdvError
+
+    if flag is not None:
+        problem = database_problem(flag)
+        if problem:
+            raise PdvError(f"--db {flag}: {problem}", 2)
+        return Setting(flag, "flag")
+    over = dev.workspaces.get(n)
+    if over is not None and over.database is not None:
+        return Setting(over.database, f"config [ws.{n}]")
+    prof = dev.profile_overrides.get(profile_name) if profile_name else None
+    if prof is not None and prof.database is not None:
+        return Setting(prof.database, f"config [profile.{profile_name}]")
+    if dev.database is not None:
+        return Setting(dev.database, "config [defaults]")
+    return Setting("shared", "default")
+
+
+def database_name(value: str | None, n: int) -> str | None:
+    """The Postgres database `value` stands for in wsN; None for the shared one."""
+    if value in (None, "", "shared"):
+        return None
+    return f"penpot_ws{n}" if value == "own" else value
+
+
+def bucket_name(database: str) -> str:
+    return database.replace("_", "-")
+
+
+# The session's variables for a database of the workspace's own; none for the shared one.
+DATABASE_KEY = "PENPOT_DEVENV_DATABASE"
+DATABASE_VARIABLES = ("PENPOT_DATABASE_URI", "PENPOT_OBJECTS_STORAGE_S3_BUCKET", "PENPOT_DB_NAME")
+
+
+def database_pairs(database: str | None) -> list[tuple[str, str]]:
+    if database is None:
+        return []
+    return [(DATABASE_KEY, database),
+            ("PENPOT_DATABASE_URI", f"postgresql://postgres/{database}"),
+            ("PENPOT_OBJECTS_STORAGE_S3_BUCKET", bucket_name(database)),
+            ("PENPOT_DB_NAME", database)]
 
 
 def resolve_container(dev: DeveloperConfig) -> tuple[Setting, Setting]:
@@ -809,6 +893,7 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
             opencode_flag: str | None = None,
             clean_flag: str | None = None,
             agentic: bool = False,
+            db_flag: str | None = None,
             environ: Mapping[str, str] | None = None) -> Resolved:
     """Resolved settings for one workspace (what `pdv config` and start agree on)."""
     from . import profiles, services
@@ -864,4 +949,5 @@ def resolve(dev: DeveloperConfig, n: int = 0, *,
         backend_uri=resolve_backend_uri(dev, n, profile_name=prof_name),
         agent_profile=(Setting(dev.agent_profile, "config [agents]") if dev.agent_profile
                        else Setting("agent", "default")),
-        mounts=tuple(resolve_mounts(dev, n, profile_name=prof_name)))
+        mounts=tuple(resolve_mounts(dev, n, profile_name=prof_name)),
+        database=resolve_database(dev, n, profile_name=prof_name, flag=db_flag))

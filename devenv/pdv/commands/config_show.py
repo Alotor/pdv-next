@@ -20,6 +20,14 @@ def _fmt(value: str | None) -> str:
     return value
 
 
+def _database(n: int, setting: config.Setting) -> config.Setting:
+    """`own` with the name it stands for in wsN."""
+    name = config.database_name(setting.value, n)
+    if setting.value == "own" and name:
+        return config.Setting(f"own ({name})", setting.source)
+    return setting
+
+
 def format_text(n: int, resolved: config.Resolved, path: str | None) -> str:
     lines = [f"workspace ws{n}"]
     if path:
@@ -41,6 +49,7 @@ def format_text(n: int, resolved: config.Resolved, path: str | None) -> str:
         ("opencode_config", resolved.opencode_config),
         ("backend_uri", resolved.backend_uri),
         ("agents.default_profile", resolved.agent_profile),
+        ("database", _database(n, resolved.database)),
     )
     mount_rows = [("container.mounts", config.Setting(m.text, m.source)) for m in resolved.mounts] \
         or [("container.mounts", config.Setting(None, "none"))]
