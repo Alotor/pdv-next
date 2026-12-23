@@ -1921,14 +1921,19 @@ output and in caches that every workspace downloads again.
      touch `render-wasm` is kept for later (`new-devenv-later.md`).
    - A shared cargo target directory is possible, but builds would queue
      behind one lock and branches would evict each other's output.
-3. **One shared pnpm store.** Today each workspace has its own
-   (`storeDir: .pnpm-store`, inside the repository so pnpm can hard-link
-   into `node_modules`). One store saves 1 GB per workspace. Hard-linking
-   `node_modules` across workspaces would save ~1.3 GB more, but hard
-   links do not cross mount points, so it depends on mounting the store
-   and the workspace under one mount. Needs a test. A checkout's
-   worktrees share one store in their own folder, one mount, and there
-   it works (spike 0.32, D55, D57).
+3. **One shared pnpm store, linked on the host.** Today each workspace
+   has its own (`storeDir: .pnpm-store`, inside the repository so pnpm
+   can hard-link into `node_modules`): 1.1 to 1.3 GB each, almost all
+   of it the same files as the main checkout's. A store on a mount of
+   its own does not work: hard links do not cross mount points, so pnpm
+   copies `node_modules` instead, which costs more than today. Instead,
+   when pdv copies a checkout into a slot, it hard-links the source's
+   store files (`v11/files/`) into the copy's `.pnpm-store` on the host,
+   where there is no mount point, and copies the store's `index.db`,
+   which installs rewrite. The container's mounts stay as they are, and
+   pnpm in it links from its own store as today. A checkout's worktrees
+   share one store in their own folder, one mount (spike 0.32, D55,
+   D57). Spike 0.22, D79.
 4. **Workspaces stay clones, and the main repository can see them.**
    A new workspace is a full copy of `.git`, as today. That costs
    0.55 GB per workspace and keeps each one apart: a process in a
@@ -3953,12 +3958,12 @@ once through `pdv browser`.
 
 #### 4D — Disk and git
 
-Needs phase 3. Spike 0.22 first.
+Needs phase 3. Spike 0.22 first; answered (D79).
 
 | # | Change |
 |---|---|
 | 4D.1 | Each workspace registered in the main repository as a git remote `wsN`; `--branch` |
-| 4D.2 | Shared pnpm store, after testing the mount layout |
+| 4D.2 | Shared pnpm store: a copy's `.pnpm-store` gets the source's `v11/files/` hard-linked on the host and its own `index.db`; existing workspaces' store files that main's store holds are replaced by links. Same file system only; otherwise the store fills as today (spike 0.22, D79) |
 | 4D.3 | `du` and `clean` |
 
 **Done when**
@@ -4280,6 +4285,7 @@ devenv image, and stays on the reference and rootless machines.
 | Backend workers on ws1+ | Stay on: tasks are scoped by tenant. Only the stale documents are corrected (appendix A); Penpot has done that. |
 | Port binding | All interfaces by default, as today; `bind` setting for loopback. |
 | Agent browser | The developer's own browser through browse, for agents on the host and in the container; the optional `browser` service in the container for agents nobody watches. Agent-driven user tests of pull requests are the first option of phase 4 (section 5.13, D25). In the container the relay's port is the same inside and outside, and each paired workspace has a browser profile of its own (spike 0.33, D72). Every start publishes the relay's port; `pdv browser` installs browse in the home volume until the image has it, and sets up the profile and the pairing (D73). The `browser` service is the image's Chrome for Testing, headless, drawing in software, with its debugging port, `9223 + 10000·N`, forwarded to the published number by a small process in the container; the e2e report is served under `/playwright-report/` from the checkout's `.devenv/run/` and opened over the plain HTTP port (spikes 0.24–0.26, D74, D75). |
+| pnpm store | Each checkout keeps its `.pnpm-store` and its mounts. pdv hard-links the source checkout's store files into a copy's store on the host and copies `index.db`; a store on a mount of its own would make pnpm copy `node_modules` (spike 0.22, D79). |
 | Workspaces and git | Workspaces stay full clones. Each is registered in the main repository as a git remote, so its commits come with a fetch. Worktrees for every workspace were considered and left out (section 5.11); a slot linked to a worktree keeps working. |
 | Several checkouts in one container | Worktrees and workspaces together (D55, D57): any workspace holds a worktree per light task, in its checkout's `.worktrees/`, made by `pdv wt` with relative paths so git works on both sides, sharing the workspace's backend and database; a workspace for a task that needs its own running stack. `pdv serve` builds a checkout once and serves it; `--watcher` moves the one frontend watcher to it (item 3.10, phase 4G, D24, D54). |
 | Stopping a service | `pdv svc stop` closes the service's window and also stops the services that need it; an install belongs to its module and outlives one of its services (D29). |
@@ -4754,6 +4760,18 @@ on it, and 0.2, 0.5 and 0.12 start from `ref/pdv` and not from nothing.
   a migration made to fail stopped it, and the migration transaction left
   the copy as it was. The source came back unchanged. At today's shared
   size (31 MB of dump) `pg_dump` takes 0.4 s.
+- **0.22: yes, with the store linked on the host, not mounted**
+  (2026-12-23, D79; `measurements/2026-12-23/spike-0.22/`). With the
+  shared store on a mount of its own, pnpm copied `node_modules`
+  (585 MB for the frontend alone): hard links do not cross mount points,
+  even two bind mounts of one file system. One mount above the store and
+  the checkouts linked, at 52 MB, but would show every workspace to
+  every container. A store made on the host by linking another store's
+  `v11/files/` took 0.4 s, and the container's install linked from it
+  with nothing downloaded, at the same 52 MB. `index.db` must be copied,
+  not linked: installs rewrite it, and a package added in the copy then
+  stayed out of the source store. ws1, ws2, ws3 and ws5's stores repeat
+  about 4.3 GiB of the main checkout's.
 
 **Before phase 3**
 

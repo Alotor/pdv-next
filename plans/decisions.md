@@ -2447,3 +2447,48 @@ From spike 0.23 (D77), phase 4C gets its execution plan:
 - **`db drop` refuses a database pdv did not make.** A start may use
   a hand-made database with `--db NAME`, as it is, but pdv never marks
   it as its own.
+
+## D79. Spike 0.22: one pnpm store, linked on the host when a checkout is copied
+
+Date: 2026-12-23. Where: `new-devenv.md`, sections 5 (item 3 of the
+disk changes), 7 (phase 4D), 8 and 9 (spike 0.22);
+`measurements/2026-12-23/spike-0.22/`.
+
+In throwaway containers on sample checkouts of the frontend:
+
+- **A store on a mount of its own costs more than today.** Hard links
+  do not cross mount points, even between two bind mounts of one file
+  system, so pnpm copies every package into `node_modules`: 585 MB for
+  the frontend, about 1.6 GB over all modules, against today's 1.2 GB
+  store per checkout.
+- **Linking on the host works with today's mounts.** `cp -al` of a
+  store's `v11/files/` into another checkout's `.pnpm-store` takes
+  0.4 s; the install in the container then hard-links from it as from
+  its own store, offline, and the second checkout's `node_modules` adds
+  52 MB.
+- **`index.db` is copied.** pnpm 12's store index is a SQLite file that
+  installs rewrite; linked, two stores would share one index. With it
+  copied, a package added in one store stays out of the other. The
+  files are named by their content's hash and never rewritten.
+- **The existing stores are mostly main's.** ws1, ws2, ws3 and ws5
+  hold about 4.3 GiB of the same files as the main checkout's store.
+
+Decided: 4D.2 is the host-side link. When pdv copies a checkout into a
+slot, it links the source's store files into the copy's `.pnpm-store`
+and copies `index.db`; for existing workspaces, store files that main's
+store holds at the same path become links. Different file systems fall
+back to today's own store.
+
+Left out:
+
+- **The store on its own mount** (`pnpm_config_store_dir`, as the
+  worktrees use): pnpm copies instead of linking.
+- **One mount above every checkout:** links work, but every container
+  would see every workspace's files.
+- **pnpm's global store in the home volume:** a volume is a mount of its
+  own, so the same copy.
+
+Costs: a file edited in place under `node_modules` changes every
+checkout that shares it, as it already changes a checkout's store and
+worktrees, and as pnpm's global store does by design; `du` must count
+shared blocks once.
