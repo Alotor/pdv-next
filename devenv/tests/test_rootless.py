@@ -75,6 +75,24 @@ class RootlessTest(unittest.TestCase):
         r = first(fresh_runner(), (starts("docker", "run"), touch))
         self.assertEqual(rootless.container_uid(rootless.Docker(r), "img"), os.getuid())
 
+    def test_a_probe_left_behind_is_named(self):
+        import contextlib
+        import io
+        import shutil
+        made, rmtree = [], shutil.rmtree
+
+        def touch(argv):
+            made.append(argv[argv.index("-v") + 1].split(":")[0])
+            self.addCleanup(rmtree, made[0])
+            open(os.path.join(made[0], "uid"), "w").close()
+            return Result(0)
+        r = first(fresh_runner(), (starts("docker", "run"), touch))
+        out = io.StringIO()
+        with mock.patch.object(rootless.shutil, "rmtree", side_effect=PermissionError("denied")), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(rootless.container_uid(rootless.Docker(r), "img"), os.getuid())
+        self.assertIn(f"warning: could not remove {made[0]}: denied; remove it by hand", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

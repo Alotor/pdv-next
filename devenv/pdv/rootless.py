@@ -41,7 +41,10 @@ def container_uid(docker: Docker, image: str) -> int | None:
     except OSError:
         return None
     finally:
-        shutil.rmtree(probe, ignore_errors=True)
+        try:
+            shutil.rmtree(probe)
+        except OSError as e:
+            print(f"warning: could not remove {probe}: {e}; remove it by hand")
 
 
 def granted(docker: Docker, tree: Path, cuid: int) -> bool:
