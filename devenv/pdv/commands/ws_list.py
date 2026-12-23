@@ -2,7 +2,7 @@
 
 import json
 
-from .. import workspaces
+from .. import remotes, workspaces
 from ..command import Command
 from ..commands import svc_status
 
@@ -46,6 +46,8 @@ def format_text(rows: list[workspaces.WorkspaceRow]) -> str:
 
 
 def run(ctx, args):
+    if remotes.applies(ctx):
+        remotes.prune(ctx.run, ctx.checkout)
     rows = workspaces.list_rows(ctx)
     if args.json:
         print(json.dumps([r.as_dict() for r in rows], indent=2))

@@ -17,7 +17,8 @@ def real(argv):
 
 
 # The copy's git and rsync calls run for real; every other call is faked.
-COPYING = (lambda a: a[0] == "rsync" or (a[0] == "git" and any(w in a for w in ("ls-files", "rev-parse", "switch", "--unset"))),
+COPYING = (lambda a: a[0] == "rsync" or (a[0] == "git" and any(w in a for w in ("ls-files", "rev-parse", "switch", "config",
+                                                                                 "remote"))),
            real)
 
 
@@ -127,6 +128,94 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("ws stop --ws 2", err)
         self.assertFalse([a for a in r.argvs() if a[0] == "rsync"])
+
+
+def out_of(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True).stdout.strip()
+
+
+class RemoteTest(unittest.TestCase):
+    """The main checkout gets a remote wsN for each copy pdv makes (D80)."""
+
+    setUp = CopyTest.setUp
+    start = CopyTest.start
+
+    def test_a_commit_in_the_copy_comes_back_with_a_fetch(self):
+        _, status, out, err = self.start("--ws", "2")
+        self.assertEqual(status, 0, err)
+        repo, copy = self.box.checkout, self.box.workspaces / "ws2"
+        self.assertIn("added the git remote ws2", out)
+        self.assertEqual(out_of(repo, "config", "remote.ws2.url"), str(copy))
+        self.assertEqual(out_of(repo, "config", "remote.ws2.fetch"), "+refs/heads/ws2/*:refs/remotes/ws2/*")
+        self.assertEqual(out_of(repo, "config", "remote.ws2.pdv"), "true")
+        git(copy, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "in ws2")
+        git(repo, "fetch", "-q", "ws2")
+        self.assertEqual(out_of(repo, "log", "-1", "--format=%s", "ws2/develop"), "in ws2")
+        self.assertEqual(out_of(repo, "branch", "-r"), "ws2/develop", "only the copy's ws2/ branches")
+
+    def test_a_later_start_says_nothing_and_mends_the_url(self):
+        self.start("--ws", "2")
+        git(self.box.checkout, "remote", "set-url", "ws2", "/elsewhere")
+        _, status, out, err = self.start("--ws", "2")
+        self.assertEqual(status, 0, err)
+        self.assertNotIn("git remote", out)
+        self.assertEqual(out_of(self.box.checkout, "config", "remote.ws2.url"), str(self.box.workspaces / "ws2"))
+
+    def test_the_developers_own_remote_is_left_alone(self):
+        git(self.box.checkout, "remote", "add", "ws2", "/somewhere/else")
+        _, status, out, err = self.start("--ws", "2")
+        self.assertEqual(status, 0, err)
+        self.assertIn("has a remote ws2 of its own (/somewhere/else); pdv leaves it", out)
+        self.assertEqual(out_of(self.box.checkout, "config", "remote.ws2.url"), "/somewhere/else")
+        self.assertEqual(out_of(self.box.checkout, "config", "remote.ws2.pdv"), "")
+
+    def test_the_copy_does_not_keep_the_checkouts_remotes(self):
+        self.start("--ws", "2")
+        self.start("--ws", "3")
+        copy = self.box.workspaces / "ws3"
+        self.assertEqual(out_of(copy, "config", "--get-regexp", r"^remote\."), "")
+        self.assertEqual(out_of(self.box.checkout, "remote"), "ws2\nws3")
+
+    def test_a_remote_whose_folder_is_gone_is_dropped_but_its_branches_stay(self):
+        self.start("--ws", "2")
+        repo, copy = self.box.checkout, self.box.workspaces / "ws2"
+        git(copy, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "in ws2")
+        git(repo, "fetch", "-q", "ws2")
+        import shutil
+        shutil.rmtree(copy)
+        _, status, _, err = self.start("--ws", "3")
+        self.assertEqual(status, 0, err)
+        self.assertIn("removed the git remote ws2", err)
+        self.assertEqual(out_of(repo, "remote"), "ws3")
+        self.assertEqual(out_of(repo, "log", "-1", "--format=%s", "refs/remotes/ws2/develop"), "in ws2")
+
+    def test_a_linked_slot_gets_no_remote(self):
+        other = self.box.root / "clone"
+        git(self.box.root, "clone", "-q", str(self.box.checkout), str(other))
+        (self.box.workspaces / "ws3").symlink_to(other)
+        _, status, _, err = self.start("--ws", "3")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(out_of(self.box.checkout, "remote"), "")
+
+    def test_the_fetch_runs_nothing_the_copy_sets(self):
+        self.start("--ws", "2")
+        repo, copy = self.box.checkout, self.box.workspaces / "ws2"
+        marks = self.box.root / "marks"
+        marks.mkdir()
+        for hook in ("post-checkout", "pre-push", "reference-transaction", "post-merge", "post-receive",
+                     "update", "pre-receive", "push-to-checkout"):
+            path = copy / ".git" / "hooks" / hook
+            path.write_text(f"#!/bin/sh\ntouch {marks}/{hook}\n")
+            path.chmod(0o755)
+        git(copy, "config", "core.fsmonitor", f"touch {marks}/fsmonitor; false")
+        git(copy, "config", "uploadpack.packObjectsHook", f"touch {marks}/packobjects; false")
+        git(copy, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+            "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "in ws2")
+        for name in list(marks.iterdir()):
+            name.unlink()
+        git(repo, "fetch", "-q", "ws2")
+        self.assertEqual(out_of(repo, "log", "-1", "--format=%s", "ws2/develop"), "in ws2")
+        self.assertEqual(sorted(p.name for p in marks.iterdir()), [])
 
 
 class WorkdirTest(unittest.TestCase):

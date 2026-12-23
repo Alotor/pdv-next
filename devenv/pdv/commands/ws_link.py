@@ -44,7 +44,9 @@ def run(ctx, args):
     slot.symlink_to(here)
     print(f"[ws{n}] linked to {here}.\n"
           f"pdv run in that checkout now acts on ws{n}: pdv ws start, pdv ws attach, ...\n"
-          f"Undo with: pdv ws unlink --ws {n}")
+          f"Undo with: pdv ws unlink --ws {n}\n"
+          f"Its commits stay in {here}; pdv adds git remotes only for the copies it makes "
+          f"(`git remote add ws{n} {here}` in another checkout fetches them).")
     return 0
 
 

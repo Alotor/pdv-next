@@ -5,9 +5,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import (agents, config_env, config_js, confirm, devenv_dir, image, infra, last_start, mounts, profiles,
-               recipes, remote_backend, rootless, selfcopy, serve, services, settings, slots, tmux, workspace,
-               worktrees)
+from .. import (agents, config_env, config_js, confirm, devenv_dir, image, infra, last_start, mounts, profiles, recipes, remote_backend, remotes, rootless, selfcopy, serve, services, settings, slots, tmux, workspace, worktrees)
 from ..command import Command, PdvError
 from ..config import DeveloperConfig
 from ..shell import DockerShell
@@ -442,6 +440,7 @@ def run(ctx, args):
                        "under its running services")
     if state == "running" and not args.recreate:
         print(f"[{inst.name}] already running.")
+        remotes.follow(ctx, inst)
         if args.db is not None:
             switch_database(ctx, inst, shell, args.db, plan.database)
         if selected is not None:
@@ -499,6 +498,7 @@ def run(ctx, args):
             print(f"[{inst.name}] has no copy at {inst.source_path} yet; creating it.")
         workspace.sync(ctx.run, ctx.checkout, inst)
         slots.finish(inst.source_path)
+    remotes.follow(ctx, inst)
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)
     flags_text = penpot_flags or ""
     js = config_js.apply(

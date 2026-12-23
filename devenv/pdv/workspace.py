@@ -10,6 +10,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from . import remotes
 from .command import PdvError
 from .instance import Instance
 from .runner import Runner
@@ -84,6 +85,7 @@ def sync(run: Runner, checkout: Path, inst: Instance) -> None:
     finally:
         os.unlink(f.name)
     run(["git", "-C", str(target), "switch", "-C", f"{inst.name}/{branch}"], capture=True)
+    remotes.drop_copied(run, target)
 
 
 def check_workdir(run: Runner, checkout: Path, raw: str) -> Path:
