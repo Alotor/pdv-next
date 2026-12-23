@@ -126,3 +126,88 @@ class DuCommandTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CleanTest(unittest.TestCase):
+    def setUp(self):
+        from .test_ws_start import STATE
+        self.box = Sandbox(self)
+        self.copy = self.box.copy(5)
+        tree(self.copy, ["render-wasm/target/frontend", "render-wasm/target/exporter", "render-wasm/target/debug",
+                         "frontend/.shadow-cljs", ".clj-kondo/.cache", ".clj-kondo/hooks", ".devenv/logs",
+                         "backend/logs", "frontend/node_modules", ".git", "tmp"])
+        (self.copy / "render-wasm/target/.rustc_info.json").write_text("{}")
+        (self.copy / ".clj-kondo/config.edn").write_text("{}")
+        for name in ("backend.log", "backend.log.1"):
+            (self.copy / ".devenv/logs" / name).write_text("x")
+        for name in ("main-latest.log", "main-1.log"):
+            (self.copy / "backend/logs" / name).write_text("x")
+        self.STATE = STATE
+
+    def runner(self, state=None, tracked=()):
+        r = FakeRunner()
+        r.on(self.STATE, Result(0, f"{state}\n") if state else Result(1))
+        r.on(starts("du", "-sk"), lambda argv: Result(0, "".join(f"1024\t{p}\n" for p in argv[2:])))
+        r.on(lambda a: a[0] == "git" and "ls-files" in a,
+             lambda a: Result(0, "x\n" if a[-1] in tracked else ""))
+        r.on(lambda a: a[:2] == ["docker", "run"] and "sh" in a,
+             stdout="2048\t/home/penpot/.cargo/registry\n1024\t/home/penpot/.npm/_cacache\n")
+        return r
+
+    def removed(self, r):
+        return [a[-1] for a in r.argvs() if a[:2] == ["docker", "run"] and "rm" in a]
+
+    def test_wasm_old_keeps_the_current_builds(self):
+        r = self.runner()
+        status, out, err = self.box.run(r, "clean", "wasm-old", "--ws", "5", "--yes")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(self.removed(r), ["/clean/render-wasm/target/debug"])
+        self.assertIn("[ws5] wasm-old: render-wasm/target/debug 1.0M", out)
+
+    def test_logs_keep_the_live_files(self):
+        r = self.runner()
+        status, _, err = self.box.run(r, "clean", "logs", "--ws", "5", "--yes")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(self.removed(r), ["/clean/.devenv/logs/backend.log.1", "/clean/backend/logs/main-1.log"])
+
+    def test_caches_leave_the_tracked_configuration(self):
+        r = self.runner()
+        status, _, err = self.box.run(r, "clean", "caches", "--ws", "5", "--yes")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(self.removed(r), ["/clean/frontend/.shadow-cljs", "/clean/.clj-kondo/.cache"])
+
+    def test_a_path_with_tracked_files_is_left_whatever_the_category(self):
+        r = self.runner(tracked=("frontend/node_modules",))
+        status, out, err = self.box.run(r, "clean", "node_modules", "--ws", "5", "--yes")
+        self.assertEqual(status, 1)
+        self.assertIn("frontend/node_modules holds tracked files; left", out)
+        self.assertEqual(self.removed(r), [])
+
+    def test_downloads_go_through_the_home_volume(self):
+        r = self.runner()
+        status, out, err = self.box.run(r, "clean", "downloads", "--ws", "5", "--yes")
+        self.assertEqual(status, 0, err)
+        self.assertIn("[ws5] downloads: penpotdev_ws5_user_data: /home/penpot/.cargo/registry 2.0M", out)
+        rm = [a for a in r.argvs() if a[:2] == ["docker", "run"] and "rm" in a]
+        self.assertEqual([a[-1] for a in rm], ["/home/penpot/.cargo/registry", "/home/penpot/.npm/_cacache"])
+        self.assertIn("penpotdev_ws5_user_data:/home/penpot", rm[0])
+        self.assertIn("none", rm[0])
+
+    def test_a_running_workspace_keeps_what_its_services_use(self):
+        r = self.runner(state="running")
+        status, out, err = self.box.run(r, "clean", "caches", "logs", "--ws", "5", "--yes")
+        self.assertEqual(status, 1)
+        self.assertIn("[ws5] caches: its workspace is running; `pdv ws stop --ws 5` first", out)
+        self.assertEqual(len(self.removed(r)), 2, "the logs only")
+
+    def test_nothing_is_removed_without_a_yes(self):
+        r = self.runner()
+        status, _, err = self.box.run(r, "clean", "wasm", "--ws", "5")
+        self.assertEqual(status, 1)
+        self.assertIn("nothing was removed", err)
+        self.assertEqual(self.removed(r), [])
+        self.assertTrue((self.copy / "render-wasm/target").is_dir())
+
+    def test_tmp_git_and_worktrees_are_no_category(self):
+        status, _, err = self.box.run(self.runner(), "clean", "tmp", "--ws", "5", "--yes")
+        self.assertEqual(status, 2)

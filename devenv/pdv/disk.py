@@ -18,7 +18,8 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "pnpm-store": (store.STORE,),
     "node_modules": (),  # store.module_folders
     "wasm": ("render-wasm/target",),
-    "caches": ("*/.shadow-cljs", ".shadow-cljs", ".cpcache", "*/.cpcache", ".lsp", ".clj-kondo"),
+    "caches": ("*/.shadow-cljs", ".shadow-cljs", ".cpcache", "*/.cpcache", ".lsp/.cache",
+               ".clj-kondo/.cache"),
     "build": ("frontend/resources/public/js", "frontend/target", "exporter/target"),
     "logs": (".devenv/logs", "backend/logs"),
     "worktrees": (".worktrees",),
@@ -120,3 +121,38 @@ def volume_sizes(docker) -> dict[str, int]:
             if size is not None:
                 sizes[parts[0]] = size
     return sizes
+
+
+# --- clean
+
+# What `pdv clean` removes: only what a start rebuilds or downloads again. `.git`, `tmp/`,
+# worktrees and `backend/assets` hold work and are never among them.
+CLEANABLE = ("wasm-old", "wasm", "caches", "node_modules", "logs", "downloads")
+# A running service uses these; the workspace must be stopped first.
+NEEDS_STOPPED = frozenset({"wasm", "caches", "node_modules", "downloads"})
+# The renderer's current build folders (`render-wasm/_build_env`: target/$RENDER_TARGET).
+WASM_CURRENT = ("frontend", "exporter")
+# The backend's log4j files being written; its rolled ones are main-N.log.
+LIVE_LOGS = ("main-latest.log", "main.log")
+# The home volume's download caches, as the container sees them.
+HOME = "/home/penpot"
+DOWNLOADS = (".cargo/registry", ".cache/ms-playwright", ".cache/pnpm", ".npm/_cacache", ".m2/repository",
+             ".local/share/pnpm/store")
+
+
+def clean_paths(checkout: Path, category: str) -> list[Path]:
+    """The checkout's paths `clean CATEGORY` removes; `downloads` is the home volume's (`DOWNLOADS`)."""
+    if category == "wasm-old":
+        target = checkout / "render-wasm" / "target"
+        return sorted(p for p in target.iterdir()
+                      if p.is_dir() and not p.is_symlink() and p.name not in WASM_CURRENT) if target.is_dir() else []
+    if category == "wasm":
+        return category_paths(checkout, "wasm")
+    if category in ("caches", "node_modules"):
+        return category_paths(checkout, category)
+    if category == "logs":
+        rotated = sorted(Path(p) for p in glob.glob(str(checkout / ".devenv" / "logs" / "*.log.1")))
+        backend = checkout / "backend" / "logs"
+        old = sorted(p for p in backend.iterdir() if p.name not in LIVE_LOGS) if backend.is_dir() else []
+        return rotated + old
+    return []
