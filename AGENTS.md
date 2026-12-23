@@ -44,6 +44,7 @@ section numbers.
 | `new-devenv-browser-service.md` | Execution plan for the rest of phase 4E: the headless `browser` service, `pdv svc browser screenshot`, `pdv test e2e` with its report (4E.2 to 4E.4) |
 | `new-devenv-config.md` | Execution plan for the rest of phase 4B: tables checked, settings re-read at a service start, configured flags after `_env`'s, mounts (4B.7) |
 | `new-devenv-db.md` | Execution plan for phase 4C: `--db own` or a name, the seed and `agent.json`, the `db` commands, tools that follow the database |
+| `new-devenv-disk.md` | Execution plan for phase 4D: a git remote per copy, `--branch`, the pnpm store linked on the host, `dedupe`, `du` and `clean` |
 | `new-devenv-gateway.md` | The MCP gateway, a separate proposal off the roadmap |
 | `new-devenv-later.md` | Designs kept for later: remote control, status widget, scratch checkouts, branch-change automation, extras, seed sets |
 | `decisions.md` | The decision log: each decision with its reasons and the options left out |

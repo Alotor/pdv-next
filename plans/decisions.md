@@ -2492,3 +2492,46 @@ Costs: a file edited in place under `node_modules` changes every
 checkout that shares it, as it already changes a checkout's store and
 worktrees, and as pnpm's global store does by design; `du` must count
 shared blocks once.
+
+## D80. Phase 4D's execution plan: remotes for pdv's copies, the store linked at the copy, `dedupe`, `du` and `clean`
+
+Date: 2026-12-23. Where: `new-devenv-disk.md`; `new-devenv.md`,
+sections 5.11 (item 4), 7 (phase 4D) and 8.
+
+- **A remote only for the copies pdv makes.** At the copy and at each
+  start, the main checkout gets `wsN` with the copy's host path, a fetch
+  of `wsN/*` and the mark `remote.wsN.pdv = true`. A remote of that name
+  without the mark is the developer's and stays. A linked slot is the
+  developer's own clone: pdv adds nothing for it. Marked remotes whose
+  folder is gone are dropped, so `git fetch --all` keeps working.
+  Develop's `manage.sh` registers no remote, whatever section 5.11 said.
+- **The fetch must run nothing of the copy's.** The container writes
+  the copy's `.git`, and the host's git reads it on a fetch. A test
+  sets a hook, `core.fsmonitor` and `uploadpack.packObjectsHook` in a
+  copy and checks that none runs.
+- **`--branch REF` only when a copy is made**, from a commit the main
+  checkout has, on `wsN/NAME`, without ws0's working files. It is not
+  kept for later starts.
+- **The store is linked inside `workspace.sync`** (D79): `files/`
+  linked and `index.db` copied for a new store; same-path files
+  linked and `index.db` kept for an existing one. `EXDEV` falls back to
+  today's store.
+- **`pdv dedupe` for stores made before**, run by the developer: the
+  pass rewrites files in a live checkout's store, so it is a command,
+  not a side effect of a start. `--all` covers pdv's copies; a linked
+  slot only when named.
+- **`du` counts with one `du -sk` run**, main's store first, so a
+  linked file counts once; volumes from `docker system df -v`.
+- **`clean` removes only what is rebuilt or downloaded again**, by
+  category, with the size shown and a confirmation; the categories a
+  running service uses need the workspace stopped.
+
+Left out:
+
+- Remotes for linked slots: they are clones the developer manages.
+- Fetching every branch of a copy: the copy holds the main checkout's
+  branches too, which would only repeat.
+- Linking the store at every start: a start would rewrite a store's
+  files without being asked.
+- A Python walk for `du`: slower for the same count.
+

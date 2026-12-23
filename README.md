@@ -156,6 +156,7 @@ files are split out of it and refer to its section numbers.
 | [`new-devenv-browser-service.md`](plans/new-devenv-browser-service.md) | Execution plan for the rest of phase 4E: the headless `browser` service, its screenshot, `pdv test e2e` with its report (items 4E.2 to 4E.4) |
 | [`new-devenv-config.md`](plans/new-devenv-config.md) | Execution plan for the rest of phase 4B: tables checked, settings re-read at a service start, the configured flags after `_env`'s, extra mounts (item 4B.7) |
 | [`new-devenv-db.md`](plans/new-devenv-db.md) | Execution plan for phase 4C: `--db own` or a name, the seed and `agent.json`, the `db` commands, tools that follow the database |
+| [`new-devenv-disk.md`](plans/new-devenv-disk.md) | Execution plan for phase 4D: a git remote per copy, `--branch`, the pnpm store linked on the host, `dedupe`, `du` and `clean` |
 | [`new-devenv-gateway.md`](plans/new-devenv-gateway.md) | The MCP gateway, a separate proposal off the roadmap |
 | [`new-devenv-later.md`](plans/new-devenv-later.md) | Designs kept for later |
 | [`decisions.md`](plans/decisions.md) | The decision log, with the reasons and the options left out |
