@@ -10,7 +10,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import remotes
+from . import remotes, store
 from .command import PdvError
 from .instance import Instance
 from .runner import Runner
@@ -105,6 +105,7 @@ def sync(run: Runner, checkout: Path, inst: Instance, ref: tuple[str, str] | Non
             raise PdvError(f"[{inst.name}] could not check out {commit} in the copy: {r.stderr.strip()}")
         print(f"[{inst.name}] the copy is on {inst.name}/{name}, at {commit[:10]}.")
         remotes.drop_copied(run, target)
+        store.share(checkout, target, inst.name)
         return
     with tempfile.NamedTemporaryFile("w", prefix="pdv-files-", delete=False) as f:
         f.write(listed.stdout)
@@ -115,6 +116,7 @@ def sync(run: Runner, checkout: Path, inst: Instance, ref: tuple[str, str] | Non
         os.unlink(f.name)
     run(["git", "-C", str(target), "switch", "-C", f"{inst.name}/{branch}"], capture=True)
     remotes.drop_copied(run, target)
+    store.share(checkout, target, inst.name)
 
 
 def check_workdir(run: Runner, checkout: Path, raw: str) -> Path:
