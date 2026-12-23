@@ -3962,6 +3962,19 @@ once through `pdv browser`.
 Needs phase 3. Spike 0.22 first; answered (D79). The execution plan is
 `new-devenv-disk.md` (D80).
 
+**Where it stands** (D80). Every item of 4D is in pdv:
+- each copy pdv makes is a git remote `wsN` of the main checkout, and a
+  test proves the fetch runs nothing the copy sets;
+- `--branch REF` starts a new copy on `wsN/NAME`;
+- a new copy's pnpm store is linked to the main checkout's, and
+  `pdv dedupe` relinks older copies, `node_modules` included;
+- `pdv du` and `pdv clean` by category.
+
+Live on ws5 (2026-12-23): 5.5 GB of checkout to 4.0 GB, `du` matching
+plain `du` over every checkout, the system suite's `disk` step passes.
+The 8 GB per workspace counts the home volume (3.7 GB on ws5), which
+item 1.6's shared cache volume shrinks at the image release.
+
 | # | Change |
 |---|---|
 | 4D.1 | Each workspace registered in the main repository as a git remote `wsN`; `--branch` |

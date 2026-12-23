@@ -89,7 +89,7 @@ plan has read, or when the plan changes a row below.
 | Serving another checkout | None | Penpot's `select-worktree NAME` as `pdv serve NAME`: nginx serves the frontend of a built checkout under the workdir, a worktree included, with the running backend (section 5.11, item 3.10, D24) | Taken from Penpot |
 | The opencode configuration | `run --opencode-config-dir DIR`, passed to `manage.sh` | `pdv ws start --opencode-config DIR` and the `[container] opencode_config` key, mounted at every start (D23) | Taken from Penpot, made a setting |
 | Finding the checkout | `--repo PATH`, then `PENPOT_REPO`, then the git worktree it runs from, then `~/Code/penpot` | `--repo PATH`, `PENPOT_REPO`, the Penpot checkout of the current directory, then the `repo` key of `~/.config/pdv/config.toml`; a launcher on the `PATH` runs pdv, from its own repository, against that checkout (section 5.2, D23, D39) | Taken |
-| Disk | None | `pdv du` and `pdv clean`; per-workspace sizes (phase 4D) | Plan only |
+| Disk | None | `pdv du` and `pdv clean` by category; a copy's pnpm store linked to the main checkout's, and `pdv dedupe` for older copies (phase 4D, D79, D80) | In pdv |
 | Port binding | As today | `bind` setting for loopback | Plan only |
 | A deployed backend | None | `backend:remote` against an address the developer sets (section 5.15) | Plan only |
 

@@ -105,7 +105,13 @@ pdv wt rm fix-tooltip
 A worktree shares the workspace's backend and database. Run `pdv test`
 from inside the worktree to test its code. A task that changes the
 backend, the database schema or the API needs a workspace of its own:
-ask the developer for one (`pdv ws start --ws new`, on the host).
+ask the developer for one (`pdv ws start --ws new`, on the host, with
+`--branch REF` to start it on a branch).
+
+In a workspace copy (ws1 and up), commit on the branch pdv made, named
+`wsN/<branch>`, or on a new branch under `wsN/`: the developer fetches
+those into the main checkout with `git fetch wsN`, and a branch with
+another name stays behind.
 
 ## The database
 
@@ -157,3 +163,6 @@ pdv svc browser screenshot                   # the browser's open page
   why it failed.
 - `pdv report` prints the checklist for a devenv bug report, with this
   workspace's names filled in. Paste it to the developer, or follow it.
+- A full disk: `pdv du` (host) shows what each workspace takes. Suggest
+  `pdv clean CATEGORY --ws N` to the developer rather than deleting
+  build folders yourself.

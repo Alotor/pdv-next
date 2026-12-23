@@ -40,6 +40,9 @@ this repository, not in Penpot (D39).
 | `pdv/config_env.py` | `<workspace>/.devenv/config.env`, written atomically at `ws start`, and again by a service start that finds the developer's file changed (`refresh.py`). |
 | `pdv/refresh.py` | A service started from the host reads `config.toml` again with the start's recorded options and environment: `config.env`, tmux's environment and `config.js` follow; the mcp service brings `enable-mcp` (D76). |
 | `pdv/databases.py` | The shared Postgres for `pdv db`: psql from the host (the infra's container) or inside a workspace's, the databases with their `devenv_meta`, and which workspace's `config.env` records each (D78). |
+| `pdv/remotes.py` | The git remote `wsN` in the main checkout for each copy pdv makes, marked `remote.wsN.pdv`; pruned when its folder is gone (D80). |
+| `pdv/store.py` | A copy's pnpm store linked to the main checkout's on the host: a new store's files linked and `index.db` copied, an existing one's files and `node_modules` relinked by content hash (D79, D80). |
+| `pdv/disk.py` | The categories of `pdv du` and `pdv clean`, one `du -sk` run over every path, the volumes' sizes from `docker system df -v`. |
 | `pdv/mounts.py` | Extra host directories, `--mount` and `mounts`: parsed, checked, written to `.devenv/run/mounts.yml`, which labels the container with them (D63). |
 | `pdv/rootless.py` | Rootless Docker: the container user's write access to the mounted tree, granted with ACLs. |
 | `pdv/workspace.py` | wsN's copy of the live repository, and the checks of workdir mode. |
@@ -88,6 +91,7 @@ this repository, not in Penpot (D39).
 | `pdv/commands/svc_browser_screenshot.py` | `pdv svc browser screenshot` |
 | `pdv/commands/jobs.py` | `pdv jobs` |
 | `pdv/commands/report.py` | `pdv report` |
+| `pdv/commands/du.py`, `clean.py`, `dedupe.py` | `pdv du`, `pdv clean`, `pdv dedupe` |
 | `pdv/commands/browser.py` | `pdv browser`: the workspace's own Chrome window, paired with browse |
 | `pdv/commands/config_show.py` | `pdv config`: resolved settings and their source |
 | `pdv/commands/profiles_list.py` | `pdv profiles list` |

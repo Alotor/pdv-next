@@ -678,6 +678,53 @@ def api(base, token, method, params=None, timeout=30):
         raise Fail(f"{method}: {e}")
 
 
+def step_disk(s):
+    """A copy on a branch, its commit fetched back, its store shared, du and clean (4D, D80)."""
+    git = ["git", "-C", str(s.repo)]
+    branch = run([*git, "branch", "--show-current"]).stdout.strip()
+    if not branch:
+        raise Skip("the main checkout is on no branch")
+    s.ws("ws", "stop", check=False)
+    s.ws("ws", "start", "--fresh", "--sync", "--branch", branch, "--no-services", timeout=900)
+    copy = Path(run([*git, "config", f"remote.ws{s.n}.url"]).stdout.strip())
+    expect(copy.is_dir(), f"no remote ws{s.n} in the main checkout")
+    current = run(["git", "-C", str(copy), "branch", "--show-current"]).stdout.strip()
+    expect(current == f"ws{s.n}/{branch}", f"the copy is on {current}, not ws{s.n}/{branch}")
+    dirty = run(["git", "-C", str(copy), "status", "--porcelain", "--untracked-files=no"]).stdout.strip()
+    expect(not dirty, f"the copy has changes after --branch:\n{tail(dirty)}")
+
+    s.sh("cd ~/penpot && git -c user.name=suite -c user.email=suite@example.com "
+         "commit -q --allow-empty -m 'pdv suite: fetched back'")
+    run([*git, "fetch", "-q", f"ws{s.n}"], check=True)
+    ref = f"refs/remotes/ws{s.n}/{branch}"
+    subject = run([*git, "log", "-1", "--format=%s", ref]).stdout.strip()
+    run([*git, "update-ref", "-d", ref])
+    expect(subject == "pdv suite: fetched back", f"git fetch ws{s.n} gave {subject!r}")
+
+    shared = "no store in the main checkout"
+    files = s.repo / ".pnpm-store"
+    if files.is_dir():
+        sample = next((p for p in (copy / ".pnpm-store").rglob("*") if p.is_file() and "files" in p.parts), None)
+        expect(sample is not None and sample.stat().st_nlink > 1, f"the copy's store file {sample} is not shared")
+        shared = "store shared"
+
+    report = json.loads(s.ws("du", "--json").stdout)
+    [usage] = report["workspaces"]
+    plain = run(["du", "-sk", str(files), str(copy)]).stdout.splitlines() if files.is_dir() else \
+        run(["du", "-sk", str(copy)]).stdout.splitlines()
+    measured = int(plain[-1].split()[0]) * 1024
+    off = abs(usage["checkout_bytes"] - measured) / max(measured, 1)
+    expect(off < 0.05, f"pdv du says {usage['checkout_bytes']} bytes, du -sk {measured}")
+
+    refused = s.ws("clean", "wasm", "--yes", check=False)
+    expect(refused.returncode == 1 and "is running" in refused.stdout, f"clean wasm while running: {tail(refused.stdout)}")
+    logs = s.ws("clean", "logs", "--yes", check=False)
+    expect(logs.returncode == 0, f"clean logs: {tail(logs.stdout + logs.stderr)}")
+    left = list((copy / ".devenv" / "logs").glob("*.log.1"))
+    expect(not left, f"clean logs left {left}")
+    return f"ws{s.n}/{branch}, a commit fetched back, {shared}, du within {off * 100:.1f}%, clean"
+
+
 def step_db(s):
     """A database of the workspace's own: made, seeded, verified, switched, reset and dropped (4C, D78)."""
     own, scratch = f"penpot_ws{s.n}", "pdv_suite_scratch"
@@ -808,6 +855,7 @@ STEPS = [
     ("e2e", step_e2e, ["ready"]),
     ("config", step_config, ["start"]),
     ("db", step_db, ["start"]),
+    ("disk", step_disk, ["start"]),
     ("parity", step_parity, []),
     ("stop", step_stop, []),
     ("drop", step_drop, ["stop"]),

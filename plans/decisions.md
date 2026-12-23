@@ -2535,3 +2535,18 @@ Left out:
   files without being asked.
 - A Python walk for `du`: slower for the same count.
 
+**Found while building it** (2026-12-23):
+
+- **`dedupe` relinks `node_modules` too.** pnpm hard-links them from
+  the store, so replacing the store's files alone freed nothing on
+  ws5. Each `node_modules` file is linked to the main store's file named
+  by its content's SHA-512.
+- **Pruning a remote keeps its fetched branches**: only the config
+  section goes.
+- **`clean` never removes a path that holds a tracked file**: the first
+  `caches` list took `.clj-kondo/`, which holds Penpot's lint
+  configuration. The caches are `.lsp/.cache` and `.clj-kondo/.cache`.
+- **`clean` removes through a one-shot container**, as root, so files
+  the container's uid wrote go too.
+- **`du` has a `tmp` category**, shown and never cleaned.
+
