@@ -15,7 +15,7 @@ def attaches(r):
 
 class WsAttachTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def test_attaches_with_a_terminal_as_penpot(self):
         r = FakeRunner().on(STATE, stdout="running\n")

@@ -81,7 +81,7 @@ class FakePair:
 
 class BrowserTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.folder = browse.folder(self.box.workspaces, "ws1")
         self.launched = []
@@ -217,7 +217,7 @@ class BrowserTest(unittest.TestCase):
 
 class WsStatusTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def state(self, container):

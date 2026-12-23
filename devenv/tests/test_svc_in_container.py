@@ -60,7 +60,7 @@ def in_container_runner(windows=None):
 
 class InContainerRefuseTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.env = {"PDV_IN_CONTAINER": "1"}
 
     def test_refuses_ws_list(self):
@@ -88,7 +88,7 @@ class InContainerRefuseTest(unittest.TestCase):
 
 class InContainerMoreTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.env = {"PDV_IN_CONTAINER": "1"}
 
     def test_refuses_agent(self):
@@ -108,7 +108,7 @@ class InContainerMoreTest(unittest.TestCase):
 
 class InContainerSvcTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.env = {"PDV_IN_CONTAINER": "1"}
 
     def test_status_uses_local_tmux_not_docker(self):
@@ -159,13 +159,13 @@ class InContainerSvcTest(unittest.TestCase):
 
 class InContainerDetectionTest(unittest.TestCase):
     def test_env_override_false(self):
-        box = Sandbox()
+        box = Sandbox(self)
         from pdv.context import from_environ
         ctx = from_environ({**box.env, "PDV_IN_CONTAINER": "0"}, box.root)
         self.assertFalse(ctx.in_container)
 
     def test_env_override_true(self):
-        box = Sandbox()
+        box = Sandbox(self)
         from pdv.context import from_environ
         ctx = from_environ({**box.env, "PDV_IN_CONTAINER": "1"}, box.root)
         self.assertTrue(ctx.in_container)

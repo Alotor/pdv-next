@@ -1,3 +1,4 @@
+import os
 import tempfile
 import threading
 import unittest
@@ -30,7 +31,7 @@ def docker(containers=None, volumes=()):
 
 class SlotsTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def ctx(self, runner):
         ctx = from_environ(self.box.env, Path(__file__).parent.parent)
@@ -82,7 +83,7 @@ class SlotsTest(unittest.TestCase):
 
 class WsStartNewTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         (self.box.checkout / ".git").mkdir()
         self.box.copy(1)
 
@@ -126,10 +127,11 @@ class MemoryNoteTest(unittest.TestCase):
         f = tempfile.NamedTemporaryFile("w", suffix="meminfo", delete=False)
         f.write(f"MemTotal: 32000000 kB\nMemAvailable: {available_kb} kB\n")
         f.close()
+        self.addCleanup(os.unlink, f.name)
         return mock.patch.object(confirm, "MEMINFO", Path(f.name))
 
     def test_a_start_that_does_not_fit_says_so_in_one_line_and_starts(self):
-        box = Sandbox()
+        box = Sandbox(self)
         box.copy(1)
         with self.meminfo(3 * 1024 * 1024):
             status, out, err = box.run(fresh_runner(), "ws", "start", "--ws", "1", "--profile", "full")

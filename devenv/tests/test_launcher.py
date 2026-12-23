@@ -3,6 +3,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,6 +50,7 @@ class SplitRepoTest(unittest.TestCase):
 class FindCheckoutTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp)
         self.ws0 = make_checkout(self.tmp / "penpot")
         self.ws1 = make_checkout(self.tmp / "workspaces" / "ws1")
         self.outside = self.tmp / "elsewhere"
@@ -128,6 +130,7 @@ class FindCheckoutTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp)
         self.code = make_code(self.tmp / "pdv-repo" / "devenv")
         self.ws1 = make_checkout(self.tmp / "ws1")
 
@@ -184,6 +187,7 @@ class MainTest(unittest.TestCase):
 class InstallTest(unittest.TestCase):
     def test_installs_a_link_that_runs_pdv_on_a_checkout_without_devenv(self):
         tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp)
         checkout = make_checkout(tmp / "penpot")
         env = {"HOME": str(tmp), "PATH": os.environ["PATH"], "PDV_BIN_DIR": str(tmp / "bin")}
         subprocess.run([str(DEVENV / "install")], env=env, check=True, capture_output=True)

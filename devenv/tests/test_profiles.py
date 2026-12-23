@@ -48,7 +48,7 @@ class ShippedProfilesTest(unittest.TestCase):
 
 class ProfilesListTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def test_lists_text(self):
         status, out, err = self.box.run(FakeRunner(), "profiles", "list")
@@ -68,7 +68,7 @@ class ProfilesListTest(unittest.TestCase):
 
 class WsStartProfileTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_profile_sets_penpot_devenv_services(self):

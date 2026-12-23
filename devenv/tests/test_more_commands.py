@@ -24,7 +24,7 @@ def running(state="running", mount=None):
 
 class WsExecTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def test_runs_as_penpot_in_the_checkout_with_the_bashrc(self):
         r = running().on(has("bash", "-c"), returncode=3)
@@ -63,13 +63,13 @@ class WsExecTest(unittest.TestCase):
 
 class WsLogsTest(unittest.TestCase):
     def test_follows_the_last_lines(self):
-        box, r = Sandbox(), FakeRunner()
+        box, r = Sandbox(self), FakeRunner()
         box.run(r, "ws", "logs", "--ws", "2")
         [logs] = [a for a in r.argvs() if compose_project(a) == "penpotdev-ws2"]
         self.assertEqual(logs[-3:], ["logs", "-f", "--tail=50"])
 
     def test_no_follow(self):
-        box, r = Sandbox(), FakeRunner()
+        box, r = Sandbox(self), FakeRunner()
         box.run(r, "ws", "logs", "--no-follow", "--tail", "5")
         [logs] = [a for a in r.argvs() if compose_project(a) == "penpotdev-ws0"]
         self.assertEqual(logs[-2:], ["logs", "--tail=5"])
@@ -86,19 +86,19 @@ class WsDropTest(unittest.TestCase):
         return [a for a in r.argvs() if a[:2] == ["docker", "rmi"]]
 
     def test_ws0_removes_the_images_too(self):
-        box, r = Sandbox(), self.runner(["ws0"])
+        box, r = Sandbox(self), self.runner(["ws0"])
         status, _, _ = box.run(r, "ws", "drop")
         self.assertEqual(status, 0)
         self.assertEqual(self.rmi(r), [["docker", "rmi", "penpotapp/devenv:latest"]])
 
     def test_a_local_build_is_kept_and_named(self):
-        box, r = Sandbox(), self.runner(["ws0"])
+        box, r = Sandbox(self), self.runner(["ws0"])
         status, out, _ = box.run(r, "ws", "drop")
         self.assertEqual(status, 0)
         self.assertIn("Kept penpotapp/devenv:local", out)
 
     def test_a_failed_removal_is_reported(self):
-        box = Sandbox()
+        box = Sandbox(self)
         r = self.runner(["ws0"])
         r.rules.insert(0, (starts("docker", "rmi"), Result(1, "", "image is being used")))
         status, _, err = box.run(r, "ws", "drop")
@@ -106,13 +106,13 @@ class WsDropTest(unittest.TestCase):
         self.assertIn("could not remove", err)
 
     def test_a_single_wsn_keeps_the_images(self):
-        box, r = Sandbox(), self.runner(["ws0", "ws2"])
+        box, r = Sandbox(self), self.runner(["ws0", "ws2"])
         box.run(r, "ws", "drop", "--ws", "2")
         self.assertEqual(self.rmi(r), [])
         self.assertTrue([a for a in r.argvs() if compose_project(a) == "penpotdev-ws2" and "down" in a])
 
     def test_all_removes_everything(self):
-        box, r = Sandbox(), self.runner(["ws0", "ws1"])
+        box, r = Sandbox(self), self.runner(["ws0", "ws1"])
         box.run(r, "ws", "drop", "--all")
         downs = [compose_project(a) for a in r.argvs() if compose_project(a) and "down" in a]
         self.assertEqual(downs, ["penpotdev-ws1", "penpotdev-ws0", "penpotdev-infra"])
@@ -121,7 +121,7 @@ class WsDropTest(unittest.TestCase):
 
 class ImageBuildTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         (self.box.checkout / "docker/devenv/Dockerfile").write_text("FROM scratch\n")
 
     def test_a_local_build_from_docker_devenv(self):
@@ -184,7 +184,7 @@ def agent_ready(r, windows="0\tmcp\t1\n1\tserena\t1\n"):
 
 class AgentTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.bin = self.box.root / "bin"
         self.bin.mkdir()
         for exe in ("claude", "opencode", "codex", "claude-alt"):

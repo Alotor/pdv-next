@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,8 +14,9 @@ from pdv.commands import agent, ws_start
 from .test_refresh import Base, runner
 
 
-def load(text: str) -> config.DeveloperConfig:
+def load(test: unittest.TestCase, text: str) -> config.DeveloperConfig:
     root = Path(tempfile.mkdtemp())
+    test.addCleanup(shutil.rmtree, root)
     (root / "pdv").mkdir()
     (root / "pdv" / "config.toml").write_text(text)
     return config.load({"XDG_CONFIG_HOME": str(root)})
@@ -49,7 +51,7 @@ class LayersTest(unittest.TestCase):
             '[ws.3]\ndatabase = "ws3_db"\n')
 
     def test_the_flag_then_ws_then_the_profile_then_defaults(self):
-        dev = load(self.TEXT)
+        dev = load(self, self.TEXT)
         self.assertEqual(config.resolve_database(dev, 3, profile_name="data", flag="mine"),
                          config.Setting("mine", "flag"))
         self.assertEqual(config.resolve_database(dev, 3, profile_name="data"),
@@ -62,7 +64,7 @@ class LayersTest(unittest.TestCase):
 
     def test_a_refused_name_in_the_file_names_the_file_and_the_key(self):
         with self.assertRaises(PdvError) as e:
-            load('[ws.2]\ndatabase = "penpot"\n')
+            load(self, '[ws.2]\ndatabase = "penpot"\n')
         self.assertIn("[ws.2] database", str(e.exception))
         self.assertIn("config.toml", str(e.exception))
 
@@ -72,10 +74,10 @@ class LayersTest(unittest.TestCase):
         self.assertIn("--db penpot_test_ws2", str(e.exception))
 
     def test_database_alone_is_enough_for_a_workspace_table(self):
-        self.assertEqual(load('[ws.4]\ndatabase = "own"\n').workspaces[4].database, "own")
+        self.assertEqual(load(self, '[ws.4]\ndatabase = "own"\n').workspaces[4].database, "own")
 
     def test_pdv_config_shows_it(self):
-        resolved = config.resolve(load(self.TEXT), 2)
+        resolved = config.resolve(load(self, self.TEXT), 2)
         self.assertEqual(resolved.as_dict()["database"], {"value": "own", "source": "config [defaults]"})
 
 
@@ -98,7 +100,7 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(session["PENPOT_DB_NAME"], "penpot_ws2")
 
     def test_a_name_from_the_file(self):
-        plan = self.plan("--services", "backend", dev=load('[ws.2]\ndatabase = "ws2_scratch"\n'))
+        plan = self.plan("--services", "backend", dev=load(self, '[ws.2]\ndatabase = "ws2_scratch"\n'))
         self.assertEqual(plan.database, "ws2_scratch")
         self.assertEqual(dict(plan.session)["PENPOT_OBJECTS_STORAGE_S3_BUCKET"], "ws2-scratch")
 
@@ -234,6 +236,7 @@ class FollowTest(unittest.TestCase):
         from pdv import config_env
         from pdv.commands import ws_exec
         source = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, source)
         config_env.write(source, config.database_pairs("penpot_ws2"))
         ctx = SimpleNamespace(config=config.DeveloperConfig(), environ={},
                               instance=lambda n: SimpleNamespace(source_path=source))

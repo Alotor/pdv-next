@@ -19,7 +19,7 @@ from .test_ws_start_recreate import first
 
 class ContainerLoadTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
         self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
@@ -74,7 +74,7 @@ class BindComposeTest(unittest.TestCase):
 
 class ContainerStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)

@@ -68,7 +68,7 @@ def env_of(argv):
 
 class WsStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_starts_infra_then_the_instance_then_the_session(self):

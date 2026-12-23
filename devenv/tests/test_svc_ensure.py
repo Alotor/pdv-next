@@ -44,7 +44,7 @@ def with_panes(r, *, busy=True):
 
 class SvcEnsureTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_already_ready(self):

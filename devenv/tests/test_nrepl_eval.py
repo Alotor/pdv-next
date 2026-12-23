@@ -1,5 +1,6 @@
 """pdv's nREPL client, against a one-connection server on loopback."""
 
+import shutil
 import socket
 import subprocess
 import sys
@@ -74,7 +75,9 @@ class NreplEvalTest(unittest.TestCase):
             conn.sendall(bencode({"id": msg_id, "status": ["done"]}))
             conn.sendall(bencode({"id": msg_id, "err": "[:storybook] Build failure:\n"}))
 
-        result = Path(tempfile.mkdtemp()) / "result"
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        result = directory / "result"
         r = subprocess.run([sys.executable, str(SCRIPT), "--follow", str(result), str(serve(answer)), "(x)"],
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -94,7 +97,9 @@ class NreplEvalTest(unittest.TestCase):
             conn.sendall(bencode({"id": msg_id, "out": "flushed late\n"}))
             conn.sendall(bencode({"id": msg_id, "status": ["done"]}))
 
-        result = Path(tempfile.mkdtemp()) / "result"
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        result = directory / "result"
         subprocess.run([sys.executable, str(SCRIPT), "--follow", str(result), str(serve(answer)), "(x)"],
                        capture_output=True, text=True, timeout=30)
         self.assertEqual(result.read_text().splitlines()[:2], ["0", ":ok"])

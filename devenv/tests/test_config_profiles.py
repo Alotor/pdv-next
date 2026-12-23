@@ -12,7 +12,7 @@ from pdv import services
 
 class ConfigLoadTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
         self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
@@ -132,7 +132,7 @@ services = ["frontend", "backend"]
 
 class DefaultProfileStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)

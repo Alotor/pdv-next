@@ -32,7 +32,7 @@ def sent_lines(r):
 
 class RecreateTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_a_stopped_container_is_reused(self):
@@ -77,7 +77,7 @@ class KeptOptionsTest(unittest.TestCase):
     """A container still there keeps the options it was started with."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def start(self, *argv, state=None):
@@ -157,10 +157,13 @@ class KeptOptionsChangeTest(KeptOptionsTest):
 
 class LastStartRecordTest(unittest.TestCase):
     def test_a_record_of_another_container_is_not_used(self):
+        import shutil
         import tempfile
         from types import SimpleNamespace
         from pdv import last_start
-        environ = {"XDG_STATE_HOME": tempfile.mkdtemp()}
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state)
+        environ = {"XDG_STATE_HOME": state}
         args = SimpleNamespace(**{k: v for k, v in last_start.KEPT.items()}, no_services=False)
         args.services = "frontend"
         last_start.save(environ, "c", args, "id-1")
@@ -172,7 +175,7 @@ class LastStartRecordTest(unittest.TestCase):
 
 class ImageNoticeTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_a_container_on_an_older_image_is_named(self):
@@ -219,7 +222,7 @@ class ImageNoticeTest(unittest.TestCase):
 
 class CleanTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_clean_and_no_clean_reach_the_start_script(self):
@@ -239,7 +242,7 @@ class CleanTest(unittest.TestCase):
 
 class InfraTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def infra_ups(self, r):

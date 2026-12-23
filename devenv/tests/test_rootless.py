@@ -21,7 +21,7 @@ def finds(r):
 
 class RootlessTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.tree = self.box.copy(1)
 
     def start(self, *rules, uid=CUID):

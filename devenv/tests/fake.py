@@ -76,10 +76,14 @@ def compose_project(argv):
 
 
 class Sandbox:
-    """A Penpot checkout with the recorded defaults.env, and a workspaces directory."""
+    """A Penpot checkout with the recorded defaults.env, and a workspaces directory.
 
-    def __init__(self):
+    TEST is the test case: the directory is removed when it ends, failed or not.
+    """
+
+    def __init__(self, test):
         self.root = Path(tempfile.mkdtemp()).resolve()
+        test.addCleanup(shutil.rmtree, self.root)
         self.checkout = self.root / "penpot"
         (self.checkout / "docker" / "devenv").mkdir(parents=True)
         shutil.copy(FIXTURES / "defaults.env", self.checkout / "docker" / "devenv" / "defaults.env")

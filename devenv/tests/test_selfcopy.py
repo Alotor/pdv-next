@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from pdv import selfcopy
 class SelfCopyTest(unittest.TestCase):
     def setUp(self):
         self.source = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.source)
 
     def test_copies_the_code_and_a_wrapper(self):
         self.assertTrue(selfcopy.install(self.source))

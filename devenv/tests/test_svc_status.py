@@ -42,7 +42,7 @@ def runner(state="running", windows="0\tfrontend watch\t1\n1\tbackend\t1\n",
 
 class SvcStatusTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_lists_running_and_stopped(self):

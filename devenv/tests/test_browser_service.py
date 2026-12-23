@@ -160,7 +160,7 @@ if __name__ == "__main__":
 class ScreenshotCommandTest(unittest.TestCase):
     def setUp(self):
         from .fake import Sandbox
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.ws1 = self.box.copy(1)
 
     def runner(self, windows):

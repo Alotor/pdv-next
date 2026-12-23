@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import stat
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,7 +30,9 @@ OUTPUT = ("pdv-seed owner=owner@ws2.devenv\npdv-seed email=agent@ws2.devenv\n"
 
 class DecisionTest(unittest.TestCase):
     def setUp(self):
-        self.path = Path(tempfile.mkdtemp()) / "agent.json"
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        self.path = directory / "agent.json"
 
     def test_labels(self):
         self.assertEqual(db_seed.label("penpot_ws2"), "ws2")
@@ -53,7 +56,9 @@ class DecisionTest(unittest.TestCase):
 
 class MainTest(unittest.TestCase):
     def setUp(self):
-        self.path = Path(tempfile.mkdtemp()) / "agent.json"
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        self.path = directory / "agent.json"
         self.env = {"PENPOT_DEVENV_DATABASE": "penpot_ws2", "PENPOT_TENANT": "devenv-ws2",
                     "PENPOT_PUBLIC_URI": "https://localhost:23449"}
 

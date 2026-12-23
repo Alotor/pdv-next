@@ -24,7 +24,7 @@ def files_of(argv):
 
 class ParseTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.home = self.box.root / "home"
         (self.home / "notes").mkdir(parents=True)
         (self.home / "data").mkdir()
@@ -76,7 +76,7 @@ class ParseTest(unittest.TestCase):
 
 class ConfigTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.home = self.box.root / "home"
         for name in ("notes", "data", "ws1only", "prof"):
             (self.home / name).mkdir(parents=True)
@@ -130,7 +130,7 @@ class ConfigTest(unittest.TestCase):
 
 class StartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.home = self.box.root / "home"
         (self.home / "notes").mkdir(parents=True)

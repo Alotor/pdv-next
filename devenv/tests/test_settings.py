@@ -48,7 +48,7 @@ class DefaultsTest(unittest.TestCase):
 
 class WsStartHeapTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def start(self, *args, env=None):
@@ -91,7 +91,7 @@ class WsStartHeapTest(unittest.TestCase):
 
 class WsExecHeapTest(unittest.TestCase):
     def test_exec_gets_the_defaults_and_the_callers_values(self):
-        box, r = Sandbox(), running()
+        box, r = Sandbox(self), running()
         box.run(r, "ws", "exec", "--ws", "1", "--", "true", env={BACKEND: "2g", FRONTEND: "3g"})
         env = exec_env(r.find(has("bash", "-c"))[0].argv)
         self.assertEqual(env, {BACKEND: "2g", FRONTEND: "3g", EXPORTER: "1152m", TEST: "1536m",
@@ -99,18 +99,18 @@ class WsExecHeapTest(unittest.TestCase):
 
     def test_scripts_ci_gets_the_test_heap_in_jdk_java_options(self):
         for command in (["scripts/ci", "--test"], ["./scripts/ci"], ["/home/penpot/penpot/scripts/ci"]):
-            box, r = Sandbox(), running()
+            box, r = Sandbox(self), running()
             box.run(r, "ws", "exec", "--ws", "1", "--", *command)
             self.assertEqual(exec_env(r.find(has("bash", "-c"))[0].argv)["JDK_JAVA_OPTIONS"], "-Xmx1536m")
-        box, r = Sandbox(), running()
+        box, r = Sandbox(self), running()
         box.run(r, "ws", "exec", "--ws", "1", "--", "pnpm", "test")
         self.assertNotIn("JDK_JAVA_OPTIONS", exec_env(r.find(has("bash", "-c"))[0].argv))
-        box, r = Sandbox(), running()
+        box, r = Sandbox(self), running()
         box.run(r, "ws", "exec", "--ws", "1", "--", "scripts/ci", env={TEST: ""})
         self.assertNotIn("JDK_JAVA_OPTIONS", exec_env(r.find(has("bash", "-c"))[0].argv))
 
     def test_config_toml_tests_heap_reaches_scripts_ci(self):
-        box, r = Sandbox(), running()
+        box, r = Sandbox(self), running()
         cfg = box.root / "xdg" / "pdv"
         cfg.mkdir(parents=True)
         (cfg / "config.toml").write_text('[tests]\nheap = "3g"\n')
@@ -121,7 +121,7 @@ class WsExecHeapTest(unittest.TestCase):
         self.assertEqual(env["JDK_JAVA_OPTIONS"], "-Xmx3g")
 
     def test_exec_leaves_the_service_selection_out(self):
-        box, r = Sandbox(), running()
+        box, r = Sandbox(self), running()
         box.run(r, "ws", "exec", "--ws", "1", "--", "true", env={"PENPOT_DEVENV_SERVICES": "backend"})
         self.assertNotIn("PENPOT_DEVENV_SERVICES", exec_env(r.find(has("bash", "-c"))[0].argv))
 

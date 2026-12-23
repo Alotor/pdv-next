@@ -12,7 +12,7 @@ from pdv import services
 
 class FlagsLoadTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
         self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
@@ -58,7 +58,7 @@ flags = ["disable-login-with-ldap"]
 
 class FlagsStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
@@ -115,7 +115,7 @@ flags = ["disable-login-with-ldap"]
 
 class ConfigEnvWriteTest(unittest.TestCase):
     def test_atomic_write(self):
-        box = Sandbox()
+        box = Sandbox(self)
         path = config_env.write(box.checkout, [
             ("PENPOT_FLAGS", "enable-x"),
             ("PENPOT_DEVENV_CLEAN_CACHE", "auto"),
@@ -129,7 +129,7 @@ class ConfigEnvWriteTest(unittest.TestCase):
 
 class PlainStartFlagsTest(unittest.TestCase):
     def test_a_configured_mcp_flag_opens_the_mcp_window_of_a_plain_start(self):
-        box = Sandbox()
+        box = Sandbox(self)
         box.copy(1)
         cfg = box.root / "xdg" / "pdv"
         cfg.mkdir(parents=True)
@@ -147,7 +147,7 @@ class McpFlagSelectionTest(unittest.TestCase):
     """The flag brings the mcp service to any start with services, from the shell or the file; never to none."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def opened(self, *args, env=None, config_text=None):

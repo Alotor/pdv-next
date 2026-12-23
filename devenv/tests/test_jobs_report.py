@@ -20,7 +20,7 @@ def running(state="running"):
 
 class JobsTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.ws1 = self.box.copy(1)
 
     def test_rows_for_the_workspaces_tenant_through_its_container(self):
@@ -80,7 +80,7 @@ class JobsTest(unittest.TestCase):
 
 class ReportTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def test_a_running_workspace_fills_in_its_names(self):
         r = (running().on(has("--abbrev-ref"), stdout="feature-x\n")

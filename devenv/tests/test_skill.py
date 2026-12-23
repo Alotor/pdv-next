@@ -61,7 +61,7 @@ class SkillTest(unittest.TestCase):
         self.assertIn(skill.PLUGIN / ".claude-plugin/plugin.json", selfcopy.files())
 
     def test_help_agents_prints_it_as_markdown(self):
-        status, out, _ = Sandbox().run(FakeRunner(), "help", "agents")
+        status, out, _ = Sandbox(self).run(FakeRunner(), "help", "agents")
         self.assertEqual(status, 0)
         self.assertTrue(out.startswith("# Working in a Penpot workspace that pdv runs"))
         self.assertIn("# Testing a pull request in the browser", out)

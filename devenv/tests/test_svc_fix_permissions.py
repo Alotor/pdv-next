@@ -14,7 +14,7 @@ def is_fix(argv):
 
 class SvcFixPermissionsTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_reports_summary(self):

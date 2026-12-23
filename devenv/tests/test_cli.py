@@ -26,6 +26,7 @@ class CliTest(unittest.TestCase):
         self._discover = cli.discover
         cli.discover = fake_commands
         self.checkout = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.checkout)
         (self.checkout / "docker" / "devenv").mkdir(parents=True)
         shutil.copy(FIXTURES / "defaults.env", self.checkout / "docker" / "devenv" / "defaults.env")
         self.env = {"PDV_CHECKOUT": str(self.checkout), "PDV_FOUND_BY": "env", "HOME": "/nonexistent"}
@@ -124,7 +125,7 @@ class OldCheckoutTest(unittest.TestCase):
     def test_a_defaults_env_older_than_pdv_is_one_line(self):
         from .fake import Sandbox
         from .test_more_commands import running
-        box = Sandbox()
+        box = Sandbox(self)
         env_file = box.checkout / "docker" / "devenv" / "defaults.env"
         env_file.write_text("".join(line + "\n" for line in env_file.read_text().splitlines()
                                     if not line.startswith("OPENCODE_SERVICE_EXTERNAL_PORT=")))

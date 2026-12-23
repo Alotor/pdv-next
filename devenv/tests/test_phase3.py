@@ -2,6 +2,7 @@
 the builds on the frontend's server, and the infra that follows the local backends."""
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,7 @@ def infra_ups(r):
 class StampTest(unittest.TestCase):
     def setUp(self):
         self.tree = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tree)
         for rel in ("backend/deps.edn", "common/deps.edn", "backend/scripts/_env", "pnpm-lock.yaml",
                     "frontend/package.json", "backend/src/app/migrations/sql/0001-init.sql"):
             (self.tree / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +67,7 @@ class MemoryTest(unittest.TestCase):
 
 class StatusTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.ws1 = self.box.copy(1)
 
     def test_a_deployed_backend_shows_its_address(self):
@@ -128,7 +130,7 @@ def service_windows(r):
 
 class ExporterRunTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         develop_recipe(self.box.copy(1))
 
     def test_a_branch_whose_start_differs_is_refused(self):
@@ -165,7 +167,7 @@ class RunModeRefusedFirstTest(unittest.TestCase):
     """A branch whose exporter start differs is refused before the running exporter is touched."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         develop_recipe(self.box.copy(1))
         (self.box.workspaces / "ws1" / "exporter" / "scripts" / "wait-and-start.sh").write_text("other")
 
@@ -181,7 +183,7 @@ class RunModeRefusedFirstTest(unittest.TestCase):
 
 class ServerBuildTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_stopping_storybook_takes_its_build_out_of_the_running_server(self):
@@ -219,7 +221,7 @@ class ServerBuildTest(unittest.TestCase):
 
 class InfraFollowsBackendsTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_starting_a_backend_without_the_infra_starts_it_first(self):
@@ -282,7 +284,7 @@ class RemoteBackendTest(unittest.TestCase):
     """A workspace started with backend:remote keeps nginx on the deployed backend."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def runner(self, *windows):
@@ -310,7 +312,7 @@ class InfraInContainerTest(unittest.TestCase):
     """Inside the container pdv cannot start the infra: it says how to from the host."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.env = {"PDV_IN_CONTAINER": "1"}
         (self.box.checkout / ".devenv").mkdir(exist_ok=True)
         (self.box.checkout / ".devenv" / "config.env").write_text("PDV_WORKSPACE=ws2\n")
@@ -372,7 +374,7 @@ class WsStartRunModeTest(unittest.TestCase):
     """`ws start` refuses exporter:run before it touches the container, as the svc commands do."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def start(self, *args):
         from .test_ws_start import fresh_runner
@@ -411,7 +413,7 @@ class WsStartRunModeTest(unittest.TestCase):
 
 class WsStartInfraTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def start(self, *args):
@@ -442,6 +444,7 @@ class ServiceMenuTest(unittest.TestCase):
         import subprocess
         self.subprocess = subprocess
         self.dir = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.dir)
         self.calls = self.dir / "calls"
         for name, body in (("tmux", 'printf "%s\\0" "$@" >> "$CALLS"; printf "\\n" >> "$CALLS"\n'),
                            ("pdv", 'echo \'[{"name": "frontend", "state": "ready", "mode": "watch"},'

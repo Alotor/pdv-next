@@ -30,7 +30,7 @@ class WtBase(unittest.TestCase):
     """A real git repository at <root>/penpot, its worktrees in <root>/penpot/.worktrees; Docker is faked."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         co = self.box.checkout
         (co / "render-wasm").mkdir()
         (co / "render-wasm" / "Cargo.toml").write_text("[package]\n")

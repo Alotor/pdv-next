@@ -41,7 +41,7 @@ def base_runner(state="running", windows=None):
 
 class SvcStopTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_stops_window(self):
@@ -96,7 +96,7 @@ class SvcStopTest(unittest.TestCase):
 
 class SvcStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_starts_missing_service(self):
@@ -212,7 +212,7 @@ class RequireKnownTest(unittest.TestCase):
 
 class SvcRestartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_stop_then_start(self):
@@ -297,7 +297,7 @@ class RestartDependentsTest(unittest.TestCase):
     CLEAR = staticmethod(lambda a: a[:2] == ["docker", "exec"] and "bash" in a and ".shadow-cljs" in " ".join(a))
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def runner(self, windows):

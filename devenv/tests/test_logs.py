@@ -97,7 +97,7 @@ class DevenvLayoutTest(unittest.TestCase):
 
 class SvcLogsTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.ws = self.box.copy(1)
         log = devenv_dir.log_file(self.ws, "backend")
         log.parent.mkdir(parents=True, exist_ok=True)

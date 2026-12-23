@@ -45,7 +45,7 @@ def runner(windows=("backend",)):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.ws1 = self.box.copy(1)
         self.xdg = self.box.root / "xdg"
         (self.xdg / "pdv").mkdir(parents=True)

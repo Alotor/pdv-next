@@ -17,7 +17,7 @@ class StatusTest(unittest.TestCase):
     """`pdv status` from a directory with no checkout, as the launcher hands it over."""
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.ws1 = self.box.copy(1)
         (self.box.workspaces / "ws2").symlink_to(self.box.checkout)
         self.env = {"PDV_CHECKOUT": "", "PDV_NO_CHECKOUT": "pdv: no Penpot checkout found."}

@@ -8,10 +8,12 @@ class StorybookBuildsTest(unittest.TestCase):
     """After its first compile, the frontend's server compiles :storybook and logs it in its window."""
 
     def setUp(self):
+        import shutil
         import tempfile
         from pathlib import Path
         from pdv import devenv_dir
         self.source = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.source)
         devenv_dir.logs_dir(self.source).mkdir(parents=True)
         self.log = lambda name, text: devenv_dir.log_file(self.source, name).write_text(text)
         self.log("storybook", "[2026-12-21T10:30:00+0000] [:storybook] Build failure: File: /x.cljs:20:1\n"

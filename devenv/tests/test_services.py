@@ -121,7 +121,7 @@ def develop_recipe(tree):
 
 class SelectionTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.ws1 = self.box.copy(1)
         recipes._noted.clear()
 
@@ -238,7 +238,7 @@ class SelectionTest(unittest.TestCase):
 
 class RecipeTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.tree = self.box.copy(1)
         recipes._noted.clear()
 

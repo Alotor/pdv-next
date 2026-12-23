@@ -17,7 +17,7 @@ def sent_lines(r):
 
 class HeapsLoadTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
         self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
@@ -69,7 +69,7 @@ frontend.shadow_heap = "3g"
 
 class HeapsStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)

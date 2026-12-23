@@ -96,8 +96,10 @@ class DropTest(unittest.TestCase):
 
 class ResetTest(unittest.TestCase):
     def setUp(self):
+        import shutil
         import tempfile
         self.source = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.source)
         self.inst = SimpleNamespace(name="ws5", n=5, source_path=self.source, container="c")
 
     def reset(self, database, users=None):

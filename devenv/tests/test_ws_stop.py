@@ -23,7 +23,7 @@ def downs(r):
 
 class WsStopTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def test_all_stops_highest_first_then_ws0_then_infra(self):
         r = runner(all_=["infra", "ws0", "ws2", "ws1"], running=["infra", "ws0", "ws1"])

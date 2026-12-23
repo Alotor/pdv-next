@@ -12,7 +12,7 @@ def context(box, checkout, found_by):
 
 class DefaultWorkspaceTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def test_the_main_checkout_defaults_to_ws0(self):
         ctx = context(self.box, self.box.checkout, "cwd")
@@ -48,8 +48,10 @@ class OwningCheckoutTest(unittest.TestCase):
     """pdv run from inside <C>/.worktrees/NAME acts on C, the checkout whose workspace runs it."""
 
     def setUp(self):
+        import shutil
         import tempfile
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
         self.co = self.tmp / "penpot"
         (self.co / ".git").mkdir(parents=True)
         self.wt = self.co / ".worktrees" / "fix"

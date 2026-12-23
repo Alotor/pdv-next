@@ -31,7 +31,7 @@ def ups(r, n):
 
 class CopyTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         repo = self.box.checkout
         git(repo, "init", "-q", "-b", "develop")
         git(repo, "config", "user.email", "dev@example.com")
@@ -131,7 +131,7 @@ class CopyTest(unittest.TestCase):
 
 class WorkdirTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.workdir = self.box.root / "work"
         self.checkout = self.workdir / "penpot"
         self.checkout.mkdir(parents=True)
@@ -190,7 +190,7 @@ class WorkdirTest(unittest.TestCase):
 
 class GpuAndNreplTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_gpu_without_the_nvidia_runtime_creates_nothing(self):

@@ -15,7 +15,7 @@ from pdv import services
 
 class ContainerAndWsLoadTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
         self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
@@ -80,7 +80,7 @@ services = ["frontend"]
 
 class ConfigCommandTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
         self.box.env["XDG_CONFIG_HOME"] = str(self.box.root / "xdg")
@@ -113,7 +113,7 @@ opencode_config = "/tmp/oc"
 
 class WsOverrideStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
@@ -175,7 +175,7 @@ class BackendUriTest(unittest.TestCase):
     NGINX = "location /api { proxy_pass http://127.0.0.1:6060/api; }\n"
 
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
         self.cfg = self.box.root / "xdg" / "pdv"
         self.cfg.mkdir(parents=True)
@@ -259,7 +259,7 @@ class BackendUriTest(unittest.TestCase):
 
 class ContainerPathsStartTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.workdir = self.box.root / "work"
         self.checkout = self.workdir / "penpot"
         self.checkout.mkdir(parents=True)

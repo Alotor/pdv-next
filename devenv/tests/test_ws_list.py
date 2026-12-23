@@ -34,7 +34,7 @@ def with_memory(r, current=2 * 1024 * 1024 * 1024, limit="max"):
 
 class WsListTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_empty(self):
@@ -152,7 +152,7 @@ if __name__ == "__main__":
 
 class WsStatusTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
         self.box.copy(1)
 
     def test_a_running_workspace_shows_its_services(self):
@@ -184,7 +184,7 @@ class WsStatusTest(unittest.TestCase):
 
 class WsLinkTest(unittest.TestCase):
     def setUp(self):
-        self.box = Sandbox()
+        self.box = Sandbox(self)
 
     def no_containers(self):
         return FakeRunner().on(PS_ALL, stdout="").on(STATE, Result(1))
