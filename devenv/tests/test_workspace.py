@@ -218,6 +218,81 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in marks.iterdir()), [])
 
 
+class BranchTest(unittest.TestCase):
+    """`--branch REF`: a new copy starts on wsN/NAME at REF, without the live files (D80)."""
+
+    setUp = CopyTest.setUp
+    start = CopyTest.start
+
+    def feature(self):
+        repo = self.box.checkout
+        git(repo, "stash", "-q", "--include-untracked")
+        git(repo, "switch", "-q", "-c", "feature")
+        (repo / "tracked.txt").write_text("on feature\n")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "feature")
+        git(repo, "switch", "-q", "develop")
+        git(repo, "stash", "pop", "-q")
+
+    def test_a_new_copy_starts_on_the_branch_without_the_live_files(self):
+        self.feature()
+        r, status, out, err = self.start("--ws", "2", "--branch", "feature")
+        self.assertEqual(status, 0, err)
+        copy = self.box.workspaces / "ws2"
+        self.assertEqual(out_of(copy, "branch", "--show-current"), "ws2/feature")
+        self.assertEqual((copy / "tracked.txt").read_text(), "on feature\n")
+        self.assertFalse((copy / "untracked.txt").exists())
+        self.assertEqual(out_of(copy, "status", "--porcelain", "--untracked-files=no"), "")
+        self.assertIn("the copy is on ws2/feature", out)
+        self.assertEqual(len(ups(r, 2)), 1)
+
+    def test_a_remote_branch_loses_its_remote_and_a_commit_keeps_its_hash(self):
+        repo = self.box.checkout
+        git(repo, "update-ref", "refs/remotes/origin/topic/x", "HEAD")
+        _, status, _, err = self.start("--ws", "2", "--branch", "origin/topic/x")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(out_of(self.box.workspaces / "ws2", "branch", "--show-current"), "ws2/topic/x")
+        commit = out_of(repo, "rev-parse", "HEAD")
+        _, status, _, err = self.start("--ws", "3", "--branch", commit)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(out_of(self.box.workspaces / "ws3", "branch", "--show-current"), f"ws3/{commit[:7]}")
+
+    def test_an_unknown_ref_makes_nothing(self):
+        r, status, _, err = self.start("--ws", "2", "--branch", "no-such-branch")
+        self.assertEqual(status, 2)
+        self.assertIn("names no commit", err)
+        self.assertFalse((self.box.workspaces / "ws2").exists())
+        self.assertFalse([a for a in r.argvs() if compose_project(a)])
+
+    def test_an_unknown_ref_claims_no_new_slot(self):
+        r, status, _, err = self.start("--ws", "new", "--yes", "--branch", "no-such-branch")
+        self.assertEqual(status, 2)
+        self.assertEqual(list(self.box.workspaces.iterdir()), [])
+
+    def test_only_with_a_copy_being_made(self):
+        self.feature()
+        self.start("--ws", "2")
+        _, status, _, err = self.start("--ws", "2", "--branch", "feature")
+        self.assertEqual(status, 2)
+        self.assertIn("add --sync", err)
+        _, status, _, err = self.start("--ws", "2", "--sync", "--branch", "feature")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(out_of(self.box.workspaces / "ws2", "branch", "--show-current"), "ws2/feature")
+        _, status, _, err = self.start("--branch", "feature")
+        self.assertEqual(status, 2)
+        self.assertIn("ws0 is the main checkout", err)
+
+
+class AgentBranchTest(unittest.TestCase):
+    def test_pdv_agent_passes_the_branch_to_its_start(self):
+        import argparse
+        from pdv.commands import agent
+        parser = argparse.ArgumentParser()
+        agent.arguments(parser)
+        start = agent.start_args(parser.parse_args(["--branch", "origin/fix", "claude"]), 3)
+        self.assertEqual(start.branch, "origin/fix")
+        self.assertIsNone(agent.start_args(parser.parse_args(["claude"]), 3).branch)
+
+
 class WorkdirTest(unittest.TestCase):
     def setUp(self):
         self.box = Sandbox(self)

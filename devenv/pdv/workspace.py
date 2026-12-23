@@ -59,8 +59,29 @@ def check_sync(checkout: Path, inst: Instance) -> None:
     assert_copyable(checkout)
 
 
-def sync(run: Runner, checkout: Path, inst: Instance) -> None:
-    """Copies the live repository into wsN's slot and puts the copy on `wsN/<branch>`."""
+def resolve_ref(run: Runner, checkout: Path, ref: str) -> tuple[str, str]:
+    """REF's commit in the checkout and the name its copy's branch takes: `origin/x` gives `x`."""
+    r = run(["git", "-C", str(checkout), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture=True)
+    if not r.ok or not r.stdout.strip():
+        raise PdvError(f"--branch {ref} names no commit in {checkout}; fetch it there first "
+                       "(git fetch origin BRANCH)", 2)
+    commit = r.stdout.strip()
+    full = run(["git", "-C", str(checkout), "rev-parse", "--symbolic-full-name", ref], capture=True)
+    name = full.stdout.strip() if full.ok else ""
+    for prefix in ("refs/heads/", "refs/tags/"):
+        if name.startswith(prefix):
+            return commit, name[len(prefix):]
+    if name.startswith("refs/remotes/") and name.count("/") >= 3:
+        return commit, name.split("/", 3)[3]
+    return commit, commit[:7]
+
+
+def sync(run: Runner, checkout: Path, inst: Instance, ref: tuple[str, str] | None = None) -> None:
+    """Copies the live repository into wsN's slot and puts the copy on `wsN/<branch>`.
+
+    With REF (a commit and a name, from `resolve_ref`) the copy starts on `wsN/<name>` at that
+    commit, and the live repository's working files are not copied.
+    """
     target = inst.source_path
     check_sync(checkout, inst)
     listed = run(["git", "-C", str(checkout), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -77,6 +98,14 @@ def sync(run: Runner, checkout: Path, inst: Instance) -> None:
     if not (target / ".git" / "worktrees").is_dir():
         # Without a worktree of its own, the copy stays readable by git older than 2.48.
         run(["git", "-C", str(target), "config", "--unset", "extensions.relativeWorktrees"], capture=True)
+    if ref:
+        commit, name = ref
+        r = run(["git", "-C", str(target), "switch", "-f", "-C", f"{inst.name}/{name}", commit], capture=True)
+        if not r.ok:
+            raise PdvError(f"[{inst.name}] could not check out {commit} in the copy: {r.stderr.strip()}")
+        print(f"[{inst.name}] the copy is on {inst.name}/{name}, at {commit[:10]}.")
+        remotes.drop_copied(run, target)
+        return
     with tempfile.NamedTemporaryFile("w", prefix="pdv-files-", delete=False) as f:
         f.write(listed.stdout)
     try:

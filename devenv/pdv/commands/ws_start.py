@@ -24,6 +24,9 @@ def arguments(parser):
                         help="answer yes to the confirmation --ws new asks for, as a script must")
     parser.add_argument("--sync", action="store_true",
                         help="copy the live repository into wsN before starting; not on ws0")
+    parser.add_argument("--branch", metavar="REF",
+                        help="a new copy (a new slot, --ws new or --sync) starts on wsN/NAME from REF, a commit "
+                             "the main checkout has, without its uncommitted files")
     parser.add_argument("--attach", action="store_true", help="attach to the tmux session after starting")
     parser.add_argument("--agentic", action="store_true", help="add the mcp and serena services")
     parser.add_argument("--services", metavar="LIST",
@@ -365,6 +368,8 @@ def claim_new_slot(ctx, args, what: str = "") -> int:
     """
     if args.sync or args.workdir is not None:
         raise PdvError("--ws new copies the live repository into a new slot; it takes no --sync or --workdir", 2)
+    if getattr(args, "branch", None):
+        workspace.resolve_ref(ctx.run, ctx.checkout, args.branch)
     candidate = slots.free(ctx)
     if candidate is None:
         slots.take(ctx)  # says which slots are used
@@ -376,6 +381,7 @@ def claim_new_slot(ctx, args, what: str = "") -> int:
 
 
 def run(ctx, args):
+    ref = workspace.resolve_ref(ctx.run, ctx.checkout, args.branch) if getattr(args, "branch", None) else None
     if slots.is_new(args.ws):
         args.ws = str(claim_new_slot(ctx, args))
     if args.workdir is not None and (args.ws is not None or args.sync):
@@ -422,6 +428,11 @@ def run(ctx, args):
     workdir = workspace.check_workdir(ctx.run, ctx.checkout, workdir_raw) if workdir_raw else None
     # A slot `--ws new` took holds a marker until its copy is complete.
     copy_needed = n > 0 and (args.sync or not inst.source_path.is_dir() or slots.unfinished(inst.source_path))
+    if ref and n == 0:
+        raise PdvError("--branch chooses the branch of a new copy; ws0 is the main checkout: use git there", 2)
+    if ref and not copy_needed:
+        raise PdvError(f"--branch chooses the branch of a new copy, and {inst.name} has one; "
+                       f"add --sync to copy again on {args.branch}", 2)
     if copy_needed:
         workspace.check_sync(ctx.checkout, inst)
     opencode = None
@@ -496,7 +507,7 @@ def run(ctx, args):
     if copy_needed:
         if not inst.source_path.is_dir() or slots.unfinished(inst.source_path):
             print(f"[{inst.name}] has no copy at {inst.source_path} yet; creating it.")
-        workspace.sync(ctx.run, ctx.checkout, inst)
+        workspace.sync(ctx.run, ctx.checkout, inst, ref)
         slots.finish(inst.source_path)
     remotes.follow(ctx, inst)
     want_mcp = args.agentic or (selected is not None and "mcp" in selected)

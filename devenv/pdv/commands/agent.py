@@ -36,6 +36,8 @@ def arguments(parser):
                              f"[agents] default_profile in config.toml, else {AGENT_PROFILE})")
     parser.add_argument("--db", metavar="shared|own|NAME",
                         help="the database a workspace this command starts uses (see `pdv ws start --db`)")
+    parser.add_argument("--branch", metavar="REF",
+                        help="the branch a new copy this command makes starts on (see `pdv ws start --branch`)")
     parser.add_argument("--yes", action="store_true",
                         help="answer yes to the confirmation before a start, as a script must")
     parser.add_argument("--bin", metavar="EXE", help="run EXE in place of the client's own executable")
@@ -135,6 +137,8 @@ def start_args(args, n: int | None = None, default_profile: str | None = None):
         words.append("--yes")
     if getattr(args, "db", None):
         words += ["--db", args.db]
+    if getattr(args, "branch", None):
+        words += ["--branch", args.branch]
     return parser.parse_args(words)
 
 
